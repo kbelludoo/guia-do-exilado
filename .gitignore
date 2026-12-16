@@ -65,3 +65,8 @@ docs/*
 !docs/PRIVACIDADE.md
 claude.md
 cloudflare/twitch-status/README.md
+
+# Nim native edition build/runtime artifacts
+nim/*.exe
+nim/smoke_report.txt
+nim/guia-nim-config.json

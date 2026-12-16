@@ -1,5 +1,7 @@
 <p align="center"><img src=".github/imagens/banner.webp" alt="Guia do Exilado" width="820"></p>
 
+> **Fork com Edição Nativa em Nim (`nim/`):** Este repositório é um fork de [`zahduk/guia-do-exilado`](https://github.com/zahduk/guia-do-exilado) (criado por **Zahduk**, licença MIT). Além do app oficial em Electron/Angular, adiciona uma versão experimental 100% nativa em **Nim 2.4+ (Win32/GDI/WinHTTP, zero dependências, ~623 KB, ~11 MB RAM)** em [`nim/`](nim/README.md). Todos os créditos do projeto, dados de campanha, layouts, regex e builds pertencem ao autor original e colaboradores.
+
 <p align="center">Ferramenta gratuita para quem joga <b>Path of Exile 2</b>, em português e inglês.</p>
 
 <p align="center"><b><a href="https://github.com/zahduk/guia-do-exilado/releases/latest">Baixar a última versão</a></b> · <a href="https://github.com/zahduk/guia-do-exilado/wiki">Como usar (Wiki)</a> · <a href="https://discord.gg/aby2dDHtgt">Discord</a> · <a href="#apoie-o-projeto">Apoie o projeto</a></p>
