@@ -9,6 +9,7 @@ type
   HINSTANCE* = pointer
   HICON* = pointer
   HCURSOR* = pointer
+  HMENU* = pointer
   HBRUSH* = pointer
   HPEN* = pointer
   HFONT* = pointer
@@ -137,6 +138,23 @@ type
     dwReserved*: DWORD
     FlagsEx*: DWORD
 
+  NOTIFYICONDATAW* {.pure.} = object
+    cbSize*: DWORD
+    hWnd*: HWND
+    uID*: UINT
+    uFlags*: UINT
+    uCallbackMessage*: UINT
+    hIcon*: HICON
+    szTip*: array[128, uint16]
+    dwState*: DWORD
+    dwStateMask*: DWORD
+    szInfo*: array[256, uint16]
+    uTimeoutOrVersion*: UINT
+    szInfoTitle*: array[64, uint16]
+    dwInfoFlags*: DWORD
+    guidItem*: array[16, uint8]
+    hBalloonIcon*: HICON
+
 const
   WS_POPUP* = 0x80000000'u32
   WS_OVERLAPPEDWINDOW* = 0x00CF0000'u32
@@ -163,16 +181,33 @@ const
   WM_CREATE* = 0x0001'u32
   WM_DESTROY* = 0x0002'u32
   WM_SIZE* = 0x0005'u32
+  WM_CLOSE* = 0x0010'u32
   WM_PAINT* = 0x000F'u32
   WM_ERASEBKGND* = 0x0014'u32
   WM_NCLBUTTONDOWN* = 0x00A1'u32
   HTCAPTION* = 2'u
+  WM_COMMAND* = 0x0111'u32
   WM_TIMER* = 0x0113'u32
   WM_LBUTTONDOWN* = 0x0201'u32
   WM_LBUTTONUP* = 0x0202'u32
+  WM_LBUTTONDBLCLK* = 0x0203'u32
+  WM_RBUTTONUP* = 0x0205'u32
   WM_MOUSEMOVE* = 0x0200'u32
   WM_MOUSEWHEEL* = 0x020A'u32
   WM_USER* = 0x0400'u32
+
+  NIM_ADD* = 0x00000000'u32
+  NIM_MODIFY* = 0x00000001'u32
+  NIM_DELETE* = 0x00000002'u32
+  NIF_MESSAGE* = 0x00000001'u32
+  NIF_ICON* = 0x00000002'u32
+  NIF_TIP* = 0x00000004'u32
+
+  MF_STRING* = 0x00000000'u32
+  MF_SEPARATOR* = 0x00000800'u32
+  TPM_RIGHTBUTTON* = 0x0002'u32
+  TPM_BOTTOMALIGN* = 0x0020'u32
+  VK_H* = 0x48
 
   WH_KEYBOARD_LL* = 13'i32
   WM_KEYDOWN* = 0x0100'u32
@@ -301,6 +336,13 @@ proc GetWindowRect*(hwnd: HWND, lpRect: ptr RECT): BOOL {.importc, stdcall, dynl
 proc FillRect*(hdc: HDC, lprc: ptr RECT, hbr: HBRUSH): int32 {.importc, stdcall, dynlib: "user32".}
 proc DrawTextW*(hdc: HDC, lpchText: WideCString, cchText: int32, lprc: ptr RECT, format: UINT): int32 {.importc, stdcall, dynlib: "user32".}
 proc LoadCursorW*(hInstance: HINSTANCE, lpCursorName: pointer): HCURSOR {.importc, stdcall, dynlib: "user32".}
+proc LoadIconW*(hInstance: HINSTANCE, lpIconName: pointer): HICON {.importc, stdcall, dynlib: "user32".}
+proc CreatePopupMenu*(): HMENU {.importc, stdcall, dynlib: "user32".}
+proc AppendMenuW*(hMenu: HMENU, uFlags: UINT, uIDNewItem: uint, lpNewItem: WideCString): BOOL {.importc, stdcall, dynlib: "user32".}
+proc TrackPopupMenu*(hMenu: HMENU, uFlags: UINT, x, y, nReserved: int32, hWnd: HWND, prcRect: pointer): BOOL {.importc, stdcall, dynlib: "user32".}
+proc DestroyMenu*(hMenu: HMENU): BOOL {.importc, stdcall, dynlib: "user32".}
+proc SetForegroundWindow*(hWnd: HWND): BOOL {.importc, stdcall, dynlib: "user32".}
+proc GetCursorPos*(lpPoint: ptr POINT): BOOL {.importc, stdcall, dynlib: "user32".}
 proc GetForegroundWindow*(): HWND {.importc, stdcall, dynlib: "user32".}
 proc GetWindowThreadProcessId*(hwnd: HWND, lpdwProcessId: ptr DWORD): DWORD {.importc, stdcall, dynlib: "user32".}
 proc GetAsyncKeyState*(vKey: int32): int16 {.importc, stdcall, dynlib: "user32".}
@@ -359,6 +401,7 @@ proc WinHttpWebSocketClose*(hWebSocket: HINTERNET, usStatus: WORD, pvReason: poi
 
 # ---- shell32 ----
 proc ShellExecuteW*(hwnd: HWND, lpOperation, lpFile, lpParameters, lpDirectory: WideCString, nShowCmd: int32): HINSTANCE {.importc, stdcall, dynlib: "shell32".}
+proc Shell_NotifyIconW*(dwMessage: DWORD, lpData: ptr NOTIFYICONDATAW): BOOL {.importc, stdcall, dynlib: "shell32".}
 
 # ---- comdlg32 ----
 proc GetOpenFileNameW*(lpofn: ptr OPENFILENAMEW): BOOL {.importc, stdcall, dynlib: "comdlg32".}

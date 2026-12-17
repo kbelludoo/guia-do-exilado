@@ -7,12 +7,20 @@ import craft_engine, economy_stash, lootfilter, obs_server, tree_overlay, pob_br
 import svg_renderer, instill, live_search, overlay_ui, webui_server, webview2_host
 
 const
-  AppVersion* = "0.9.4-nim.4"
+  AppVersion* = "0.9.4-nim.5"
   AppMutexName = "Local\\GuiaDoExiladoNimMutex"
   WndClassName = "GuiaDoExiladoNimOverlay"
+  HudWndClassName = "GuiaDoExiladoNimHud"
   TimerPollLogId = 1'u
   TimerPollWebUiId = 2'u
   WM_APP_ACTION = WM_USER + 10
+  WM_TRAY_ICON = WM_USER + 20
+  TrayIconId = 1'u32
+
+  TrayCmdOpen = 1001
+  TrayCmdToggleHud = 1002
+  TrayCmdToggleLock = 1003
+  TrayCmdExit = 1004
 
   ActToggleRegex = 1
   ActToggleLayout = 2
@@ -28,6 +36,7 @@ const
   ActToggleFilter = 12
   ActToggleInstill = 13
   ActToggleLive = 14
+  ActToggleHud = 15
   ActTreePanUp = 20
   ActTreePanDown = 21
   ActTreePanLeft = 22
@@ -40,7 +49,62 @@ var
   gObs: ObsServer
   gWebUi: WebUiServer
   gWebView: WebView2Host
+  gMainHwnd: HWND = nil
+  gHudHwnd: HWND = nil
+  gHudVisible = true
+  gTrayActive = false
+  gExiting = false
   gHook: HHOOK = nil
+
+proc addTrayIcon(hwnd: HWND) =
+  if hwnd == nil or gTrayActive: return
+  var nid: NOTIFYICONDATAW
+  nid.cbSize = DWORD(sizeof(NOTIFYICONDATAW))
+  nid.hWnd = hwnd
+  nid.uID = TrayIconId
+  nid.uFlags = NIF_MESSAGE or NIF_ICON or NIF_TIP
+  nid.uCallbackMessage = WM_TRAY_ICON
+  nid.hIcon = LoadIconW(nil, cast[pointer](32512))
+  let tip = newWideCString("Guia do Exilado (PoE 2)")
+  var i = 0
+  while i < 127 and uint16(tip[i]) != 0'u16:
+    nid.szTip[i] = uint16(tip[i])
+    inc i
+  if Shell_NotifyIconW(NIM_ADD, addr nid) != 0:
+    gTrayActive = true
+
+proc removeTrayIcon(hwnd: HWND) =
+  if not gTrayActive: return
+  var nid: NOTIFYICONDATAW
+  nid.cbSize = DWORD(sizeof(NOTIFYICONDATAW))
+  nid.hWnd = hwnd
+  nid.uID = TrayIconId
+  discard Shell_NotifyIconW(NIM_DELETE, addr nid)
+  gTrayActive = false
+
+proc toggleHudVisibility() =
+  if gHudHwnd == nil: return
+  gHudVisible = not gHudVisible
+  discard ShowWindow(gHudHwnd, if gHudVisible: SW_SHOWNOACTIVATE else: SW_HIDE)
+  if gHudVisible:
+    discard SetWindowPos(gHudHwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE or SWP_NOSIZE or SWP_NOACTIVATE or SWP_SHOWWINDOW)
+    discard InvalidateRect(gHudHwnd, nil, 0)
+
+proc showTrayMenu(hwnd: HWND) =
+  let menu = CreatePopupMenu()
+  if menu == nil: return
+  defer: discard DestroyMenu(menu)
+  discard AppendMenuW(menu, MF_STRING, TrayCmdOpen, newWideCString("Abrir Guia do Exilado"))
+  discard AppendMenuW(menu, MF_STRING, TrayCmdToggleHud, newWideCString(
+    if gHudVisible: "Ocultar HUD Overlay (Alt+H)" else: "Mostrar HUD Overlay (Alt+H)"))
+  discard AppendMenuW(menu, MF_STRING, TrayCmdToggleLock, newWideCString(
+    if gState.cfg.hudLocked: "Destravar HUD (Movel)" else: "Travar HUD (Click-through)"))
+  discard AppendMenuW(menu, MF_SEPARATOR, 0, nil)
+  discard AppendMenuW(menu, MF_STRING, TrayCmdExit, newWideCString("Sair"))
+  var pt: POINT
+  discard GetCursorPos(addr pt)
+  discard SetForegroundWindow(hwnd)
+  discard TrackPopupMenu(menu, TPM_RIGHTBUTTON or TPM_BOTTOMALIGN, pt.x, pt.y, 0, hwnd, nil)
 
 proc applyRegexPreset(idx: int) =
   if idx < 0 or idx >= gState.presets.len: return
@@ -146,47 +210,53 @@ proc processLogEvents() =
 proc kbHookProc(code: int32, wp: WPARAM, lp: LPARAM): LRESULT {.stdcall.} =
   if code >= 0 and (wp == WM_KEYDOWN or wp == WM_SYSKEYDOWN):
     let kb = cast[ptr KBDLLHOOKSTRUCT](lp)
-    if (kb.flags and LLKHF_INJECTED) == 0 and isPoe2Focused():
+    if (kb.flags and LLKHF_INJECTED) == 0:
       let ctrl = isKeyDown(VK_CONTROL)
       let alt = isKeyDown(VK_MENU)
       let shift = isKeyDown(VK_SHIFT)
       let vk = int32(kb.vkCode)
+      let targetHwnd = if gHudHwnd != nil: gHudHwnd else: gState.hwnd
 
-      if vk == VK_F6 and not ctrl and not alt:
-        discard PostMessageW(gState.hwnd, WM_APP_ACTION, WPARAM(ActToggleRegex), 0); return 1
-      elif vk == VK_F7 and not ctrl and not alt:
-        discard PostMessageW(gState.hwnd, WM_APP_ACTION, WPARAM(ActToggleEconomy), 0); return 1
-      elif vk == VK_L and alt and not ctrl:
-        discard PostMessageW(gState.hwnd, WM_APP_ACTION, WPARAM(ActToggleLayout), 0); return 1
-      elif vk == VK_B and alt and not ctrl:
-        discard PostMessageW(gState.hwnd, WM_APP_ACTION, WPARAM(ActToggleBuild), 0); return 1
-      elif vk == VK_C and alt and not ctrl:
-        discard PostMessageW(gState.hwnd, WM_APP_ACTION, WPARAM(ActToggleCraft), 0); return 1
-      elif vk == 0x54 and alt and not ctrl: # Alt+T
-        discard PostMessageW(gState.hwnd, WM_APP_ACTION, WPARAM(ActToggleTree), 0); return 1
-      elif vk == VK_F and alt and not ctrl:
-        discard PostMessageW(gState.hwnd, WM_APP_ACTION, WPARAM(ActToggleFilter), 0); return 1
-      elif vk == 0x49 and alt and not ctrl: # Alt+I
-        discard PostMessageW(gState.hwnd, WM_APP_ACTION, WPARAM(ActToggleInstill), 0); return 1
-      elif vk == 0x53 and alt and not ctrl: # Alt+S
-        discard PostMessageW(gState.hwnd, WM_APP_ACTION, WPARAM(ActToggleLive), 0); return 1
-      elif vk == VK_D and ctrl and not alt:
-        discard PostMessageW(gState.hwnd, WM_APP_ACTION, WPARAM(ActPriceCheck), 0); return 1
-      elif vk == VK_C and ctrl and shift and not alt:
-        discard PostMessageW(gState.hwnd, WM_APP_ACTION, WPARAM(ActCompareItem), 0); return 1
-      elif vk == VK_F5 and not ctrl and not alt:
-        discard PostMessageW(gState.hwnd, WM_APP_ACTION, WPARAM(ActHideout), 0); return 1
-      elif vk == VK_ESCAPE and gState.mode != pmHud:
-        discard PostMessageW(gState.hwnd, WM_APP_ACTION, WPARAM(ActCloseOrHud), 0); return 1
-      elif gState.mode == pmRegex and vk >= 0x31 and vk <= 0x39 and not ctrl and not alt:
-        discard PostMessageW(gState.hwnd, WM_APP_ACTION, WPARAM(ActQuickRegex1 + (vk - 0x31)), 0); return 1
-      elif gState.mode == pmTree:
-        case vk
-        of VK_UP: discard PostMessageW(gState.hwnd, WM_APP_ACTION, WPARAM(ActTreePanUp), 0)
-        of VK_DOWN: discard PostMessageW(gState.hwnd, WM_APP_ACTION, WPARAM(ActTreePanDown), 0)
-        of 0x25: discard PostMessageW(gState.hwnd, WM_APP_ACTION, WPARAM(ActTreePanLeft), 0)
-        of 0x27: discard PostMessageW(gState.hwnd, WM_APP_ACTION, WPARAM(ActTreePanRight), 0)
-        else: discard
+      if vk == VK_H and alt and not ctrl and not shift and targetHwnd != nil:
+        discard PostMessageW(targetHwnd, WM_APP_ACTION, WPARAM(ActToggleHud), 0)
+        return 1
+
+      if isPoe2Focused() and targetHwnd != nil:
+        if vk == VK_F6 and not ctrl and not alt:
+          discard PostMessageW(targetHwnd, WM_APP_ACTION, WPARAM(ActToggleRegex), 0); return 1
+        elif vk == VK_F7 and not ctrl and not alt:
+          discard PostMessageW(targetHwnd, WM_APP_ACTION, WPARAM(ActToggleEconomy), 0); return 1
+        elif vk == VK_L and alt and not ctrl:
+          discard PostMessageW(targetHwnd, WM_APP_ACTION, WPARAM(ActToggleLayout), 0); return 1
+        elif vk == VK_B and alt and not ctrl:
+          discard PostMessageW(targetHwnd, WM_APP_ACTION, WPARAM(ActToggleBuild), 0); return 1
+        elif vk == VK_C and alt and not ctrl:
+          discard PostMessageW(targetHwnd, WM_APP_ACTION, WPARAM(ActToggleCraft), 0); return 1
+        elif vk == 0x54 and alt and not ctrl: # Alt+T
+          discard PostMessageW(targetHwnd, WM_APP_ACTION, WPARAM(ActToggleTree), 0); return 1
+        elif vk == VK_F and alt and not ctrl:
+          discard PostMessageW(targetHwnd, WM_APP_ACTION, WPARAM(ActToggleFilter), 0); return 1
+        elif vk == 0x49 and alt and not ctrl: # Alt+I
+          discard PostMessageW(targetHwnd, WM_APP_ACTION, WPARAM(ActToggleInstill), 0); return 1
+        elif vk == 0x53 and alt and not ctrl: # Alt+S
+          discard PostMessageW(targetHwnd, WM_APP_ACTION, WPARAM(ActToggleLive), 0); return 1
+        elif vk == VK_D and ctrl and not alt:
+          discard PostMessageW(targetHwnd, WM_APP_ACTION, WPARAM(ActPriceCheck), 0); return 1
+        elif vk == VK_C and ctrl and shift and not alt:
+          discard PostMessageW(targetHwnd, WM_APP_ACTION, WPARAM(ActCompareItem), 0); return 1
+        elif vk == VK_F5 and not ctrl and not alt:
+          discard PostMessageW(targetHwnd, WM_APP_ACTION, WPARAM(ActHideout), 0); return 1
+        elif vk == VK_ESCAPE and gState.mode != pmHud:
+          discard PostMessageW(targetHwnd, WM_APP_ACTION, WPARAM(ActCloseOrHud), 0); return 1
+        elif gState.mode == pmRegex and vk >= 0x31 and vk <= 0x39 and not ctrl and not alt:
+          discard PostMessageW(targetHwnd, WM_APP_ACTION, WPARAM(ActQuickRegex1 + (vk - 0x31)), 0); return 1
+        elif gState.mode == pmTree:
+          case vk
+          of VK_UP: discard PostMessageW(targetHwnd, WM_APP_ACTION, WPARAM(ActTreePanUp), 0)
+          of VK_DOWN: discard PostMessageW(targetHwnd, WM_APP_ACTION, WPARAM(ActTreePanDown), 0)
+          of 0x25: discard PostMessageW(targetHwnd, WM_APP_ACTION, WPARAM(ActTreePanLeft), 0)
+          of 0x27: discard PostMessageW(targetHwnd, WM_APP_ACTION, WPARAM(ActTreePanRight), 0)
+          else: discard
 
   CallNextHookEx(gHook, code, wp, lp)
 
@@ -390,11 +460,88 @@ proc handleWebAction(action, payload: string) =
     except CatchableError: discard
   executeAction(action, pIdx, payload)
 
-proc handleClick(x, y: int32) =
+proc handleClick(x, y: int32): bool =
   for cz in gState.clickZones:
     if x >= cz.rect.left and x <= cz.rect.right and y >= cz.rect.top and y <= cz.rect.bottom:
       executeAction(cz.action, cz.payloadIdx)
-      return
+      return true
+  false
+
+proc dispatchHudAction(act: int) =
+  case act
+  of ActToggleHud:
+    toggleHudVisibility()
+  of ActToggleRegex:
+    gState.mode = if gState.mode == pmRegex: pmHud else: pmRegex
+    gState.syncWindowMode()
+  of ActToggleLayout:
+    gState.mode = if gState.mode == pmLayout: pmHud else: pmLayout
+    gState.syncWindowMode()
+  of ActToggleBuild:
+    gState.mode = if gState.mode == pmBuild: pmHud else: pmBuild
+    gState.syncWindowMode()
+  of ActToggleCraft:
+    gState.mode = if gState.mode == pmCraft: pmHud else: pmCraft
+    gState.syncWindowMode()
+  of ActToggleEconomy:
+    if not gState.eco.loaded: gState.eco.fetchNinjaCurrency(gState.cfg.league)
+    gState.mode = if gState.mode == pmEconomy: pmHud else: pmEconomy
+    gState.syncWindowMode()
+  of ActToggleTree:
+    gState.mode = if gState.mode == pmTree: pmHud else: pmTree
+    gState.syncWindowMode()
+  of ActToggleFilter:
+    gState.filters = discoverFilters()
+    gState.mode = if gState.mode == pmFilter: pmHud else: pmFilter
+    gState.syncWindowMode()
+  of ActToggleInstill:
+    gState.mode = if gState.mode == pmInstill: pmHud else: pmInstill
+    gState.syncWindowMode()
+  of ActToggleLive:
+    gState.mode = if gState.mode == pmLive: pmHud else: pmLive
+    gState.syncWindowMode()
+  of ActPriceCheck: runPriceCheck()
+  of ActCompareItem: runCompareItem()
+  of ActHideout:
+    if isPoe2Focused():
+      discard sendChatLine("/hideout")
+      gState.setStatus("Enviado: /hideout")
+  of ActCloseOrHud:
+    gState.mode = pmHud
+    gState.syncWindowMode()
+  of ActToggleLock:
+    gState.cfg.hudLocked = not gState.cfg.hudLocked
+    saveConfig(gState.cfg, gState.repoRoot)
+    gState.syncWindowMode()
+  of ActTreePanUp: gState.treePlan.cam.panY += 25.0; discard InvalidateRect(gState.hwnd, nil, 0)
+  of ActTreePanDown: gState.treePlan.cam.panY -= 25.0; discard InvalidateRect(gState.hwnd, nil, 0)
+  of ActTreePanLeft: gState.treePlan.cam.panX += 25.0; discard InvalidateRect(gState.hwnd, nil, 0)
+  of ActTreePanRight: gState.treePlan.cam.panX -= 25.0; discard InvalidateRect(gState.hwnd, nil, 0)
+  of ActQuickRegex1 .. (ActQuickRegex1 + 8): applyRegexPreset(act - ActQuickRegex1)
+  else: discard
+
+proc hudWndProc(hwnd: HWND, msg: UINT, wp: WPARAM, lp: LPARAM): LRESULT {.stdcall.} =
+  case msg
+  of WM_ERASEBKGND:
+    return 1
+  of WM_PAINT:
+    var ps: PAINTSTRUCT
+    let hdc = BeginPaint(hwnd, addr ps)
+    if hdc != nil:
+      paintOverlay(gState, hdc)
+      discard EndPaint(hwnd, addr ps)
+    return 0
+  of WM_LBUTTONDOWN:
+    let x = int32(int16(lp and 0xFFFF))
+    let y = int32(int16((lp shr 16) and 0xFFFF))
+    if not handleClick(x, y) and y <= 26 and not gState.cfg.hudLocked:
+      executeAction("drag_window", 0)
+    return 0
+  of WM_APP_ACTION:
+    dispatchHudAction(int(wp))
+    return 0
+  else:
+    return DefWindowProcW(hwnd, msg, wp, lp)
 
 proc wndProc(hwnd: HWND, msg: UINT, wp: WPARAM, lp: LPARAM): LRESULT {.stdcall.} =
   case msg
@@ -407,7 +554,7 @@ proc wndProc(hwnd: HWND, msg: UINT, wp: WPARAM, lp: LPARAM): LRESULT {.stdcall.}
     var ps: PAINTSTRUCT
     let hdc = BeginPaint(hwnd, addr ps)
     if hdc != nil:
-      if not gWebView.ready:
+      if not gWebView.ready and gHudHwnd == hwnd:
         paintOverlay(gState, hdc)
       discard EndPaint(hwnd, addr ps)
     return 0
@@ -420,60 +567,45 @@ proc wndProc(hwnd: HWND, msg: UINT, wp: WPARAM, lp: LPARAM): LRESULT {.stdcall.}
   of WM_LBUTTONDOWN:
     let x = int32(int16(lp and 0xFFFF))
     let y = int32(int16((lp shr 16) and 0xFFFF))
-    handleClick(x, y)
+    discard handleClick(x, y)
     return 0
-  of WM_APP_ACTION:
-    let act = int(wp)
-    case act
-    of ActToggleRegex:
-      gState.mode = if gState.mode == pmRegex: pmHud else: pmRegex
-      gState.syncWindowMode()
-    of ActToggleLayout:
-      gState.mode = if gState.mode == pmLayout: pmHud else: pmLayout
-      gState.syncWindowMode()
-    of ActToggleBuild:
-      gState.mode = if gState.mode == pmBuild: pmHud else: pmBuild
-      gState.syncWindowMode()
-    of ActToggleCraft:
-      gState.mode = if gState.mode == pmCraft: pmHud else: pmCraft
-      gState.syncWindowMode()
-    of ActToggleEconomy:
-      if not gState.eco.loaded: gState.eco.fetchNinjaCurrency(gState.cfg.league)
-      gState.mode = if gState.mode == pmEconomy: pmHud else: pmEconomy
-      gState.syncWindowMode()
-    of ActToggleTree:
-      gState.mode = if gState.mode == pmTree: pmHud else: pmTree
-      gState.syncWindowMode()
-    of ActToggleFilter:
-      gState.filters = discoverFilters()
-      gState.mode = if gState.mode == pmFilter: pmHud else: pmFilter
-      gState.syncWindowMode()
-    of ActToggleInstill:
-      gState.mode = if gState.mode == pmInstill: pmHud else: pmInstill
-      gState.syncWindowMode()
-    of ActToggleLive:
-      gState.mode = if gState.mode == pmLive: pmHud else: pmLive
-      gState.syncWindowMode()
-    of ActPriceCheck: runPriceCheck()
-    of ActCompareItem: runCompareItem()
-    of ActHideout:
-      if isPoe2Focused():
-        discard sendChatLine("/hideout")
-        gState.setStatus("Enviado: /hideout")
-    of ActCloseOrHud:
-      gState.mode = pmHud
-      gState.syncWindowMode()
-    of ActToggleLock:
+  of WM_TRAY_ICON:
+    let ev = uint32(lp and 0xFFFF)
+    if ev == WM_LBUTTONDBLCLK:
+      discard ShowWindow(hwnd, SW_SHOWNORMAL)
+      discard SetForegroundWindow(hwnd)
+    elif ev == WM_RBUTTONUP:
+      showTrayMenu(hwnd)
+    return 0
+  of WM_COMMAND:
+    case int(wp and 0xFFFF)
+    of TrayCmdOpen:
+      discard ShowWindow(hwnd, SW_SHOWNORMAL)
+      discard SetForegroundWindow(hwnd)
+    of TrayCmdToggleHud:
+      toggleHudVisibility()
+    of TrayCmdToggleLock:
       gState.cfg.hudLocked = not gState.cfg.hudLocked
+      saveConfig(gState.cfg, gState.repoRoot)
       gState.syncWindowMode()
-    of ActTreePanUp: gState.treePlan.cam.panY += 25.0; discard InvalidateRect(gState.hwnd, nil, 0)
-    of ActTreePanDown: gState.treePlan.cam.panY -= 25.0; discard InvalidateRect(gState.hwnd, nil, 0)
-    of ActTreePanLeft: gState.treePlan.cam.panX += 25.0; discard InvalidateRect(gState.hwnd, nil, 0)
-    of ActTreePanRight: gState.treePlan.cam.panX -= 25.0; discard InvalidateRect(gState.hwnd, nil, 0)
-    of ActQuickRegex1 .. (ActQuickRegex1 + 8): applyRegexPreset(act - ActQuickRegex1)
+    of TrayCmdExit:
+      gExiting = true
+      discard DestroyWindow(hwnd)
     else: discard
     return 0
+  of WM_CLOSE:
+    if gTrayActive and not gExiting and gHudHwnd != hwnd:
+      discard ShowWindow(hwnd, SW_HIDE)
+      return 0
+    return DefWindowProcW(hwnd, msg, wp, lp)
+  of WM_APP_ACTION:
+    dispatchHudAction(int(wp))
+    return 0
   of WM_DESTROY:
+    removeTrayIcon(hwnd)
+    if gHudHwnd != nil and gHudHwnd != hwnd:
+      discard DestroyWindow(gHudHwnd)
+      gHudHwnd = nil
     closeWebView2(gWebView)
     stopWebUiServer(gWebUi)
     for i in 0 ..< gState.liveEntries.len:
@@ -649,7 +781,7 @@ proc main() =
 
   let distDir = findAngularDistDir(gState.repoRoot)
   let useOfficialDesktop = (not forceGdi) and (not hudOnlyMode) and (distDir.len > 0)
-  gState.desktopMode = useOfficialDesktop
+  gState.desktopMode = false
 
   let hInst = GetModuleHandleW(nil)
   var wc: WNDCLASSEXW
@@ -661,25 +793,49 @@ proc main() =
   if RegisterClassExW(addr wc) == 0:
     quit(1)
 
+  var wcHud: WNDCLASSEXW
+  wcHud.cbSize = UINT(sizeof(WNDCLASSEXW))
+  wcHud.lpfnWndProc = hudWndProc
+  wcHud.hInstance = hInst
+  wcHud.lpszClassName = newWideCString(HudWndClassName)
+  wcHud.hCursor = LoadCursorW(nil, cast[pointer](32512))
+  discard RegisterClassExW(addr wcHud)
+
   if useOfficialDesktop:
-    gState.width = 1160
-    gState.height = 740
-    gState.hwnd = CreateWindowExW(
+    gMainHwnd = CreateWindowExW(
       0'u32,
       wc.lpszClassName,
       newWideCString("Guia do Exilado"),
       WS_OVERLAPPEDWINDOW or WS_VISIBLE,
-      110, 50, gState.width, gState.height,
+      110, 50, 1160, 740,
       nil, nil, hInst, nil
     )
-    if gState.hwnd == nil: quit(1)
-    discard ShowWindow(gState.hwnd, SW_SHOWNORMAL)
-    discard SetWindowPos(gState.hwnd, nil, 110, 50, 1160, 740, SWP_SHOWWINDOW)
-    discard UpdateWindow(gState.hwnd)
+    if gMainHwnd == nil: quit(1)
+    discard ShowWindow(gMainHwnd, SW_SHOWNORMAL)
+    discard SetWindowPos(gMainHwnd, nil, 110, 50, 1160, 740, SWP_SHOWWINDOW)
+    discard UpdateWindow(gMainHwnd)
+    addTrayIcon(gMainHwnd)
+
+    let hudEx = WS_EX_TOPMOST or WS_EX_LAYERED or WS_EX_TOOLWINDOW or WS_EX_NOACTIVATE or
+                (if gState.cfg.hudLocked: WS_EX_TRANSPARENT else: 0'u32)
+    gHudHwnd = CreateWindowExW(
+      hudEx,
+      wcHud.lpszClassName,
+      newWideCString("Guia do Exilado HUD"),
+      WS_POPUP or WS_VISIBLE,
+      gState.cfg.hudX, gState.cfg.hudY, gState.width, gState.height,
+      nil, nil, hInst, nil
+    )
+    if gHudHwnd != nil:
+      discard SetLayeredWindowAttributes(gHudHwnd, 0, gState.cfg.opacity, LWA_ALPHA)
+      discard ShowWindow(gHudHwnd, SW_SHOWNOACTIVATE)
+      discard SetWindowPos(gHudHwnd, HWND_TOPMOST, gState.cfg.hudX, gState.cfg.hudY, gState.width, gState.height, SWP_NOACTIVATE)
+      discard UpdateWindow(gHudHwnd)
+    gState.hwnd = gHudHwnd
   else:
     let exStyle = WS_EX_TOPMOST or WS_EX_LAYERED or WS_EX_TOOLWINDOW or WS_EX_NOACTIVATE or
                   (if gState.cfg.hudLocked: WS_EX_TRANSPARENT else: 0'u32)
-    gState.hwnd = CreateWindowExW(
+    gMainHwnd = CreateWindowExW(
       exStyle,
       wc.lpszClassName,
       newWideCString("Guia do Exilado (Nim)"),
@@ -687,28 +843,31 @@ proc main() =
       gState.cfg.hudX, gState.cfg.hudY, gState.width, gState.height,
       nil, nil, hInst, nil
     )
-    if gState.hwnd == nil: quit(1)
-    discard SetLayeredWindowAttributes(gState.hwnd, 0, gState.cfg.opacity, LWA_ALPHA)
-    discard ShowWindow(gState.hwnd, SW_SHOWNOACTIVATE)
-    discard UpdateWindow(gState.hwnd)
-  defer: discard DestroyWindow(gState.hwnd)
+    if gMainHwnd == nil: quit(1)
+    gHudHwnd = gMainHwnd
+    gState.hwnd = gHudHwnd
+    discard SetLayeredWindowAttributes(gMainHwnd, 0, gState.cfg.opacity, LWA_ALPHA)
+    discard ShowWindow(gMainHwnd, SW_SHOWNOACTIVATE)
+    discard UpdateWindow(gMainHwnd)
+    addTrayIcon(gMainHwnd)
 
   if not forceGdi:
     gWebUi = startWebUiServer(0)
     if gWebUi.running:
       let webRoute = if hudOnlyMode and distDir.len > 0: "/hud" else: "/"
       let webUrl = "http://127.0.0.1:" & $gWebUi.port & webRoute
-      discard initWebView2(gWebView, gState.hwnd, webUrl, getAppDir() / "webview2_data")
-      discard SetTimer(gState.hwnd, TimerPollWebUiId, 15, nil)
+      discard initWebView2(gWebView, gMainHwnd, webUrl, getAppDir() / "webview2_data")
+      discard SetTimer(gMainHwnd, TimerPollWebUiId, 15, nil)
 
   gHook = SetWindowsHookExW(WH_KEYBOARD_LL, kbHookProc, hInst, 0)
   defer:
     if gHook != nil: discard UnhookWindowsHookEx(gHook)
 
-  discard SetTimer(gState.hwnd, TimerPollLogId, 400, nil)
+  discard SetTimer(gMainHwnd, TimerPollLogId, 400, nil)
   defer:
-    discard KillTimer(gState.hwnd, TimerPollLogId)
-    discard KillTimer(gState.hwnd, TimerPollWebUiId)
+    discard KillTimer(gMainHwnd, TimerPollLogId)
+    discard KillTimer(gMainHwnd, TimerPollWebUiId)
+    removeTrayIcon(gMainHwnd)
     closeWebView2(gWebView)
     stopWebUiServer(gWebUi)
 
