@@ -47,6 +47,7 @@ type
     craftRng*: Rand
     eco*: EconomyState
     ecoShowStash*: bool
+    ecoStashGridOnly*: bool
     filters*: seq[LootFilterInfo]
     selectedFilterIdx*: int
     treePlan*: TreePlan
@@ -419,27 +420,77 @@ proc renderEconomyContent(st: var OverlayState, hdc: HDC, topY: int32) =
   y += 26
 
   if st.ecoShowStash:
-    let dim = if st.eco.stashQuad: 24'i32 else: 12'i32
     let gridBox = RECT(left: 14, top: y, right: w - 14, bottom: st.height - 54)
     drawFramedBox(hdc, gridBox, BgCard, BorderDim, 4)
-    let gw = (gridBox.right - gridBox.left - 8) div dim
-    let gh = (gridBox.bottom - gridBox.top - 8) div dim
-    let cell = min(gw, gh)
-    let ox = gridBox.left + 4
-    let oy = gridBox.top + 4
-    let gridPen = CreatePen(PS_SOLID, 1, BorderDim)
-    let oldP = SelectObject(hdc, gridPen)
-    for c in 0 .. dim:
-      discard MoveToEx(hdc, ox + c * cell, oy, nil)
-      discard LineTo(hdc, ox + c * cell, oy + dim * cell)
-    for r in 0 .. dim:
-      discard MoveToEx(hdc, ox, oy + r * cell, nil)
-      discard LineTo(hdc, ox + dim * cell, oy + r * cell)
-    discard SelectObject(hdc, oldP)
-    discard DeleteObject(gridPen)
-    st.addButton(hdc, 14, st.height - 48, 120, 20, if st.eco.stashQuad: "Aba 24x24 (Quad)" else: "Aba 12x12", "eco_toggle_quad", false)
-    drawText(hdc, "Grade pronta para overlays de preço do baú (F7).",
-             RECT(left: 142, top: st.height - 46, right: w - 14, bottom: st.height - 28), TextMuted, st.fontSmall)
+
+    if not st.ecoStashGridOnly and st.eco.stashTabs.len > 0:
+      let tIdx = ((st.eco.selectedStashTab mod st.eco.stashTabs.len) + st.eco.stashTabs.len) mod st.eco.stashTabs.len
+      let tab = st.eco.stashTabs[tIdx]
+      var minX = 1e9; var minY = 1e9; var maxX = -1e9; var maxY = -1e9
+      for s in tab.slots:
+        if s.x < minX: minX = s.x
+        if s.y < minY: minY = s.y
+        if s.x + s.w > maxX: maxX = s.x + s.w
+        if s.y + s.h > maxY: maxY = s.y + s.h
+      let spanX = max(100.0, maxX - minX)
+      let spanY = max(100.0, maxY - minY)
+      let boxW = float(gridBox.right - gridBox.left - 16)
+      let boxH = float(gridBox.bottom - gridBox.top - 16)
+      let sc = min(boxW / spanX, boxH / spanY)
+      let ox = float(gridBox.left + 8) + (boxW - spanX * sc) * 0.5
+      let oy = float(gridBox.top + 8) + (boxH - spanY * sc) * 0.5
+
+      for s in tab.slots:
+        let sx = int32(ox + (s.x - minX) * sc)
+        let sy = int32(oy + (s.y - minY) * sc)
+        let sw = max(24'i32, int32(s.w * sc))
+        let sh = max(22'i32, int32(s.h * sc))
+        let valEx = st.eco.lookupExalted(s.name)
+        let border = if valEx >= 10.0: BorderGold elif valEx > 0.0: AccentGreen else: BorderDim
+        drawFramedBox(hdc, RECT(left: sx, top: sy, right: sx + sw, bottom: sy + sh), BgDark, border, 3)
+        let priceLbl = if valEx >= 100.0: formatFloat(valEx, ffDecimal, 0) & "ex"
+                       elif valEx > 0.0: formatFloat(valEx, ffDecimal, 1) & "ex"
+                       else: "-"
+        let shortNm = truncateRunes(s.name.replace("orb of ", "").replace("essence of ", ""), 7)
+        drawText(hdc, shortNm, RECT(left: sx + 2, top: sy + 1, right: sx + sw - 2, bottom: sy + 13), TextMuted, st.fontSmall)
+        drawText(hdc, priceLbl, RECT(left: sx + 2, top: sy + sh - 14, right: sx + sw - 2, bottom: sy + sh - 1),
+                 if valEx >= 10.0: TextGold elif valEx > 0.0: AccentGreen else: TextMuted, st.fontSmall)
+
+      st.addButton(hdc, 14, st.height - 48, 52, 20, "< Aba", "eco_tab_prev", false)
+      st.addButton(hdc, 70, st.height - 48, 52, 20, "Aba >", "eco_tab_next", false)
+      st.addButton(hdc, 126, st.height - 48, 92, 20, "Grade 12/24", "eco_toggle_grid", false)
+      drawText(hdc, "Aba: " & tab.id & " (" & $tab.slots.len & " slots com preço poe.ninja)",
+               RECT(left: 224, top: st.height - 46, right: w - 14, bottom: st.height - 28), AccentCyan, st.fontSmall)
+    else:
+      let dim = if st.eco.stashQuad: 24'i32 else: 12'i32
+      let gw = (gridBox.right - gridBox.left - 8) div dim
+      let gh = (gridBox.bottom - gridBox.top - 8) div dim
+      let cell = min(gw, gh)
+      let ox = gridBox.left + 4
+      let oy = gridBox.top + 4
+      let gridPen = CreatePen(PS_SOLID, 1, BorderDim)
+      let oldP = SelectObject(hdc, gridPen)
+      for c in 0 .. dim:
+        discard MoveToEx(hdc, ox + c * cell, oy, nil)
+        discard LineTo(hdc, ox + c * cell, oy + dim * cell)
+      for r in 0 .. dim:
+        discard MoveToEx(hdc, ox, oy + r * cell, nil)
+        discard LineTo(hdc, ox + dim * cell, oy + r * cell)
+      discard SelectObject(hdc, oldP)
+      discard DeleteObject(gridPen)
+      for slot in st.eco.stashSlots:
+        if slot.col >= 0 and slot.col < dim and slot.row >= 0 and slot.row < dim:
+          let cx = ox + int32(slot.col) * cell
+          let cy = oy + int32(slot.row) * cell
+          drawFramedBox(hdc, RECT(left: cx + 1, top: cy + 1, right: cx + cell - 1, bottom: cy + cell - 1),
+                        BgHover, if slot.exalted >= 10.0: BorderGold else: AccentGreen, 2)
+          let pLbl = formatFloat(slot.exalted, ffDecimal, if slot.exalted >= 10.0: 0 else: 1)
+          drawText(hdc, pLbl, RECT(left: cx + 1, top: cy + 2, right: cx + cell - 1, bottom: cy + cell - 1), TextGold, st.fontSmall)
+      if st.eco.stashTabs.len > 0:
+        st.addButton(hdc, 14, st.height - 48, 86, 20, "Abas Baú", "eco_toggle_grid", false)
+      st.addButton(hdc, 104, st.height - 48, 120, 20, if st.eco.stashQuad: "Aba 24x24 (Quad)" else: "Aba 12x12", "eco_toggle_quad", false)
+      drawText(hdc, "Baú F7 (" & $dim & "x" & $dim & ")",
+               RECT(left: 230, top: st.height - 46, right: w - 14, bottom: st.height - 28), TextMuted, st.fontSmall)
     return
 
   if st.eco.error.len > 0:
@@ -621,12 +672,20 @@ proc renderLiveContent(st: var OverlayState, hdc: HDC, topY: int32) =
              RECT(left: 20, top: ly, right: w - 20, bottom: ly + 60), TextMuted, st.fontSmall)
   else:
     for i, e in st.liveEntries:
+      if ly + 24 > st.height - 38: break
       let col = if e.active: AccentGreen else: TextMuted
       drawText(hdc, $(i + 1) & ". [" & e.info.league & "] " & e.info.searchId[0 ..< min(12, e.info.searchId.len)] &
                " · " & e.status & " · hits: " & $e.hitsReceived,
                RECT(left: 20, top: ly, right: w - 80, bottom: ly + 22), col, st.fontSmall)
       st.addButton(hdc, w - 74, ly - 2, 54, 20, "Fechar", "live_del", false, i)
-      ly += 26
+      ly += 24
+      for hi, hit in e.recentHits:
+        if hi >= 2 or ly + 22 > st.height - 38: break
+        drawText(hdc, "   -> " & truncateRunes(hit.name, 28) & " (" & hit.price & ")",
+                 RECT(left: 24, top: ly, right: w - 84, bottom: ly + 20), TextGold, st.fontSmall)
+        if hit.whisper.len > 0:
+          st.addButton(hdc, w - 78, ly - 2, 58, 18, "Whisper", "live_whisp", false, i * 16 + hi)
+        ly += 22
 
 proc paintOverlay*(st: var OverlayState, targetHdc: HDC) =
   let w = st.width

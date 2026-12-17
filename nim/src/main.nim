@@ -1,7 +1,7 @@
 ## Guia do Exilado — Full Parity Native Nim 2.4+ Edition (--mm:orc, Win32/GDI/WinHTTP)
 ## Original project by Zahduk (https://github.com/zahduk/guia-do-exilado), MIT License.
 
-import std/[os, strutils, times, json, random]
+import std/[os, strutils, times, json, random, tables]
 import win32, config, client_log, campaign, item_parser, regex_engine, trade_client
 import craft_engine, economy_stash, lootfilter, obs_server, tree_overlay, pob_bridge
 import svg_renderer, instill, live_search, overlay_ui
@@ -81,7 +81,11 @@ proc runPriceCheck() =
 proc runCompareItem() =
   let cand = grabItemFromGameOrClip()
   if cand.valid:
-    if not gState.equippedItem.valid:
+    let pobEval = evaluateItemWithPob(gState.pobStatus, gState.repoRoot, cand.rawText)
+    if pobEval.ok:
+      gState.lastItem = cand
+      gState.compareVerdict = pobEval.verdict
+    elif not gState.equippedItem.valid:
       gState.equippedItem = cand
       gState.lastItem = cand
       gState.compareVerdict = ItemCompareVerdict(verdict: "Base salva! Aperte Ctrl+Shift+C no item candidato.")
@@ -132,6 +136,9 @@ proc processLogEvents() =
                     formatDuration(nowMs - gState.progress.campaignStartMs)
                   else: "00:00"
     pollObsServer(gObs, buildStateJson(gState.progress, gState.campData, elapsed))
+
+  if pollLiveChannel(gState.liveEntries, gState.cfg.tradeCookie) and gState.hwnd != nil:
+    discard InvalidateRect(gState.hwnd, nil, 0)
 
 proc kbHookProc(code: int32, wp: WPARAM, lp: LPARAM): LRESULT {.stdcall.} =
   if code >= 0 and (wp == WM_KEYDOWN or wp == WM_SYSKEYDOWN):
@@ -251,6 +258,15 @@ proc handleClick(x, y: int32) =
       of "eco_toggle_stash":
         gState.ecoShowStash = not gState.ecoShowStash
         discard InvalidateRect(gState.hwnd, nil, 0)
+      of "eco_toggle_grid":
+        gState.ecoStashGridOnly = not gState.ecoStashGridOnly
+        discard InvalidateRect(gState.hwnd, nil, 0)
+      of "eco_tab_prev":
+        dec gState.eco.selectedStashTab
+        discard InvalidateRect(gState.hwnd, nil, 0)
+      of "eco_tab_next":
+        inc gState.eco.selectedStashTab
+        discard InvalidateRect(gState.hwnd, nil, 0)
       of "eco_toggle_quad":
         gState.eco.stashQuad = not gState.eco.stashQuad
         discard InvalidateRect(gState.hwnd, nil, 0)
@@ -315,10 +331,22 @@ proc handleClick(x, y: int32) =
           let info = parseTradeLiveLink(getClipboardUtf8())
           if info.valid:
             var entry = LiveSearchEntry(info: info)
-            discard connectLiveSocket(entry, gState.cfg.tradeCookie)
-            gState.liveEntries.add(entry)
+            if connectLiveSocket(entry, gState.cfg.tradeCookie):
+              gState.liveEntries.add(entry)
+              let idx = gState.liveEntries.high
+              startLiveReader(gState.liveEntries[idx], idx)
+            else:
+              gState.liveEntries.add(entry)
           else:
             gState.setStatus("Copie uma URL válida do trade2 primeiro.")
+        discard InvalidateRect(gState.hwnd, nil, 0)
+      of "live_whisp":
+        let eIdx = cz.payloadIdx div 16
+        let hIdx = cz.payloadIdx mod 16
+        if eIdx >= 0 and eIdx < gState.liveEntries.len and hIdx >= 0 and hIdx < gState.liveEntries[eIdx].recentHits.len:
+          let wh = gState.liveEntries[eIdx].recentHits[hIdx].whisper
+          if wh.len > 0 and setClipboardUtf8(wh):
+            gState.setStatus("Whisper copiado para o clipboard!")
         discard InvalidateRect(gState.hwnd, nil, 0)
       of "live_del":
         if cz.payloadIdx >= 0 and cz.payloadIdx < gState.liveEntries.len:
@@ -457,6 +485,9 @@ proc initAppState(clientLogOverride, langOverride, buildFileOverride: string) =
       gState.selectedBuildIdx = i
       break
 
+  gState.eco.loadStashTabs(dDir)
+  gState.eco.priceByName = {"divine orb": 120.0, "exalted orb": 1.0, "orb of alchemy": 0.25, "chaos orb": 2.5, "vaal orb": 0.5}.toTable
+  gState.eco.divineInExalted = 120.0
   gState.initFonts()
   gWatcher = initWatcher(cfg.clientLogPath, cfg.character)
   processLogEvents()
@@ -491,6 +522,7 @@ proc runSmokeTest(buildFileOverride: string) =
   outText &= "instill_oils=" & $gState.instillCat.oils.len & " recipes=" & $gState.instillCat.recipes.len & "\n"
   outText &= "live_link_ok=" & $liveInfo.valid & " host=" & liveInfo.host & "\n"
   outText &= "pob_xml_nodes=" & $pobTree.nodes.len & "\n"
+  outText &= "stash_tabs=" & $gState.eco.stashTabs.len & "\n"
   if buildFileOverride.len > 0:
     outText &= "build_file_ok=" & $(gState.treePlan.sourceKind == ".build") &
                " build_passives=" & $gState.treePlan.nodes.len &

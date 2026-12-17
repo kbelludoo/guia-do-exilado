@@ -283,3 +283,35 @@ suite "1:1 Parity Modules (SVG, Instill, Live Search, PoB XML, Upgrader)":
       check realTp.nodes.len == 41
       check realTp.skills.len == 17
       check realTp.slots.len == 13
+
+  test "loads stash-tabs.json with interpolated coordinates and parses Maxroll/Mobalytics/Live":
+    var eco: EconomyState
+    eco.loadStashTabs(DataRoot)
+    check eco.stashTabs.len >= 3
+    check eco.stashTabs[0].id == "currency1"
+    check eco.stashTabs[0].slots.len >= 25
+    # Verify null-X interpolation: 49 -> 139 -> 229 -> 319
+    check abs(eco.stashTabs[0].slots[0].x - 49.0) < 0.5
+    check abs(eco.stashTabs[0].slots[1].x - 139.0) < 1.0
+    check abs(eco.stashTabs[0].slots[2].x - 229.0) < 1.0
+
+    let maxrollSample = """{
+      "name": "Spiral Crossbow",
+      "profiles": [{
+        "name": "Campaign",
+        "ascendancy": "Huntress2",
+        "passives": {"variants": [{"history": [101, 102, {"add": [103, 104], "remove": [102]}]}]}
+      }]
+    }"""
+    let mp = parseMaxrollPlannerJson(maxrollSample)
+    check mp.sourceKind == "Maxroll"
+    check mp.ascendancy == "Huntress2"
+    check mp.nodes.len == 3
+
+    let mobIds = parseMobalyticsNodeSlugs("""{"selectedSlugs":["node-10","node-205","node-10","node-330"]}""")
+    check mobIds == @[10, 205, 330]
+
+    var le = LiveSearchEntry(info: parseTradeLiveLink("https://br.pathofexile.com/trade2/search/poe2/Standard/abc12345/live"))
+    let newIds = le.parseLiveMessage("""{"new":["abcdef0123456789","fedcba9876543210"]}""")
+    check newIds.len == 2
+    check le.hitsReceived == 2

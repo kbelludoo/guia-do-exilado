@@ -12,7 +12,16 @@ type
     searchId*: string
     queryJson*: string
 
+  LiveHitItem* = object
+    id*: string
+    name*: string
+    price*: string
+    account*: string
+    whisper*: string
+
   LiveSearchEntry* = object
+    uid*: int
+    slotIdx*: int
     info*: LiveLinkInfo
     active*: bool
     status*: string
@@ -21,6 +30,20 @@ type
     wsHandle*: HINTERNET
     hitsReceived*: int
     lastItemIds*: seq[string]
+    recentHits*: seq[LiveHitItem]
+
+  LiveChanMsg = tuple[uid: int, rawMsg: string, closed: bool]
+
+var
+  gLiveChan: Channel[LiveChanMsg]
+  gLiveChanReady = false
+  gNextLiveUid = 1
+  gLiveThreads: array[10, Thread[tuple[uid: int, hWs: HINTERNET]]]
+
+proc initLiveChannel*() =
+  if not gLiveChanReady:
+    gLiveChan.open()
+    gLiveChanReady = true
 
 proc parseTradeLiveLink*(rawUrl: string): LiveLinkInfo =
   let u = rawUrl.strip()
@@ -106,22 +129,72 @@ proc connectLiveSocket*(entry: var LiveSearchEntry, tradeCookie = ""): bool =
   entry.wsSession = hSess
   entry.wsConn = hConn
   entry.wsHandle = hWs
+  if entry.uid == 0:
+    entry.uid = gNextLiveUid
+    inc gNextLiveUid
   entry.active = true
   entry.status = "Conectado (" & entry.info.host & ")"
   true
 
-proc closeLiveSocket*(entry: var LiveSearchEntry) =
-  if entry.wsHandle != nil:
-    discard WinHttpWebSocketClose(entry.wsHandle, WINHTTP_WEB_SOCKET_SUCCESS_CLOSE_STATUS, nil, 0)
-    discard WinHttpCloseHandle(entry.wsHandle)
-    entry.wsHandle = nil
-  if entry.wsConn != nil:
-    discard WinHttpCloseHandle(entry.wsConn)
-    entry.wsConn = nil
-  if entry.wsSession != nil:
-    discard WinHttpCloseHandle(entry.wsSession)
-    entry.wsSession = nil
-  entry.active = false
+proc wsReaderLoop(arg: tuple[uid: int, hWs: HINTERNET]) {.thread.} =
+  var buf = newString(4096)
+  var acc = ""
+  while true:
+    var readBytes: DWORD = 0
+    var bufType: int32 = 0
+    let err = WinHttpWebSocketReceive(arg.hWs, addr buf[0], DWORD(buf.len), addr readBytes, addr bufType)
+    if err != 0 or bufType == WINHTTP_WEB_SOCKET_CLOSE_BUFFER_TYPE:
+      gLiveChan.send((arg.uid, "", true))
+      break
+    if readBytes > 0:
+      acc.add(buf[0 ..< int(readBytes)])
+    if bufType == WINHTTP_WEB_SOCKET_UTF8_MESSAGE_BUFFER_TYPE:
+      if acc.len > 0:
+        gLiveChan.send((arg.uid, acc, false))
+        acc.setLen(0)
+
+proc startLiveReader*(entry: var LiveSearchEntry, slotIdx: int) =
+  initLiveChannel()
+  if not entry.active or entry.wsHandle == nil or slotIdx < 0 or slotIdx >= 10:
+    return
+  entry.slotIdx = slotIdx
+  try:
+    createThread(gLiveThreads[slotIdx], wsReaderLoop, (entry.uid, entry.wsHandle))
+  except CatchableError:
+    discard
+
+proc fetchLiveItems*(host, league, searchId: string, ids: seq[string], tradeCookie = ""): seq[LiveHitItem] =
+  if ids.len == 0: return
+  let batch = if ids.len > 10: ids[0 ..< 10] else: ids
+  var hdrs = "Accept: application/json\r\n"
+  if tradeCookie.len > 0: hdrs &= "Cookie: " & tradeCookie & "\r\n"
+  let path = "/api/trade2/fetch/" & batch.join(",") & "?query=" & searchId
+  let resp = httpRequest("GET", host, path, hdrs, "", 7000)
+  if resp.statusCode != 200: return
+  try:
+    let fj = parseJson(resp.body)
+    if fj.hasKey("result") and fj["result"].kind == JArray:
+      for row in fj["result"].elems:
+        let rid = if row.hasKey("id"): row["id"].getStr("") else: ""
+        let it = row{"item"}
+        let lst = row{"listing"}
+        let pr = lst{"price"}
+        let amt = if pr != nil and pr.hasKey("amount"): pr["amount"].getFloat(0.0) else: 0.0
+        let cur = if pr != nil and pr.hasKey("currency"): pr["currency"].getStr("") else: ""
+        let acc = if lst{"account"} != nil and lst{"account"}.hasKey("name"): lst["account"]["name"].getStr("") else: ""
+        let wh = if lst != nil and lst.hasKey("whisper"): lst["whisper"].getStr("") else: ""
+        let nm = if it != nil and it.hasKey("name") and it["name"].getStr("").len > 0: it["name"].getStr("")
+                 elif it != nil and it.hasKey("typeLine"): it["typeLine"].getStr("")
+                 else: "Item"
+        result.add(LiveHitItem(
+          id: rid,
+          name: nm,
+          price: if cur.len > 0: formatFloat(amt, ffDecimal, 1) & " " & cur else: "s/ preço",
+          account: acc,
+          whisper: wh,
+        ))
+  except CatchableError:
+    discard
 
 proc parseLiveMessage*(entry: var LiveSearchEntry, jsonText: string): seq[string] =
   try:
@@ -137,3 +210,39 @@ proc parseLiveMessage*(entry: var LiveSearchEntry, jsonText: string): seq[string
         entry.lastItemIds = entry.lastItemIds[^30 .. ^1]
   except CatchableError:
     discard
+
+proc pollLiveChannel*(entries: var seq[LiveSearchEntry], tradeCookie = ""): bool =
+  if not gLiveChanReady: return false
+  while true:
+    let got = gLiveChan.tryRecv()
+    if not got.dataAvailable: break
+    let msg = got.msg
+    result = true
+    for i in 0 ..< entries.len:
+      if entries[i].uid == msg.uid:
+        if msg.closed:
+          entries[i].active = false
+          entries[i].status = "Desconectado"
+        else:
+          let newIds = parseLiveMessage(entries[i], msg.rawMsg)
+          if newIds.len > 0:
+            let fetched = fetchLiveItems(entries[i].info.host, entries[i].info.league,
+                                         entries[i].info.searchId, newIds, tradeCookie)
+            for hit in fetched:
+              entries[i].recentHits.insert(hit, 0)
+            if entries[i].recentHits.len > 12:
+              entries[i].recentHits.setLen(12)
+        break
+
+proc closeLiveSocket*(entry: var LiveSearchEntry) =
+  if entry.wsHandle != nil:
+    discard WinHttpWebSocketClose(entry.wsHandle, WINHTTP_WEB_SOCKET_SUCCESS_CLOSE_STATUS, nil, 0)
+    discard WinHttpCloseHandle(entry.wsHandle)
+    entry.wsHandle = nil
+  if entry.wsConn != nil:
+    discard WinHttpCloseHandle(entry.wsConn)
+    entry.wsConn = nil
+  if entry.wsSession != nil:
+    discard WinHttpCloseHandle(entry.wsSession)
+    entry.wsSession = nil
+  entry.active = false

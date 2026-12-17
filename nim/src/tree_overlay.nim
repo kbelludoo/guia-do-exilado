@@ -1,6 +1,6 @@
 ## Native GDI Passive Tree Overlay (Alt+T) with pan/zoom and Take/Keep/Remove nodes.
 
-import std/[os, json, strutils, tables, math]
+import std/[os, json, strutils, tables, math, sets]
 import win32
 
 type
@@ -224,8 +224,106 @@ proc importPobXml*(xmlText: string): TreePlan =
   let title = "PoB2: " & className & (if ascName.len > 0: " (" & ascName & ")" else: "") & " · " & $nodeIds.len & " nós"
   buildRadialTree(title, nodeIds)
 
+proc parseMaxrollPlannerJson*(jsonText: string): TreePlan =
+  ## Parses Maxroll planner JSON (`planners.maxroll.gg/profiles/poe2/<id>`) into TreePlan.
+  try:
+    let root = parseJson(jsonText)
+    if root.kind != JObject: return defaultTreePlan()
+    var title = if root.hasKey("name") and root["name"].kind == JString: root["name"].getStr("") else: ""
+    var dataNode = root{"data"}
+    if dataNode != nil and dataNode.kind == JString:
+      dataNode = parseJson(dataNode.getStr("{}"))
+    if dataNode == nil or dataNode.kind != JObject:
+      dataNode = root
+    if not dataNode.hasKey("profiles") or dataNode["profiles"].kind != JArray or dataNode["profiles"].len == 0:
+      return defaultTreePlan()
+
+    let prof = dataNode["profiles"][0]
+    let profName = if prof.hasKey("name") and prof["name"].kind == JString: prof["name"].getStr("") else: ""
+    let ascCode = if prof.hasKey("ascendancy") and prof["ascendancy"].kind == JString: prof["ascendancy"].getStr("") else: ""
+    var orderedIds: seq[int]
+    var activeSet = initHashSet[int]()
+
+    let variants = prof{"passives", "variants"}
+    if variants != nil and variants.kind == JArray and variants.len > 0:
+      let hist = variants[0]{"history"}
+      if hist != nil and hist.kind == JArray:
+        for h in hist.elems:
+          if h.kind == JInt:
+            let nid = h.getInt(0)
+            if nid > 0 and nid notin activeSet:
+              activeSet.incl(nid); orderedIds.add(nid)
+          elif h.kind == JObject:
+            if h.hasKey("id") and h["id"].kind in {JInt, JFloat}:
+              let nid = h["id"].getInt(0)
+              if nid > 0 and nid notin activeSet:
+                activeSet.incl(nid); orderedIds.add(nid)
+            if h.hasKey("add") and h["add"].kind == JArray:
+              for a in h["add"].elems:
+                let nid = if a.kind == JInt: a.getInt(0)
+                          elif a.kind == JObject and a.hasKey("id"): a["id"].getInt(0)
+                          else: 0
+                if nid > 0 and nid notin activeSet:
+                  activeSet.incl(nid); orderedIds.add(nid)
+            if h.hasKey("remove") and h["remove"].kind == JArray:
+              for r in h["remove"].elems:
+                let nid = if r.kind == JInt: r.getInt(0)
+                          elif r.kind == JObject and r.hasKey("id"): r["id"].getInt(0)
+                          else: 0
+                if nid > 0 and nid in activeSet:
+                  activeSet.excl(nid)
+
+    var finalIds: seq[int]
+    for nid in orderedIds:
+      if nid in activeSet: finalIds.add(nid)
+    if finalIds.len == 0:
+      return defaultTreePlan()
+
+    let label = if title.len > 0: title elif profName.len > 0: profName else: "Maxroll Planner"
+    result = buildRadialTree("Maxroll: " & label & " · " & $finalIds.len & " nós", finalIds)
+    result.ascendancy = ascCode
+    result.sourceKind = "Maxroll"
+  except CatchableError:
+    result = defaultTreePlan()
+
+proc parseMobalyticsNodeSlugs*(htmlOrJson: string): seq[int] =
+  ## Extracts unique passive IDs (`node-12345`) from Mobalytics SSR HTML or GraphQL JSON.
+  var seen = initHashSet[int]()
+  var pos = 0
+  while pos < htmlOrJson.len:
+    let idx = htmlOrJson.find("node-", pos)
+    if idx < 0: break
+    var j = idx + 5
+    var digits = ""
+    while j < htmlOrJson.len and htmlOrJson[j].isDigit and digits.len < 7:
+      digits.add(htmlOrJson[j])
+      inc j
+    if digits.len >= 2:
+      try:
+        let nid = parseInt(digits)
+        if nid > 0 and nid notin seen:
+          seen.incl(nid)
+          result.add(nid)
+      except CatchableError: discard
+    pos = idx + 5
+
+proc extractMaxrollProfileId(html: string): string =
+  const key = "data-poe2-profile=\""
+  let p = html.find(key)
+  if p >= 0:
+    let q = html.find('"', p + key.len)
+    if q > p: return html[p + key.len ..< q]
+  ""
+
+proc splitHttpsUrl(url: string): tuple[ok: bool, host, path: string] =
+  if not url.startsWith("https://"): return
+  let rest = url[8 .. ^1]
+  let slash = rest.find('/')
+  if slash < 0: return (true, rest, "/")
+  (true, rest[0 ..< slash], rest[slash .. ^1])
+
 proc importBuildUrl*(url: string): TreePlan =
-  ## Parses Maxroll, Mobalytics, poe.ninja or pobb.in URLs into a labeled TreePlan summary.
+  ## Fetches and parses Maxroll Planner/Guide, Mobalytics, or pobb.in URLs into TreePlan.
   let u = url.strip()
   if u.len == 0: return defaultTreePlan()
   var src = "Web"
@@ -233,6 +331,46 @@ proc importBuildUrl*(url: string): TreePlan =
   elif "mobalytics.gg" in u: src = "Mobalytics"
   elif "pobb.in" in u: src = "pobb.in"
   elif "poe.ninja" in u: src = "poe.ninja"
+
+  let parts = splitHttpsUrl(u)
+  if parts.ok:
+    if src == "Maxroll":
+      var profileId = ""
+      let planTag = "/poe2/planner/"
+      let pp = parts.path.find(planTag)
+      if pp >= 0:
+        profileId = parts.path[pp + planTag.len .. ^1].split({'?', '#', '/'})[0]
+      else:
+        let gResp = httpRequest("GET", parts.host, parts.path, "Accept: text/html\r\n", "", 8000)
+        if gResp.statusCode == 200:
+          profileId = extractMaxrollProfileId(gResp.body)
+      if profileId.len > 0:
+        let pResp = httpRequest("GET", "planners.maxroll.gg", "/profiles/poe2/" & profileId, "Accept: application/json\r\n", "", 8000)
+        if pResp.statusCode == 200 and pResp.body.len > 0:
+          let parsed = parseMaxrollPlannerJson(pResp.body)
+          if parsed.nodes.len > 0 and parsed.sourceKind == "Maxroll":
+            result = parsed
+            result.link = u
+            return
+    elif src == "Mobalytics":
+      let mResp = httpRequest("GET", parts.host, parts.path, "Accept: text/html\r\n", "", 8000)
+      if mResp.statusCode == 200:
+        let ids = parseMobalyticsNodeSlugs(mResp.body)
+        if ids.len > 0:
+          result = buildRadialTree("Mobalytics · " & $ids.len & " nós", ids)
+          result.sourceKind = "Mobalytics"
+          result.link = u
+          return
+    elif src == "pobb.in":
+      let slug = parts.path.strip(chars = {'/'}).split({'?', '#', '/'})[0]
+      if slug.len > 0:
+        let rawResp = httpRequest("GET", "pobb.in", "/" & slug & "/raw", "Accept: text/plain\r\n", "", 8000)
+        if rawResp.statusCode == 200 and "<Spec " in rawResp.body:
+          result = importPobXml(rawResp.body)
+          result.sourceKind = "pobb.in"
+          result.link = u
+          return
+
   result = defaultTreePlan()
   result.sourceKind = src
   result.link = u

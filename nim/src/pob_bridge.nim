@@ -143,6 +143,48 @@ proc buildRpcEvaluateItem*(reqId: int, rawItemText: string): string =
 proc buildRpcDetectSlot*(reqId: int, rawItemText: string): string =
   $(%*{"id": reqId, "method": "trader_detect_slot", "params": {"itemText": rawItemText}})
 
+proc evaluateItemWithPob*(pobStatus: PobStatus, repoRoot, rawItemText: string): tuple[ok: bool, verdict: ItemCompareVerdict] =
+  ## Runs headless PoB2 Lua worker via bridge.lua when luajit.exe/lua.exe and a build XML exist.
+  if not pobStatus.installed or pobStatus.luaExe.len == 0 or pobStatus.buildsFound.len == 0:
+    return (false, ItemCompareVerdict())
+  let exeLow = extractFilename(pobStatus.luaExe).toLowerAscii()
+  if "lua" notin exeLow:
+    return (false, ItemCompareVerdict())
+  let bridgePath = repoRoot / "main" / "src" / "pob" / "lua" / "bridge.lua"
+  if not fileExists(bridgePath):
+    return (false, ItemCompareVerdict())
+
+  let prevProg = getEnv("POE2VALUE_POB_PROGRAM")
+  let prevDef = getEnv("POE2VALUE_SIMPLEGRAPHIC_DEF")
+  putEnv("POE2VALUE_POB_PROGRAM", pobStatus.pobDir)
+  putEnv("POE2VALUE_SIMPLEGRAPHIC_DEF", repoRoot / "main" / "src" / "pob" / "lua" / "pob_simplegraphic.def.lua")
+  defer:
+    putEnv("POE2VALUE_POB_PROGRAM", prevProg)
+    putEnv("POE2VALUE_SIMPLEGRAPHIC_DEF", prevDef)
+
+  let batchReq = buildRpcLoadBuild(1, pobStatus.buildsFound[0]) & "\n" & buildRpcEvaluateItem(2, rawItemText)
+  let rawOut = callPobLuaWorker(pobStatus.luaExe, bridgePath, batchReq)
+  if rawOut.len == 0:
+    return (false, ItemCompareVerdict())
+  for ln in rawOut.splitLines():
+    let t = ln.strip()
+    if not t.startsWith("{"): continue
+    try:
+      let j = parseJson(t)
+      if j.hasKey("id") and j["id"].getInt(0) == 2 and j.hasKey("result") and j["result"].kind == JObject:
+        let res = j["result"]
+        let dpsD = if res.hasKey("dpsDelta"): res["dpsDelta"].getFloat(0.0) else: 0.0
+        let ehpD = if res.hasKey("ehpDelta"): res["ehpDelta"].getFloat(0.0) else: 0.0
+        var v = ItemCompareVerdict(
+          scoreDelta: dpsD,
+          verdict: "PoB2: DPS " & (if dpsD >= 0: "+" else: "") & formatFloat(dpsD, ffDecimal, 1) & "%",
+          reasons: @["EHP Delta: " & formatFloat(ehpD, ffDecimal, 1) & "% (cálculo Lua PoB2)"],
+        )
+        return (true, v)
+    except CatchableError:
+      discard
+  (false, ItemCompareVerdict())
+
 proc buildUpgradeQuery*(equipped: ParsedItem): JsonNode =
   var queryObj = %*{
     "status": {"option": "securable"},
