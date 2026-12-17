@@ -406,7 +406,10 @@ proc updateActiveDrag() =
   gDragMoved = true
   let nx = pt.x - gDragOffX
   let ny = pt.y - gDragOffY
-  discard SetWindowPos(gDragHwnd, HWND_TOPMOST, nx, ny, 0, 0, SWP_NOACTIVATE or SWP_NOSIZE)
+  if gDragHwnd == gMainHwnd and gMainHwnd != gHudHwnd:
+    discard SetWindowPos(gDragHwnd, nil, nx, ny, 0, 0, SWP_NOACTIVATE or SWP_NOSIZE or SWP_NOZORDER)
+  else:
+    discard SetWindowPos(gDragHwnd, HWND_TOPMOST, nx, ny, 0, 0, SWP_NOACTIVATE or SWP_NOSIZE)
 
 proc executeAction(action: string, payloadIdx: int, payloadStr = "") =
   case action
@@ -418,6 +421,17 @@ proc executeAction(action: string, payloadIdx: int, payloadStr = "") =
     if gMainHwnd != nil:
       discard ShowWindow(gMainHwnd, SW_SHOWNORMAL)
       discard SetForegroundWindow(gMainHwnd)
+  of "main_drag":
+    startWindowDrag(gMainHwnd)
+  of "main_min":
+    if gMainHwnd != nil:
+      discard ShowWindow(gMainHwnd, SW_MINIMIZE)
+  of "main_max":
+    if gMainHwnd != nil:
+      discard ShowWindow(gMainHwnd, if IsZoomed(gMainHwnd) != 0: SW_RESTORE else: SW_MAXIMIZE)
+  of "main_close":
+    if gMainHwnd != nil:
+      discard PostMessageW(gMainHwnd, WM_CLOSE, 0, 0)
   of "toggle_layouts_win":
     toggleLayoutWindow()
   of "close_layouts_win":
@@ -782,6 +796,10 @@ proc syncHudWindowSize() =
 
 proc wndProc(hwnd: HWND, msg: UINT, wp: WPARAM, lp: LPARAM): LRESULT {.stdcall.} =
   case msg
+  of WM_NCCALCSIZE:
+    if wp != 0 and hwnd == gMainHwnd and gMainHwnd != gHudHwnd:
+      return 0
+    return DefWindowProcW(hwnd, msg, wp, lp)
   of WM_ERASEBKGND:
     return 1
   of WM_SIZE:
@@ -1042,6 +1060,7 @@ proc main() =
   wc.cbSize = UINT(sizeof(WNDCLASSEXW))
   wc.lpfnWndProc = wndProc
   wc.hInstance = hInst
+  wc.hbrBackground = CreateSolidBrush(0x00131618'u32)
   wc.lpszClassName = newWideCString(WndClassName)
   wc.hCursor = LoadCursorW(nil, cast[pointer](32512))
   if RegisterClassExW(addr wc) == 0:
@@ -1056,17 +1075,23 @@ proc main() =
   discard RegisterClassExW(addr wcHud)
 
   if useOfficialDesktop:
+    let sw = max(1320'i32, GetSystemMetrics(0))
+    let sh = max(820'i32, GetSystemMetrics(1))
+    let mw = 1320'i32
+    let mh = 820'i32
+    let mx = max(0'i32, (sw - mw) div 2)
+    let my = max(0'i32, (sh - mh) div 2)
     gMainHwnd = CreateWindowExW(
       0'u32,
       wc.lpszClassName,
       newWideCString("Guia do Exilado"),
-      WS_OVERLAPPEDWINDOW or WS_VISIBLE,
-      110, 50, 1160, 740,
+      WS_POPUP or WS_THICKFRAME or WS_MINIMIZEBOX or WS_MAXIMIZEBOX or WS_VISIBLE,
+      mx, my, mw, mh,
       nil, nil, hInst, nil
     )
     if gMainHwnd == nil: quit(1)
     discard ShowWindow(gMainHwnd, SW_SHOWNORMAL)
-    discard SetWindowPos(gMainHwnd, nil, 110, 50, 1160, 740, SWP_SHOWWINDOW)
+    discard SetWindowPos(gMainHwnd, nil, mx, my, mw, mh, SWP_SHOWWINDOW)
     discard UpdateWindow(gMainHwnd)
     addTrayIcon(gMainHwnd)
 

@@ -157,6 +157,9 @@ type
 
 const
   WS_POPUP* = 0x80000000'u32
+  WS_THICKFRAME* = 0x00040000'u32
+  WS_MINIMIZEBOX* = 0x00020000'u32
+  WS_MAXIMIZEBOX* = 0x00010000'u32
   WS_OVERLAPPEDWINDOW* = 0x00CF0000'u32
   WS_VISIBLE* = 0x10000000'u32
   WS_EX_TOPMOST* = 0x00000008'u32
@@ -166,11 +169,15 @@ const
   WS_EX_NOACTIVATE* = 0x08000000'u32
 
   SW_SHOWNORMAL* = 1'i32
+  SW_MAXIMIZE* = 3'i32
   SW_SHOWNOACTIVATE* = 4'i32
   SW_SHOW* = 5'i32
+  SW_MINIMIZE* = 6'i32
+  SW_RESTORE* = 9'i32
   SW_HIDE* = 0'i32
   SWP_NOSIZE* = 0x0001'u32
   SWP_NOMOVE* = 0x0002'u32
+  SWP_NOZORDER* = 0x0004'u32
   SWP_NOACTIVATE* = 0x0010'u32
   SWP_SHOWWINDOW* = 0x0040'u32
   HWND_TOPMOST* = cast[HWND](-1)
@@ -185,6 +192,8 @@ const
   WM_CLOSE* = 0x0010'u32
   WM_PAINT* = 0x000F'u32
   WM_ERASEBKGND* = 0x0014'u32
+  WM_GETMINMAXINFO* = 0x0024'u32
+  WM_NCCALCSIZE* = 0x0083'u32
   WM_NCLBUTTONDOWN* = 0x00A1'u32
   HTCAPTION* = 2'u
   WM_COMMAND* = 0x0111'u32
@@ -312,6 +321,7 @@ proc CreateWindowExW*(dwExStyle: DWORD, lpClassName: WideCString, lpWindowName: 
   dwStyle: DWORD, x, y, nWidth, nHeight: int32, hWndParent: HWND, hMenu: pointer,
   hInstance: HINSTANCE, lpParam: pointer): HWND {.importc, stdcall, dynlib: "user32".}
 proc DestroyWindow*(hwnd: HWND): BOOL {.importc, stdcall, dynlib: "user32".}
+proc IsZoomed*(hwnd: HWND): BOOL {.importc, stdcall, dynlib: "user32".}
 proc DefWindowProcW*(hwnd: HWND, msg: UINT, wp: WPARAM, lp: LPARAM): LRESULT {.importc, stdcall, dynlib: "user32".}
 proc ShowWindow*(hwnd: HWND, nCmdShow: int32): BOOL {.importc, stdcall, dynlib: "user32".}
 proc SetWindowPos*(hwnd, hWndInsertAfter: HWND, x, y, cx, cy: int32, uFlags: UINT): BOOL {.importc, stdcall, dynlib: "user32".}

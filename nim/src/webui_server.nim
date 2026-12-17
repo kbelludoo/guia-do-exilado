@@ -916,6 +916,58 @@ const NimBridgeJs = """(function(){
       return makeNsProxy({});
     }
   });
+
+  const isOverlayPopup = location.hash.startsWith('#/hud') || location.hash.startsWith('#/layouts') ||
+    location.hash.startsWith('#/regex-quick') || location.hash.startsWith('#/price') ||
+    location.hash.startsWith('#/compare') || location.hash.startsWith('#/tree') ||
+    location.hash.startsWith('#/live-card') || location.hash.startsWith('#/gems') ||
+    location.hash.startsWith('#/runes');
+
+  if (!isOverlayPopup) {
+    const injectTitlebar = () => {
+      if (document.getElementById('nim-win-controls')) return;
+      const style = document.createElement('style');
+      style.textContent = `
+        #nim-win-controls {
+          position: fixed; top: 0; right: 0; height: 40px; width: 138px;
+          display: flex; align-items: stretch; z-index: 999999; pointer-events: auto;
+        }
+        #nim-win-controls button {
+          flex: 1; border: 0; background: transparent; color: #c9a27a;
+          font-family: 'Segoe UI', system-ui, sans-serif; font-size: 13px;
+          cursor: pointer; display: flex; align-items: center; justify-content: center;
+          transition: background .12s, color .12s; padding: 0; margin: 0;
+        }
+        #nim-win-controls button:hover { background: rgba(255,255,255,0.08); color: #f1ebe0; }
+        #nim-win-controls button.close:hover { background: #c42b1c; color: #ffffff; }
+      `;
+      document.head.appendChild(style);
+      const bar = document.createElement('div');
+      bar.id = 'nim-win-controls';
+      const mk = (txt, cls, act) => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        if (cls) b.className = cls;
+        b.textContent = txt;
+        b.addEventListener('click', (e) => { e.stopPropagation(); void postAct(act); });
+        return b;
+      };
+      bar.appendChild(mk('—', '', 'main_min'));
+      bar.appendChild(mk('▢', '', 'main_max'));
+      bar.appendChild(mk('✕', 'close', 'main_close'));
+      document.body.appendChild(bar);
+    };
+    if (document.body) injectTitlebar();
+    else window.addEventListener('DOMContentLoaded', injectTitlebar);
+
+    window.addEventListener('mousedown', (e) => {
+      if (e.button !== 0 || e.clientY > 64) return;
+      const el = e.target;
+      if (el && el.closest && el.closest('a,button,input,select,textarea,.topnav,.tools,#nim-win-controls')) return;
+      void postAct('main_drag');
+    }, true);
+    window.addEventListener('mouseup', () => { void postAct('drag_end'); }, true);
+  }
 })();"""
 
 proc sendHttpResponse(client: Socket, status, ctype, body: string) =
