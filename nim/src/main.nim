@@ -57,6 +57,12 @@ var
   gExiting = false
   gHook: HHOOK = nil
 
+proc defaultHudCoords(): tuple[x, y: int32] =
+  let sw = max(800'i32, GetSystemMetrics(0))
+  let sh = max(600'i32, GetSystemMetrics(1))
+  let sz = desiredSize(pmHud)
+  ((sw - sz.w) div 2, sh - sz.h - 4)
+
 proc addTrayIcon(hwnd: HWND) =
   if hwnd == nil or gTrayActive: return
   var nid: NOTIFYICONDATAW
@@ -456,8 +462,9 @@ proc executeAction(action: string, payloadIdx: int, payloadStr = "") =
       gHudVisible = false
       discard ShowWindow(gHudHwnd, SW_HIDE)
   of "hud_reset_pos":
-    gState.cfg.hudX = 24
-    gState.cfg.hudY = 24
+    let dc = defaultHudCoords()
+    gState.cfg.hudX = dc.x
+    gState.cfg.hudY = dc.y
     saveConfig(gState.cfg, gState.repoRoot)
     gState.syncWindowMode()
   else:
@@ -480,18 +487,18 @@ proc handleClick(x, y: int32): bool =
 proc syncHudWebRoute() =
   if not gWebUi.running or not gHudWebView.ready: return
   let route = case gState.mode
-              of pmHud: "/hud"
-              of pmRegex: "/regex-quick"
-              of pmLayout: "/layouts"
-              of pmPrice: "/price"
-              of pmBuild: "/follow"
-              of pmCraft: "/ferramentas?tab=craft"
-              of pmEconomy: "/stash-prices"
-              of pmTree: "/tree"
-              of pmCompare: "/compare"
-              of pmFilter: "/filtro"
-              of pmInstill: "/ferramentas?tab=anoints"
-              of pmLive: "/live-card"
+              of pmHud: "/#/hud"
+              of pmRegex: "/#/regex-quick"
+              of pmLayout: "/#/layouts"
+              of pmPrice: "/#/price"
+              of pmBuild: "/#/follow"
+              of pmCraft: "/#/ferramentas?tab=craft"
+              of pmEconomy: "/#/stash-prices"
+              of pmTree: "/#/tree"
+              of pmCompare: "/#/compare"
+              of pmFilter: "/#/filtro"
+              of pmInstill: "/#/ferramentas?tab=anoints"
+              of pmLive: "/#/live-card"
   navigateWebView2(gHudWebView, "http://127.0.0.1:" & $gWebUi.port & route)
 
 proc dispatchHudAction(act: int) =
@@ -814,6 +821,14 @@ proc main() =
       gState.progress.characterLevel = 4
       gState.ensureLayoutSvgLoaded()
 
+  if gState.cfg.hudX == 24 and gState.cfg.hudY == 24:
+    let dc = defaultHudCoords()
+    gState.cfg.hudX = dc.x
+    gState.cfg.hudY = dc.y
+  let hSz = desiredSize(pmHud)
+  gState.width = hSz.w
+  gState.height = hSz.h
+
   let distDir = findAngularDistDir(gState.repoRoot)
   let useOfficialDesktop = (not forceGdi) and (not hudOnlyMode) and (distDir.len > 0)
   gState.desktopMode = false
@@ -889,12 +904,12 @@ proc main() =
   if not forceGdi:
     gWebUi = startWebUiServer(0)
     if gWebUi.running:
-      let webRoute = if hudOnlyMode and distDir.len > 0: "/hud" else: "/"
+      let webRoute = if hudOnlyMode and distDir.len > 0: "/#/hud" else: "/"
       let webUrl = "http://127.0.0.1:" & $gWebUi.port & webRoute
       let wvDir = getAppDir() / "webview2_data"
       discard initWebView2(gWebView, gMainHwnd, webUrl, wvDir)
       if useOfficialDesktop and gHudHwnd != nil and gHudHwnd != gMainHwnd:
-        let hudUrl = "http://127.0.0.1:" & $gWebUi.port & "/hud"
+        let hudUrl = "http://127.0.0.1:" & $gWebUi.port & "/#/hud"
         discard initWebView2(gHudWebView, gHudHwnd, hudUrl, wvDir)
       discard SetTimer(gMainHwnd, TimerPollWebUiId, 15, nil)
 
