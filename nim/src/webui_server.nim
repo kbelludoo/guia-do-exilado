@@ -1,7 +1,7 @@
 ## Local HTTP + JSON + Static Asset server powering the WebView2 UI
 ## with the authentic Guia do Exilado PoE 2 dark/copper/Cinzel visual style.
 
-import std/[nativesockets, net, os, strutils, json, tables]
+import std/[nativesockets, net, os, strutils, json, tables, times]
 import win32, config, campaign, item_parser, regex_engine, trade_client
 import craft_engine, economy_stash, lootfilter, tree_overlay, pob_bridge
 import instill, live_search, overlay_ui
@@ -752,8 +752,43 @@ const NimBridgeJs = """(function(){
       searchInGame: async (txt) => { await postAct('clip_write', txt); return true; },
     }),
     follow: makeNsProxy({
-      active: async () => lsGet('gde.nim.follow', null),
-      import: async (inp) => { await postAct('follow_import', inp); return null; },
+      active: async () => {
+        try {
+          const r = await fetch('/api/follow/active');
+          if (r.ok) {
+            const j = await r.json();
+            if (j && typeof j.ok === 'boolean') return j;
+          }
+        } catch {}
+        return { ok: true, data: lsGet('gde.nim.follow', null) };
+      },
+      import: async (inp) => {
+        try {
+          const r = await fetch('/api/follow/import', {
+            method: 'POST', headers: {'Content-Type':'application/json'},
+            body: JSON.stringify({ input: String(inp ?? '') })
+          });
+          if (r.ok) {
+            const j = await r.json();
+            if (j && j.ok && j.data) {
+              lsSet('gde.nim.follow', j.data);
+              emit('follow:changed', j.data);
+            }
+            return j;
+          }
+        } catch {}
+        return { ok: false, error: 'invalid' };
+      },
+      refresh: async () => api.follow.active(),
+      stop: async () => {
+        lsSet('gde.nim.follow', null);
+        await fetch('/api/follow/stop', { method: 'POST' }).catch(() => {});
+        emit('follow:changed', null);
+        return { ok: true };
+      },
+      setStageSkip: async () => ({ ok: true, data: null }),
+      setStageLevel: async () => ({ ok: true, data: null }),
+      fromProfile: async () => ({ ok: false, error: 'not-found' }),
       onChanged: on('follow:changed'),
     }),
     live: makeNsProxy({
@@ -892,6 +927,93 @@ proc appStatePath(): string =
     return ad / "guia-do-exilado" / "state.json"
   getAppDir() / "state.json"
 
+proc followDirPath(): string =
+  let ad = getEnv("APPDATA")
+  if ad.len > 0:
+    return ad / "guia-do-exilado" / "follow"
+  getAppDir() / "follow"
+
+var gFollowStopped = false
+
+proc treePlanToFollowJson(tp: TreePlan, idStr = "nim-build"): JsonNode =
+  var gemsArr = newJArray()
+  for sk in tp.skills:
+    gemsArr.add(%*{"name": sk.name, "support": false, "level": sk.minLevel, "gameId": sk.id})
+  var groupsArr = newJArray()
+  if gemsArr.len > 0:
+    groupsArr.add(%*{"label": "Gemas da Build", "enabled": true, "gems": gemsArr})
+  var itemsArr = newJArray()
+  for sl in tp.slots:
+    itemsArr.add(%*{"slot": sl.inventoryId, "name": sl.summary, "base": "", "rarity": "Rare", "mods": []})
+  var nodeIds = newJArray()
+  for n in tp.nodes: nodeIds.add(%n.id)
+  var cls = tp.ascendancy
+  while cls.len > 0 and cls[^1] in {'0'..'9'}:
+    cls.setLen(cls.len - 1)
+  %*{
+    "format": 1,
+    "id": idStr,
+    "name": tp.title,
+    "className": cls,
+    "ascendancy": tp.ascendancy,
+    "source": {"kind": "paste", "url": tp.link},
+    "importedAt": 1797472000000'i64,
+    "notes": if tp.author.len > 0: "Autor: " & tp.author else: "",
+    "stages": [{
+      "id": "1",
+      "title": tp.title,
+      "level": 1,
+      "levelFrom": 1,
+      "act": nil,
+      "userLevel": nil,
+      "skipped": false,
+      "groups": groupsArr,
+      "items": itemsArr,
+      "tree": {"version": "", "nodes": nodeIds, "set1": [], "set2": []},
+      "notes": "",
+    }],
+  }
+
+proc loadActiveFollowResponse(st: OverlayState): string =
+  if gFollowStopped:
+    return """{"ok":true,"data":null}"""
+  let fDir = followDirPath()
+  let cfgFp = appConfigPath()
+  if fileExists(cfgFp):
+    try:
+      let cj = parseFile(cfgFp)
+      var aid = ""
+      if cj.kind == JObject and cj.hasKey("follow") and cj["follow"].kind == JObject:
+        let fObj = cj["follow"]
+        if fObj.hasKey("activeId") and fObj["activeId"].kind == JString:
+          aid = fObj["activeId"].getStr("")
+      if aid.len > 0 and fileExists(fDir / (aid & ".json")):
+        let raw = readFile(fDir / (aid & ".json"))
+        return """{"ok":true,"data":""" & raw & "}"
+    except CatchableError:
+      discard
+  if dirExists(fDir):
+    var bestFile = ""
+    var bestTime = 0'i64
+    for kind, path in walkDir(fDir):
+      if kind == pcFile and path.endsWith(".json"):
+        try:
+          let mt = toUnix(getLastModificationTime(path))
+          if mt >= bestTime:
+            bestTime = mt
+            bestFile = path
+        except CatchableError:
+          if bestFile.len == 0: bestFile = path
+    if bestFile.len > 0:
+      try:
+        let raw = readFile(bestFile)
+        return """{"ok":true,"data":""" & raw & "}"
+      except CatchableError:
+        discard
+  if st.treePlan.sourceKind == ".build":
+    return """{"ok":true,"data":""" & $treePlanToFollowJson(st.treePlan) & "}"
+  """{"ok":true,"data":null}"""
+
 proc pollWebUiServer*(srv: var WebUiServer, st: var OverlayState, onAction: WebActionHandler) =
   if not srv.running or srv.sock == nil: return
   let distDir = findAngularDistDir(st.repoRoot)
@@ -971,6 +1093,36 @@ proc pollWebUiServer*(srv: var WebUiServer, st: var OverlayState, onAction: WebA
         except CatchableError:
           discard
         sendHttpResponse(client, "200 OK", "application/json; charset=utf-8", """{"ok":true}""")
+      elif meth == "GET" and urlPath == "/api/follow/active":
+        sendHttpResponse(client, "200 OK", "application/json; charset=utf-8", loadActiveFollowResponse(st))
+      elif meth == "POST" and urlPath == "/api/follow/stop":
+        gFollowStopped = true
+        sendHttpResponse(client, "200 OK", "application/json; charset=utf-8", """{"ok":true}""")
+      elif meth == "POST" and urlPath == "/api/follow/import":
+        var outJson = """{"ok":false,"error":"invalid"}"""
+        try:
+          let j = parseJson(reqBody)
+          let inp = if j.hasKey("input"): j["input"].getStr("").strip() else: ""
+          if inp.len > 0:
+            let lv = max(1, st.progress.characterLevel)
+            var tp = defaultTreePlan()
+            if inp.startsWith("https://"):
+              tp = importBuildUrl(inp)
+            elif "<Spec " in inp:
+              tp = importPobXml(inp)
+            elif inp.startsWith("{") and "\"passives\"" in inp:
+              tp = importPoe2BuildJson(inp, lv)
+            if tp.nodes.len > 0:
+              gFollowStopped = false
+              st.treePlan = tp
+              let fj = treePlanToFollowJson(tp, "nim-imported")
+              let fDir = followDirPath()
+              createDir(fDir)
+              writeFile(fDir / "nim-imported.json", $fj)
+              outJson = """{"ok":true,"data":""" & $fj & "}"
+        except CatchableError:
+          discard
+        sendHttpResponse(client, "200 OK", "application/json; charset=utf-8", outJson)
       elif meth == "GET" and urlPath == "/api/app-state":
         let fp = appStatePath()
         let body = if fileExists(fp): readFile(fp) else: "{}"
