@@ -19,6 +19,8 @@ type
     hudRects*: seq[HudHitRect]
     hudDesiredW*, hudDesiredH*: int32
     hudSizeDirty*: bool
+    layoutDesiredW*, layoutDesiredH*: int32
+    layoutSizeDirty*: bool
 
   WebActionHandler* = proc(action, payload: string)
 
@@ -623,6 +625,7 @@ const NimBridgeJs = """(function(){
       if (d.areaId && d.areaId !== lastArea) {
         lastArea = d.areaId;
         emit('log:event', { type: 'area', areaId: d.areaId, areaLevel: d.areaLevel || 1, initial: !seeded });
+        emit('layouts:area', { areaId: d.areaId, seed: '' });
       }
       if (d.level > 0 && (d.level !== lastLv || d.character !== lastChar)) {
         lastLv = d.level; lastChar = d.character || 'Exilado';
@@ -828,7 +831,7 @@ const NimBridgeJs = """(function(){
       onRequestState: on('hud:request-state'),
       command: (cmd) => {
         if (cmd && cmd.type === 'close') { void postAct('hud_hide'); return; }
-        if (cmd && cmd.type === 'route') { void postAct('open_main'); return; }
+        if (cmd && (cmd.type === 'openRoute' || cmd.type === 'route')) { void postAct('toggle_layouts_win'); return; }
         fetch('/api/hud-command', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(cmd || {}) }).catch(() => {});
       },
       onCommand: (cb) => {
@@ -866,14 +869,31 @@ const NimBridgeJs = """(function(){
     }),
     widgets: makeNsProxy({ onState: on('widgets:state'), onRequestState: on('widgets:request-state'), onCommand: on('widgets:command') }),
     layouts: makeNsProxy({
-      onShow: on('layouts:show'),
-      onArea: (cb) => {
-        const u = on('layouts:area')(cb);
-        setTimeout(() => { if (lastState?.areaId) cb({ areaId: lastState.areaId }); }, 150);
+      onShow: (cb) => {
+        const u = on('layouts:show')(cb);
+        if (lastState?.areaId) setTimeout(() => cb({ areaId: lastState.areaId, seed: '' }), 20);
+        else syncFromNim().then(() => { if (lastState?.areaId) cb({ areaId: lastState.areaId, seed: '' }); });
         return u;
       },
-      close: () => { void postAct('tab_hud'); },
-      dragStart: () => { void postAct('drag_window'); },
+      onArea: (cb) => {
+        const u = on('layouts:area')(cb);
+        if (lastState?.areaId) setTimeout(() => cb({ areaId: lastState.areaId, seed: '' }), 20);
+        return u;
+      },
+      size: (w, h) => {
+        const dpr = window.devicePixelRatio || 1;
+        const lw = Math.round(Math.max(240, (Number(w) || 320) + 4) * dpr);
+        const lh = Math.round(Math.max(120, (Number(h) || 180) + 4) * dpr);
+        if (lw !== window.__nimLastLayW || lh !== window.__nimLastLayH) {
+          window.__nimLastLayW = lw; window.__nimLastLayH = lh;
+          fetch('/api/layout-size', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ w: lw, h: lh }) }).catch(() => {});
+        }
+      },
+      pin: () => {},
+      close: () => { void postAct('close_layouts_win'); },
+      dragStart: () => { void postAct('drag_layouts_win'); },
+      dragEnd: () => {},
+      ready: () => {},
     }),
     regex: makeNsProxy({
       onShow: on('regex:show'),
@@ -1085,6 +1105,18 @@ proc pollWebUiServer*(srv: var WebUiServer, st: var OverlayState, onAction: WebA
             srv.hudDesiredW = w
             srv.hudDesiredH = h
             srv.hudSizeDirty = true
+        except CatchableError:
+          discard
+        sendHttpResponse(client, "200 OK", "application/json; charset=utf-8", """{"ok":true}""")
+      elif meth == "POST" and urlPath == "/api/layout-size":
+        try:
+          let j = parseJson(reqBody)
+          let w = clamp(int32(j{"w"}.getInt(360)), 220'i32, 1200'i32)
+          let h = clamp(int32(j{"h"}.getInt(200)), 110'i32, 900'i32)
+          if w != srv.layoutDesiredW or h != srv.layoutDesiredH:
+            srv.layoutDesiredW = w
+            srv.layoutDesiredH = h
+            srv.layoutSizeDirty = true
         except CatchableError:
           discard
         sendHttpResponse(client, "200 OK", "application/json; charset=utf-8", """{"ok":true}""")

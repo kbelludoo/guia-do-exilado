@@ -11,6 +11,7 @@ const
   AppMutexName = "Local\\GuiaDoExiladoNimMutex"
   WndClassName = "GuiaDoExiladoNimOverlay"
   HudWndClassName = "GuiaDoExiladoNimHud"
+  LayoutWndClassName = "GuiaDoExiladoNimLayout"
   TimerPollLogId = 1'u
   TimerPollWebUiId = 2'u
   WM_APP_ACTION = WM_USER + 10
@@ -50,9 +51,14 @@ var
   gWebUi: WebUiServer
   gWebView: WebView2Host
   gHudWebView: WebView2Host
+  gLayoutWebView: WebView2Host
   gMainHwnd: HWND = nil
   gHudHwnd: HWND = nil
+  gLayoutHwnd: HWND = nil
   gHudVisible = true
+  gLayoutVisible = false
+  gLayoutW: int32 = 440
+  gLayoutH: int32 = 260
   gHudClickThroughActive = false
   gTrayActive = false
   gExiting = false
@@ -97,6 +103,94 @@ proc toggleHudVisibility() =
   if gHudVisible:
     discard SetWindowPos(gHudHwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE or SWP_NOSIZE or SWP_NOACTIVATE or SWP_SHOWWINDOW)
     discard InvalidateRect(gHudHwnd, nil, 0)
+
+proc layoutWndProc(hwnd: HWND, msg: UINT, wp: WPARAM, lp: LPARAM): LRESULT {.stdcall.} =
+  case msg
+  of WM_ERASEBKGND:
+    return 1
+  of WM_SIZE:
+    resizeWebView2(gLayoutWebView)
+    return 0
+  of WM_CLOSE:
+    gLayoutVisible = false
+    discard ShowWindow(hwnd, SW_HIDE)
+    return 0
+  of WM_KEYDOWN:
+    if int32(wp) == VK_ESCAPE:
+      gLayoutVisible = false
+      discard ShowWindow(hwnd, SW_HIDE)
+      return 0
+    return DefWindowProcW(hwnd, msg, wp, lp)
+  of WM_DESTROY:
+    closeWebView2(gLayoutWebView)
+    return 0
+  else:
+    return DefWindowProcW(hwnd, msg, wp, lp)
+
+proc ensureLayoutWindow() =
+  if gLayoutHwnd != nil: return
+  let hInst = GetModuleHandleW(nil)
+  var wcLay: WNDCLASSEXW
+  wcLay.cbSize = UINT(sizeof(WNDCLASSEXW))
+  wcLay.lpfnWndProc = layoutWndProc
+  wcLay.hInstance = hInst
+  wcLay.hbrBackground = CreateSolidBrush(0x00181613'u32)
+  wcLay.lpszClassName = newWideCString(LayoutWndClassName)
+  wcLay.hCursor = LoadCursorW(nil, cast[pointer](32512))
+  discard RegisterClassExW(addr wcLay)
+
+  let sw = max(800'i32, GetSystemMetrics(0))
+  let lx = max(0'i32, sw - gLayoutW - 24)
+  let ly = 96'i32
+  let layEx = WS_EX_TOPMOST or WS_EX_LAYERED or WS_EX_TOOLWINDOW or WS_EX_NOACTIVATE
+  gLayoutHwnd = CreateWindowExW(
+    layEx,
+    wcLay.lpszClassName,
+    newWideCString("Guia do Exilado - Rotas"),
+    WS_POPUP,
+    lx, ly, gLayoutW, gLayoutH,
+    nil, nil, hInst, nil
+  )
+  if gLayoutHwnd != nil:
+    discard SetLayeredWindowAttributes(gLayoutHwnd, 0, gState.cfg.opacity, LWA_ALPHA)
+    if gWebUi.running:
+      let url = "http://127.0.0.1:" & $gWebUi.port & "/#/layouts"
+      let wvDir = getAppDir() / "webview2_data"
+      discard initWebView2(gLayoutWebView, gLayoutHwnd, url, wvDir, transparentBg = false)
+
+proc closeLayoutWindow() =
+  if gLayoutHwnd == nil: return
+  gLayoutVisible = false
+  discard ShowWindow(gLayoutHwnd, SW_HIDE)
+
+proc toggleLayoutWindow() =
+  ensureLayoutWindow()
+  if gLayoutHwnd == nil: return
+  if gLayoutVisible:
+    closeLayoutWindow()
+  else:
+    gLayoutVisible = true
+    discard ShowWindow(gLayoutHwnd, SW_SHOWNOACTIVATE)
+    discard SetWindowPos(gLayoutHwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE or SWP_NOSIZE or SWP_NOACTIVATE or SWP_SHOWWINDOW)
+    discard UpdateWindow(gLayoutHwnd)
+
+proc syncLayoutWindowSize() =
+  if not gWebUi.layoutSizeDirty or gLayoutHwnd == nil:
+    return
+  gWebUi.layoutSizeDirty = false
+  let nw = gWebUi.layoutDesiredW
+  let nh = gWebUi.layoutDesiredH
+  if nw <= 0 or nh <= 0: return
+  gLayoutW = nw
+  gLayoutH = nh
+  var rc: RECT
+  if GetWindowRect(gLayoutHwnd, addr rc) != 0:
+    let sw = max(800'i32, GetSystemMetrics(0))
+    let sh = max(600'i32, GetSystemMetrics(1))
+    let nx = clamp(rc.right - nw, 0'i32, max(0'i32, sw - nw))
+    let ny = clamp(rc.top, 0'i32, max(0'i32, sh - nh))
+    discard SetWindowPos(gLayoutHwnd, HWND_TOPMOST, nx, ny, nw, nh, SWP_NOACTIVATE)
+    resizeWebView2(gLayoutWebView)
 
 proc showTrayMenu(hwnd: HWND) =
   let menu = CreatePopupMenu()
@@ -254,7 +348,7 @@ proc kbHookProc(code: int32, wp: WPARAM, lp: LPARAM): LRESULT {.stdcall.} =
           discard PostMessageW(targetHwnd, WM_APP_ACTION, WPARAM(ActCompareItem), 0); return 1
         elif vk == VK_F5 and not ctrl and not alt:
           discard PostMessageW(targetHwnd, WM_APP_ACTION, WPARAM(ActHideout), 0); return 1
-        elif vk == VK_ESCAPE and gState.mode != pmHud:
+        elif vk == VK_ESCAPE and (gState.mode != pmHud or gLayoutVisible):
           discard PostMessageW(targetHwnd, WM_APP_ACTION, WPARAM(ActCloseOrHud), 0); return 1
         elif gState.mode == pmRegex and vk >= 0x31 and vk <= 0x39 and not ctrl and not alt:
           discard PostMessageW(targetHwnd, WM_APP_ACTION, WPARAM(ActQuickRegex1 + (vk - 0x31)), 0); return 1
@@ -284,6 +378,14 @@ proc executeAction(action: string, payloadIdx: int, payloadStr = "") =
     if gMainHwnd != nil:
       discard ShowWindow(gMainHwnd, SW_SHOWNORMAL)
       discard SetForegroundWindow(gMainHwnd)
+  of "toggle_layouts_win":
+    toggleLayoutWindow()
+  of "close_layouts_win":
+    closeLayoutWindow()
+  of "drag_layouts_win":
+    if gLayoutHwnd != nil and isKeyDown(0x01):
+      discard ReleaseCapture()
+      discard SendMessageW(gLayoutHwnd, WM_NCLBUTTONDOWN, HTCAPTION, 0)
   of "tab_hud": gState.mode = pmHud; gState.syncWindowMode()
   of "tab_regex": gState.mode = pmRegex; gState.syncWindowMode()
   of "tab_layout": gState.mode = pmLayout; gState.syncWindowMode()
@@ -516,8 +618,7 @@ proc dispatchHudAction(act: int) =
     gState.mode = if gState.mode == pmRegex: pmHud else: pmRegex
     gState.syncWindowMode()
   of ActToggleLayout:
-    gState.mode = if gState.mode == pmLayout: pmHud else: pmLayout
-    gState.syncWindowMode()
+    toggleLayoutWindow()
   of ActToggleBuild:
     gState.mode = if gState.mode == pmBuild: pmHud else: pmBuild
     gState.syncWindowMode()
@@ -548,6 +649,8 @@ proc dispatchHudAction(act: int) =
       discard sendChatLine("/hideout")
       gState.setStatus("Enviado: /hideout")
   of ActCloseOrHud:
+    if gLayoutVisible:
+      closeLayoutWindow()
     gState.mode = pmHud
     gState.syncWindowMode()
   of ActToggleLock:
@@ -655,6 +758,7 @@ proc wndProc(hwnd: HWND, msg: UINT, wp: WPARAM, lp: LPARAM): LRESULT {.stdcall.}
     elif wp == TimerPollWebUiId:
       pollWebUiServer(gWebUi, gState, handleWebAction)
       syncHudWindowSize()
+      syncLayoutWindowSize()
       updateHudHitTest()
     return 0
   of WM_LBUTTONDOWN:
@@ -696,6 +800,10 @@ proc wndProc(hwnd: HWND, msg: UINT, wp: WPARAM, lp: LPARAM): LRESULT {.stdcall.}
     return 0
   of WM_DESTROY:
     removeTrayIcon(hwnd)
+    closeWebView2(gLayoutWebView)
+    if gLayoutHwnd != nil and gLayoutHwnd != hwnd:
+      discard DestroyWindow(gLayoutHwnd)
+      gLayoutHwnd = nil
     closeWebView2(gHudWebView)
     if gHudHwnd != nil and gHudHwnd != hwnd:
       discard DestroyWindow(gHudHwnd)
@@ -973,6 +1081,7 @@ proc main() =
     discard KillTimer(gMainHwnd, TimerPollLogId)
     discard KillTimer(gMainHwnd, TimerPollWebUiId)
     removeTrayIcon(gMainHwnd)
+    closeWebView2(gLayoutWebView)
     closeWebView2(gHudWebView)
     closeWebView2(gWebView)
     stopWebUiServer(gWebUi)
