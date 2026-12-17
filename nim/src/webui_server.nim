@@ -864,7 +864,7 @@ const NimBridgeJs = """(function(){
         }
       },
       dragStart: () => { void postAct('drag_window'); },
-      dragEnd: () => {},
+      dragEnd: () => { void postAct('drag_end'); },
       resetPosition: () => { void postAct('hud_reset_pos'); },
     }),
     widgets: makeNsProxy({ onState: on('widgets:state'), onRequestState: on('widgets:request-state'), onCommand: on('widgets:command') }),
@@ -892,7 +892,7 @@ const NimBridgeJs = """(function(){
       pin: () => {},
       close: () => { void postAct('close_layouts_win'); },
       dragStart: () => { void postAct('drag_layouts_win'); },
-      dragEnd: () => {},
+      dragEnd: () => { void postAct('drag_end'); },
       ready: () => {},
     }),
     regex: makeNsProxy({

@@ -63,6 +63,13 @@ var
   gTrayActive = false
   gExiting = false
   gHook: HHOOK = nil
+  gDragHwnd: HWND = nil
+  gDragOffX: int32 = 0
+  gDragOffY: int32 = 0
+  gDragStartX: int32 = 0
+  gDragStartY: int32 = 0
+  gDragStartMs: uint64 = 0
+  gDragMoved = false
 
 proc defaultHudCoords(): tuple[x, y: int32] =
   let sw = max(800'i32, GetSystemMetrics(0))
@@ -362,18 +369,51 @@ proc kbHookProc(code: int32, wp: WPARAM, lp: LPARAM): LRESULT {.stdcall.} =
 
   CallNextHookEx(gHook, code, wp, lp)
 
+proc startWindowDrag(hwnd: HWND) =
+  if hwnd == nil: return
+  var cur: POINT
+  var rc: RECT
+  if GetCursorPos(addr cur) == 0 or GetWindowRect(hwnd, addr rc) == 0:
+    return
+  gDragHwnd = hwnd
+  gDragOffX = cur.x - rc.left
+  gDragOffY = cur.y - rc.top
+  gDragStartX = cur.x
+  gDragStartY = cur.y
+  gDragStartMs = GetTickCount64()
+  gDragMoved = false
+
+proc finishWindowDrag() =
+  if gDragHwnd == nil: return
+  if gDragMoved and gDragHwnd == gHudHwnd:
+    var rc: RECT
+    if GetWindowRect(gHudHwnd, addr rc) != 0:
+      gState.cfg.hudX = rc.left
+      gState.cfg.hudY = rc.top
+      saveConfig(gState.cfg, gState.repoRoot)
+  gDragHwnd = nil
+  gDragMoved = false
+
+proc updateActiveDrag() =
+  if gDragHwnd == nil: return
+  if GetTickCount64() - gDragStartMs > 250'u64 and not isKeyDown(0x01):
+    finishWindowDrag()
+    return
+  var pt: POINT
+  if GetCursorPos(addr pt) == 0: return
+  if not gDragMoved and abs(pt.x - gDragStartX) < 4 and abs(pt.y - gDragStartY) < 4:
+    return
+  gDragMoved = true
+  let nx = pt.x - gDragOffX
+  let ny = pt.y - gDragOffY
+  discard SetWindowPos(gDragHwnd, HWND_TOPMOST, nx, ny, 0, 0, SWP_NOACTIVATE or SWP_NOSIZE)
+
 proc executeAction(action: string, payloadIdx: int, payloadStr = "") =
   case action
   of "drag_window":
-    let target = if gHudHwnd != nil: gHudHwnd else: gState.hwnd
-    if target != nil and not gState.cfg.hudLocked and isKeyDown(0x01):
-      discard ReleaseCapture()
-      discard SendMessageW(target, WM_NCLBUTTONDOWN, HTCAPTION, 0)
-      var r: RECT
-      if GetWindowRect(target, addr r) != 0:
-        gState.cfg.hudX = r.left
-        gState.cfg.hudY = r.top
-        saveConfig(gState.cfg, gState.repoRoot)
+    startWindowDrag(if gHudHwnd != nil: gHudHwnd else: gState.hwnd)
+  of "drag_end":
+    finishWindowDrag()
   of "open_main":
     if gMainHwnd != nil:
       discard ShowWindow(gMainHwnd, SW_SHOWNORMAL)
@@ -383,9 +423,7 @@ proc executeAction(action: string, payloadIdx: int, payloadStr = "") =
   of "close_layouts_win":
     closeLayoutWindow()
   of "drag_layouts_win":
-    if gLayoutHwnd != nil and isKeyDown(0x01):
-      discard ReleaseCapture()
-      discard SendMessageW(gLayoutHwnd, WM_NCLBUTTONDOWN, HTCAPTION, 0)
+    startWindowDrag(gLayoutHwnd)
   of "tab_hud": gState.mode = pmHud; gState.syncWindowMode()
   of "tab_regex": gState.mode = pmRegex; gState.syncWindowMode()
   of "tab_layout": gState.mode = pmLayout; gState.syncWindowMode()
@@ -696,6 +734,11 @@ proc hudWndProc(hwnd: HWND, msg: UINT, wp: WPARAM, lp: LPARAM): LRESULT {.stdcal
 proc updateHudHitTest() =
   if gHudHwnd == nil or not gHudVisible or not gHudWebView.ready:
     return
+  if gDragHwnd == gHudHwnd:
+    if gHudClickThroughActive:
+      setClickThrough(gHudHwnd, false)
+      gHudClickThroughActive = false
+    return
   if gState.mode != pmHud:
     if gHudClickThroughActive:
       setClickThrough(gHudHwnd, false)
@@ -757,6 +800,7 @@ proc wndProc(hwnd: HWND, msg: UINT, wp: WPARAM, lp: LPARAM): LRESULT {.stdcall.}
       processLogEvents()
     elif wp == TimerPollWebUiId:
       pollWebUiServer(gWebUi, gState, handleWebAction)
+      updateActiveDrag()
       syncHudWindowSize()
       syncLayoutWindowSize()
       updateHudHitTest()
