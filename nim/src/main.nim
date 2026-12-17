@@ -614,6 +614,26 @@ proc updateHudHitTest() =
     setClickThrough(gHudHwnd, wantThrough)
     gHudClickThroughActive = wantThrough
 
+proc syncHudWindowSize() =
+  if not gWebUi.hudSizeDirty or gHudHwnd == nil or gState.mode != pmHud:
+    return
+  gWebUi.hudSizeDirty = false
+  let nw = gWebUi.hudDesiredW
+  let nh = gWebUi.hudDesiredH
+  if nw <= 0 or nh <= 0: return
+  var rc: RECT
+  if GetWindowRect(gHudHwnd, addr rc) != 0:
+    let bottomY = rc.bottom
+    let centerX = (rc.left + rc.right) div 2
+    let nx = max(0'i32, centerX - (nw div 2))
+    let ny = max(0'i32, bottomY - nh)
+    gState.width = nw
+    gState.height = nh
+    gState.cfg.hudX = nx
+    gState.cfg.hudY = ny
+    discard SetWindowPos(gHudHwnd, HWND_TOPMOST, nx, ny, nw, nh, SWP_NOACTIVATE)
+    resizeWebView2(gHudWebView)
+
 proc wndProc(hwnd: HWND, msg: UINT, wp: WPARAM, lp: LPARAM): LRESULT {.stdcall.} =
   case msg
   of WM_ERASEBKGND:
@@ -634,6 +654,7 @@ proc wndProc(hwnd: HWND, msg: UINT, wp: WPARAM, lp: LPARAM): LRESULT {.stdcall.}
       processLogEvents()
     elif wp == TimerPollWebUiId:
       pollWebUiServer(gWebUi, gState, handleWebAction)
+      syncHudWindowSize()
       updateHudHitTest()
     return 0
   of WM_LBUTTONDOWN:
@@ -907,7 +928,7 @@ proc main() =
       nil, nil, hInst, nil
     )
     if gHudHwnd != nil:
-      discard SetLayeredWindowAttributes(gHudHwnd, rgb(1'u8, 0'u8, 1'u8), gState.cfg.opacity, LWA_COLORKEY or LWA_ALPHA)
+      discard SetLayeredWindowAttributes(gHudHwnd, 0, gState.cfg.opacity, LWA_ALPHA)
       discard ShowWindow(gHudHwnd, SW_SHOWNOACTIVATE)
       discard SetWindowPos(gHudHwnd, HWND_TOPMOST, gState.cfg.hudX, gState.cfg.hudY, gState.width, gState.height, SWP_NOACTIVATE)
       discard UpdateWindow(gHudHwnd)
@@ -940,7 +961,7 @@ proc main() =
       discard initWebView2(gWebView, gMainHwnd, webUrl, wvDir)
       if useOfficialDesktop and gHudHwnd != nil and gHudHwnd != gMainHwnd:
         let hudUrl = "http://127.0.0.1:" & $gWebUi.port & "/#/hud"
-        discard initWebView2(gHudWebView, gHudHwnd, hudUrl, wvDir, transparentBg = true)
+        discard initWebView2(gHudWebView, gHudHwnd, hudUrl, wvDir, transparentBg = false)
       discard SetTimer(gMainHwnd, TimerPollWebUiId, 15, nil)
 
   gHook = SetWindowsHookExW(WH_KEYBOARD_LL, kbHookProc, hInst, 0)

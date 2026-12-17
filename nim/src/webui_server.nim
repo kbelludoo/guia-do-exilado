@@ -17,6 +17,8 @@ type
     lastHudSnapshotJson*: string
     pendingHudCommands*: seq[string]
     hudRects*: seq[HudHitRect]
+    hudDesiredW*, hudDesiredH*: int32
+    hudSizeDirty*: bool
 
   WebActionHandler* = proc(action, payload: string)
 
@@ -801,8 +803,8 @@ const NimBridgeJs = """(function(){
     }),
     price: makeNsProxy({
       leagues: async () => ['Standard', 'Hardcore', 'Dawn of the Hunt'],
-      data: async () => ({}),
-      statsPt: async () => ({}),
+      data: async () => fetch('/api/price/data').then(r => r.json()).catch(() => ({})),
+      statsPt: async () => fetch('/api/price/stats-pt').then(r => r.json()).catch(() => ({})),
       authStatus: async () => ({ authenticated: false }),
       ninja: async () => { await syncFromNim(); return { lines: lastState?.economy?.entries || [] }; },
     }),
@@ -847,6 +849,16 @@ const NimBridgeJs = """(function(){
           w: (Number(r.w) || 0) * dpr, h: (Number(r.h) || 0) * dpr
         }));
         fetch('/api/hud-rects', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(scaled) }).catch(() => {});
+        const panel = document.querySelector('.panel');
+        if (panel) {
+          const pr = panel.getBoundingClientRect();
+          const pw = Math.round(Math.max(384, pr.width + 6) * dpr);
+          const ph = Math.round(Math.max(96, pr.height + 6) * dpr);
+          if (pw !== window.__nimLastHudW || ph !== window.__nimLastHudH) {
+            window.__nimLastHudW = pw; window.__nimLastHudH = ph;
+            fetch('/api/hud-size', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ w: pw, h: ph }) }).catch(() => {});
+          }
+        }
       },
       dragStart: () => { void postAct('drag_window'); },
       dragEnd: () => {},
@@ -1064,6 +1076,26 @@ proc pollWebUiServer*(srv: var WebUiServer, st: var OverlayState, onAction: WebA
         sendHttpResponse(client, "200 OK", "application/json; charset=utf-8", arrJson)
       elif meth == "GET" and urlPath == "/api/hud-rects":
         sendHttpResponse(client, "200 OK", "application/json; charset=utf-8", $(%*srv.hudRects.len))
+      elif meth == "POST" and urlPath == "/api/hud-size":
+        try:
+          let j = parseJson(reqBody)
+          let w = clamp(int32(j{"w"}.getInt(384)), 300'i32, 540'i32)
+          let h = clamp(int32(j{"h"}.getInt(168)), 90'i32, 460'i32)
+          if w != srv.hudDesiredW or h != srv.hudDesiredH:
+            srv.hudDesiredW = w
+            srv.hudDesiredH = h
+            srv.hudSizeDirty = true
+        except CatchableError:
+          discard
+        sendHttpResponse(client, "200 OK", "application/json; charset=utf-8", """{"ok":true}""")
+      elif meth == "GET" and urlPath == "/api/price/data":
+        let fp = getEnv("APPDATA") / "guia-do-exilado" / "price-data" / "trade-data-en.json"
+        let body = if fileExists(fp): readFile(fp) else: "{}"
+        sendHttpResponse(client, "200 OK", "application/json; charset=utf-8", body)
+      elif meth == "GET" and urlPath == "/api/price/stats-pt":
+        let fp = getEnv("APPDATA") / "guia-do-exilado" / "price-data" / "trade-data-pt.json"
+        let body = if fileExists(fp): readFile(fp) else: "{}"
+        sendHttpResponse(client, "200 OK", "application/json; charset=utf-8", body)
       elif meth == "POST" and urlPath == "/api/hud-rects":
         try:
           let j = parseJson(reqBody)

@@ -121,7 +121,7 @@ proc setStatus*(st: var OverlayState, msg: string, durationMs = 3500'u64) =
 
 proc desiredSize*(mode: PanelMode): tuple[w, h: int32] =
   case mode
-  of pmHud: (420'i32, 340'i32)
+  of pmHud: (384'i32, 168'i32)
   of pmRegex: (500'i32, 480'i32)
   of pmLayout: (520'i32, 490'i32)
   of pmPrice: (490'i32, 410'i32)
