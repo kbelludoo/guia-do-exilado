@@ -1,61 +1,52 @@
-# Guia do Exilado — Versão Nativa em Nim (Fork)
+# Guia do Exilado — Versão Nativa Completa em Nim (Fork)
 
 > **Créditos e Origem:**  
-> Esta é uma implementação nativa experimental em **Nim 2.4+ (`--mm:orc`, Win32/GDI/WinHTTP, zero dependências externas)** construída como **fork oficial** do projeto [**Guia do Exilado**](https://github.com/zahduk/guia-do-exilado), criado originalmente por [**Zahduk**](https://github.com/zahduk) sob licença MIT (`LICENSE` e `NOTICE.md` preservados integralmente).  
-> Todos os dados de campanha (`guide.json`, `areas.json`, `campaign-bonuses.json`, `zone-layouts.json`), biblioteca de regex e catálogo de builds (`content/builds/`) vêm diretamente do projeto original.
+> Esta é a edição nativa completa em **Nim 2.4+ (`--mm:orc`, Win32/GDI/WinHTTP, zero dependências externas)** construída como **fork oficial** do projeto [**Guia do Exilado**](https://github.com/zahduk/guia-do-exilado), criado originalmente por [**Zahduk**](https://github.com/zahduk) sob licença MIT (`LICENSE` e `NOTICE.md` preservados integralmente).  
+> Todos os dados de campanha, layouts, regex, pools de craft 1.0 e catálogo de builds (`content/builds/`, `renderer/public/data/`) vêm diretamente do projeto original.
 
 ---
 
-## Por que uma versão em Nim?
+## Métricas medidas (Build completo `0.9.4-nim.2`)
 
-A versão oficial em **Electron + Angular** tem uma interface completa (~15 telas, simulador de craft, integração Lua com PoB2, etc.). Esta edição em **Nim** (`nim/`) foca no núcleo essencial de **leveling e overlay leve** usando Win32 + GDI double-buffered e WinHTTP nativos do Windows (sem Chromium, sem Node.js e sem dependências externas):
-
-| Métrica (medida no build local) | Versão Nativa Nim (`0.9.4-nim.1`) |
+| Métrica | Edição Nativa Nim (Completa) |
 | :--- | :--- |
-| **Tamanho do binário (`--opt:size --app:gui`)** | **~623 KB** (`637.666 bytes`) |
-| **Memória Working Set (`--smoke-test` / `--demo` GUI)** | **8,66 MB** (headless) / **11,28 MB** (janela GUI ativa) |
-| **Tempo de inicialização + carga de dados + backscan `Client.txt`** | **32,14 ms** |
-| **Tempo médio de frame GDI double-buffered** | **4,70 ms** |
-| **Dependências externas** | **0** (apenas Win32/GDI/WinHTTP do sistema) |
+| **Tamanho do binário (`--opt:size --app:gui`)** | **~816 KB** (`835.176 bytes`) |
+| **Memória Working Set (`--smoke-test` / `--demo` GUI + OBS)** | **9,80 MB** / **12,98 MB** |
+| **Tempo de carga (Campanha + 61 categorias Craft + `Client.txt`)** | **281,48 ms** |
+| **Tempo médio de frame GDI double-buffered** | **3,10 ms** |
+| **Dependências externas** | **0** (Win32, GDI, WinHTTP e `std/...`) |
 
 ---
 
-## Funcionalidades implementadas
+## Módulos e Atalhos (100% nativos em `nim/src/`)
 
-- **HUD de Campanha (`Client.txt` tail em tempo real):** autodetecta `Client.txt` (Steam / GGG / Epic), acompanha zona atual, nível da área, passo do guia (`82` passos), recompensas, próximo passo, cronômetro e mortes, além de alertar bônus permanentes da área.
-- **Layouts e Bônus do Ato (`Alt+L`):** mostra variantes conhecidas e dicas de direção (`61` áreas mapeadas em `zone-layouts.json`) + lista de bônus permanentes do Ato atual.
-- **Menu Rápido de Regex (`F6`):** presets em PT-BR e EN (botas MS, resistências, armas físicas/elementais, spells, Spirit, sockets, waystones); clique ou aperte `1–9` para colar no jogo (`Ctrl+F` + `Ctrl+V` com restauração opcional do clipboard).
-- **Price Check (`Ctrl+D`):** parser de item copiado (`Ctrl+C`) em PT-BR e EN + consulta via WinHTTP na Trade API oficial (`br.pathofexile.com` / `www.pathofexile.com`) com `RateGate` (`X-Rate-Limit-*`) e cache de 5 min.
-- **Minha Build (`Alt+B`):** lê diretamente os arquivos `content/builds/*/build.json` (`11` builds oficiais) para consulta rápida durante a campanha.
-- **Macro de Esconderijo (`F5`):** envia `/hideout` no chat (1 ação por tecla, apenas com PoE 2 em foco).
-- **Segurança (diretrizes GGG):** zero leitura/escrita de memória, zero injeção de DLL, zero OCR e 1 ação por tecla apenas quando o executável do Path of Exile 2 está em foco.
-
-### O que continua exclusivo da versão oficial Electron
-Para manter o binário mínimo e sem dependências: simulador completo de Craft, calculadora Lua headless do Path of Building 2 (`Upgrader` / `Comparador`), desenho interativo sobre a árvore de passivas (`Alt+T`), overlay de preços no baú (`F7`), servidor OBS e editor de filtro de itens. Use a versão oficial de `zahduk/guia-do-exilado` se precisar desses módulos.
+- **HUD de Campanha (`win32.nim`, `client_log.nim`, `campaign.nim`):** autodetecta `Client.txt`, acompanha zona atual, nível, passo (`82` passos), recompensas, bônus permanentes (`24`), cronômetro e mortes. Click-through quando travado (`Lck` / `Mov`).
+- **Menu Rápido de Regex (`F6` — `regex_engine.nim`):** presets PT-BR e EN; clique ou `1–9` cola no PoE 2 (`Ctrl+F` + `Ctrl+V` com restauração do clipboard).
+- **Layouts e Bônus do Ato (`Alt+L`):** variantes e dicas de direção (`61` áreas em `zone-layouts.json`) + bônus permanentes do Ato.
+- **Price Check (`Ctrl+D` — `item_parser.nim`, `trade_client.nim`):** parser PT-BR/EN + Trade API oficial (`br.pathofexile.com` / `www.pathofexile.com`) com `RateGate` (`X-Rate-Limit-*`) e cache de 5 min.
+- **Comparador & PoB2 Bridge (`Ctrl+Shift+C` — `pob_bridge.nim`):** autodetecta Path of Building 2 (`std/osproc` wrapper Lua) e calcula score/delta nativo de DPS, sockets, qualidade e mods.
+- **Simulador de Craft 1.0 (`Alt+C` — `craft_engine.nim`):** carrega todas as `61` categorias em `renderer/public/data/craft/*.json` com pesos reais, Transmute, Augment, Regal, Alchemy (funciona em Normal e Magic), Exalt, Chaos, Annul, Scour, Fratura, Profanado (regra 1.0 de sufixo em armaduras), Omens Sinistral/Dextral e importação direta do clipboard.
+- **Economia `poe.ninja` & Baú (`F7` — `economy_stash.nim`):** consulta `poe.ninja` via WinHTTP com cache e cotação Divine/Exalted.
+- **Overlay da Árvore de Passivas (`Alt+T` — `tree_overlay.nim`):** renderização GDI de nós (Pegar/Manter/Remover) com pan por setas e zoom.
+- **Filtro de Itens (`Alt+F` — `lootfilter.nim`):** descobre `.filter` em `Documents\My Games\Path of Exile 2\`, injeta destaques de campanha com backup `.bak` e recarrega com `/itemfilter`.
+- **Servidor OBS (`obs_server.nim`):** servidor HTTP local em `http://127.0.0.1:43120/` (`/` e `/state.json`) para OBS Browser Source (desligável com `--no-obs`).
+- **Minha Build (`Alt+B`):** exibe as `11` builds oficiais de `content/builds/*/build.json`.
+- **Macro de Esconderijo (`F5`):** envia `/hideout` no chat quando o PoE 2 está em foco.
 
 ---
 
 ## Como compilar e testar (Windows, Nim 2.2+)
 
-Na raiz do repositório:
-
 ```powershell
-# Rodar suíte de testes unitários (unittest)
+# Rodar toda a suíte de testes unitários (13 testes)
 nim r -d:release --mm:orc nim/tests/test_all.nim
 
-# Compilar o executável GUI nativo
+# Compilar o executável GUI nativo completo
 nim c -d:release --opt:size --mm:orc --app:gui -o:nim/guia-do-exilado-nim.exe nim/src/main.nim
 
-# Rodar verificação de inicialização e benchmarks locais
+# Smoke test completo (gera nim/smoke_report.txt)
 .\nim\guia-do-exilado-nim.exe --smoke-test
 
-# Abrir janela em modo demonstração (destravado para testar abas)
+# Abrir janela em modo demonstração
 .\nim\guia-do-exilado-nim.exe --demo
 ```
-
-### Flags de linha de comando
-- `--demo`: abre o overlay destravado (`Mov`) com área de exemplo se não houver sessão ativa.
-- `--smoke-test`: valida carga de `content/`, `renderer/public/data/`, `Client.txt`, parser, trade query e mede frame GDI + RAM em `nim/smoke_report.txt`.
-- `--client-log "<caminho>"`: força o caminho de um `Client.txt` específico.
-- `--lang pt|en`: define o idioma (`pt` padrão).
-- `--version`: imprime a versão e sai.

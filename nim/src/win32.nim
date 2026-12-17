@@ -277,6 +277,9 @@ proc CreatePen*(iStyle, cWidth: int32, color: COLORREF): HPEN {.importc, stdcall
 proc GetStockObject*(i: int32): HGDIOBJ {.importc, stdcall, dynlib: "gdi32".}
 proc RoundRect*(hdc: HDC, left, top, right, bottom, width, height: int32): BOOL {.importc, stdcall, dynlib: "gdi32".}
 proc Rectangle*(hdc: HDC, left, top, right, bottom: int32): BOOL {.importc, stdcall, dynlib: "gdi32".}
+proc Ellipse*(hdc: HDC, left, top, right, bottom: int32): BOOL {.importc, stdcall, dynlib: "gdi32".}
+proc MoveToEx*(hdc: HDC, x, y: int32, lppt: pointer): BOOL {.importc, stdcall, dynlib: "gdi32".}
+proc LineTo*(hdc: HDC, x, y: int32): BOOL {.importc, stdcall, dynlib: "gdi32".}
 proc SetBkMode*(hdc: HDC, mode: int32): int32 {.importc, stdcall, dynlib: "gdi32".}
 proc SetTextColor*(hdc: HDC, color: COLORREF): COLORREF {.importc, stdcall, dynlib: "gdi32".}
 proc CreateFontW*(cHeight, cWidth, cEscapement, cOrientation, cWeight: int32,
