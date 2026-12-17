@@ -855,8 +855,8 @@ const NimBridgeJs = """(function(){
         const panel = document.querySelector('.panel');
         if (panel) {
           const pr = panel.getBoundingClientRect();
-          const pw = Math.round(Math.max(384, pr.width + 6) * dpr);
-          const ph = Math.round(Math.max(96, pr.height + 6) * dpr);
+          const pw = Math.round(Math.max(440, Math.ceil(pr.width) + 2) * dpr);
+          const ph = Math.round(Math.max(96, Math.ceil(pr.height) + 2) * dpr);
           if (pw !== window.__nimLastHudW || ph !== window.__nimLastHudH) {
             window.__nimLastHudW = pw; window.__nimLastHudH = ph;
             fetch('/api/hud-size', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ w: pw, h: ph }) }).catch(() => {});
@@ -1099,7 +1099,7 @@ proc pollWebUiServer*(srv: var WebUiServer, st: var OverlayState, onAction: WebA
       elif meth == "POST" and urlPath == "/api/hud-size":
         try:
           let j = parseJson(reqBody)
-          let w = clamp(int32(j{"w"}.getInt(384)), 300'i32, 540'i32)
+          let w = clamp(int32(j{"w"}.getInt(440)), 380'i32, 600'i32)
           let h = clamp(int32(j{"h"}.getInt(168)), 90'i32, 460'i32)
           if w != srv.hudDesiredW or h != srv.hudDesiredH:
             srv.hudDesiredW = w
