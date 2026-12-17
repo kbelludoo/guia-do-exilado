@@ -49,6 +49,7 @@ var
   gObs: ObsServer
   gWebUi: WebUiServer
   gWebView: WebView2Host
+  gHudWebView: WebView2Host
   gMainHwnd: HWND = nil
   gHudHwnd: HWND = nil
   gHudVisible = true
@@ -450,6 +451,15 @@ proc executeAction(action: string, payloadIdx: int, payloadStr = "") =
       elif payloadStr.strip().startsWith("{"):
         gState.treePlan = importPoe2BuildJson(payloadStr, lv)
       gState.setStatus("Build importada!")
+  of "hud_hide":
+    if gHudHwnd != nil:
+      gHudVisible = false
+      discard ShowWindow(gHudHwnd, SW_HIDE)
+  of "hud_reset_pos":
+    gState.cfg.hudX = 24
+    gState.cfg.hudY = 24
+    saveConfig(gState.cfg, gState.repoRoot)
+    gState.syncWindowMode()
   else:
     discard
 
@@ -467,7 +477,25 @@ proc handleClick(x, y: int32): bool =
       return true
   false
 
+proc syncHudWebRoute() =
+  if not gWebUi.running or not gHudWebView.ready: return
+  let route = case gState.mode
+              of pmHud: "/hud"
+              of pmRegex: "/regex-quick"
+              of pmLayout: "/layouts"
+              of pmPrice: "/price"
+              of pmBuild: "/follow"
+              of pmCraft: "/ferramentas?tab=craft"
+              of pmEconomy: "/stash-prices"
+              of pmTree: "/tree"
+              of pmCompare: "/compare"
+              of pmFilter: "/filtro"
+              of pmInstill: "/ferramentas?tab=anoints"
+              of pmLive: "/live-card"
+  navigateWebView2(gHudWebView, "http://127.0.0.1:" & $gWebUi.port & route)
+
 proc dispatchHudAction(act: int) =
+  let prevMode = gState.mode
   case act
   of ActToggleHud:
     toggleHudVisibility()
@@ -519,16 +547,22 @@ proc dispatchHudAction(act: int) =
   of ActTreePanRight: gState.treePlan.cam.panX -= 25.0; discard InvalidateRect(gState.hwnd, nil, 0)
   of ActQuickRegex1 .. (ActQuickRegex1 + 8): applyRegexPreset(act - ActQuickRegex1)
   else: discard
+  if gState.mode != prevMode:
+    syncHudWebRoute()
 
 proc hudWndProc(hwnd: HWND, msg: UINT, wp: WPARAM, lp: LPARAM): LRESULT {.stdcall.} =
   case msg
   of WM_ERASEBKGND:
     return 1
+  of WM_SIZE:
+    resizeWebView2(gHudWebView)
+    return 0
   of WM_PAINT:
     var ps: PAINTSTRUCT
     let hdc = BeginPaint(hwnd, addr ps)
     if hdc != nil:
-      paintOverlay(gState, hdc)
+      if not gHudWebView.ready:
+        paintOverlay(gState, hdc)
       discard EndPaint(hwnd, addr ps)
     return 0
   of WM_LBUTTONDOWN:
@@ -603,6 +637,7 @@ proc wndProc(hwnd: HWND, msg: UINT, wp: WPARAM, lp: LPARAM): LRESULT {.stdcall.}
     return 0
   of WM_DESTROY:
     removeTrayIcon(hwnd)
+    closeWebView2(gHudWebView)
     if gHudHwnd != nil and gHudHwnd != hwnd:
       discard DestroyWindow(gHudHwnd)
       gHudHwnd = nil
@@ -856,7 +891,11 @@ proc main() =
     if gWebUi.running:
       let webRoute = if hudOnlyMode and distDir.len > 0: "/hud" else: "/"
       let webUrl = "http://127.0.0.1:" & $gWebUi.port & webRoute
-      discard initWebView2(gWebView, gMainHwnd, webUrl, getAppDir() / "webview2_data")
+      let wvDir = getAppDir() / "webview2_data"
+      discard initWebView2(gWebView, gMainHwnd, webUrl, wvDir)
+      if useOfficialDesktop and gHudHwnd != nil and gHudHwnd != gMainHwnd:
+        let hudUrl = "http://127.0.0.1:" & $gWebUi.port & "/hud"
+        discard initWebView2(gHudWebView, gHudHwnd, hudUrl, wvDir)
       discard SetTimer(gMainHwnd, TimerPollWebUiId, 15, nil)
 
   gHook = SetWindowsHookExW(WH_KEYBOARD_LL, kbHookProc, hInst, 0)
@@ -868,6 +907,7 @@ proc main() =
     discard KillTimer(gMainHwnd, TimerPollLogId)
     discard KillTimer(gMainHwnd, TimerPollWebUiId)
     removeTrayIcon(gMainHwnd)
+    closeWebView2(gHudWebView)
     closeWebView2(gWebView)
     stopWebUiServer(gWebUi)
 

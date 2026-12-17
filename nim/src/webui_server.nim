@@ -11,6 +11,8 @@ type
     sock*: Socket
     port*: int
     running*: bool
+    lastHudSnapshotJson*: string
+    pendingHudCommands*: seq[string]
 
   WebActionHandler* = proc(action, payload: string)
 
@@ -741,16 +743,67 @@ const NimBridgeJs = """(function(){
       authStatus: async () => ({ authenticated: false }),
       ninja: async () => { await syncFromNim(); return { lines: lastState?.economy?.entries || [] }; },
     }),
-    hud: makeNsProxy({ onState: on('hud:state'), onRequestState: on('hud:request-state'), onCommand: on('hud:command') }),
+    hud: makeNsProxy({
+      sendState: (snap) => {
+        try {
+          fetch('/api/hud-state', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(snap) });
+        } catch {}
+      },
+      onState: on('hud:state'),
+      ready: async () => {
+        const pull = async () => {
+          try {
+            const r = await fetch('/api/hud-state');
+            if (r.ok) { const s = await r.json(); if (s && s.areaName) emit('hud:state', s); }
+          } catch {}
+        };
+        await pull();
+        setInterval(pull, 350);
+      },
+      onRequestState: on('hud:request-state'),
+      command: (cmd) => {
+        if (cmd && cmd.type === 'close') { void postAct('hud_hide'); return; }
+        fetch('/api/hud-command', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(cmd || {}) }).catch(() => {});
+      },
+      onCommand: (cb) => {
+        const unsub = on('hud:command')(cb);
+        setInterval(async () => {
+          try {
+            const r = await fetch('/api/hud-commands');
+            const arr = await r.json();
+            if (Array.isArray(arr)) arr.forEach(c => emit('hud:command', c));
+          } catch {}
+        }, 250);
+        return unsub;
+      },
+      setRects: () => {},
+      dragStart: () => { void postAct('drag_window'); },
+      dragEnd: () => {},
+      resetPosition: () => { void postAct('hud_reset_pos'); },
+    }),
     widgets: makeNsProxy({ onState: on('widgets:state'), onRequestState: on('widgets:request-state'), onCommand: on('widgets:command') }),
-    layouts: makeNsProxy({ onShow: on('layouts:show'), onArea: on('layouts:area') }),
-    regex: makeNsProxy({ onShow: on('regex:show'), onKey: on('regex:key') }),
-    item: makeNsProxy({ onShow: on('item:show'), onOpenInSimulator: on('item:simulator') }),
-    compare: makeNsProxy({ onState: on('compare:state') }),
-    gems: makeNsProxy({ onShow: on('gems:show'), onKey: on('gems:key') }),
-    tree: makeNsProxy({ onShow: on('tree:show'), onKey: on('tree:key'), onPan: on('tree:pan') }),
+    layouts: makeNsProxy({
+      onShow: on('layouts:show'),
+      onArea: (cb) => {
+        const u = on('layouts:area')(cb);
+        setTimeout(() => { if (lastState?.areaId) cb({ areaId: lastState.areaId }); }, 150);
+        return u;
+      },
+      close: () => { void postAct('tab_hud'); },
+      dragStart: () => { void postAct('drag_window'); },
+    }),
+    regex: makeNsProxy({
+      onShow: on('regex:show'),
+      onKey: on('regex:key'),
+      pick: (_id, pat) => { void postAct('clip_write', pat); },
+      close: () => { void postAct('tab_hud'); },
+    }),
+    item: makeNsProxy({ onShow: on('item:show'), onOpenInSimulator: on('item:simulator'), hide: () => { void postAct('tab_hud'); } }),
+    compare: makeNsProxy({ onState: on('compare:state'), close: () => { void postAct('tab_hud'); }, dragStart: () => { void postAct('drag_window'); } }),
+    gems: makeNsProxy({ onShow: on('gems:show'), onKey: on('gems:key'), close: () => { void postAct('tab_hud'); } }),
+    tree: makeNsProxy({ onShow: on('tree:show'), onKey: on('tree:key'), onPan: on('tree:pan'), close: () => { void postAct('tab_hud'); } }),
     stash: makeNsProxy({ onShow: on('stash:show') }),
-    runes: makeNsProxy({ onShow: on('runes:show') }),
+    runes: makeNsProxy({ onShow: on('runes:show'), close: () => { void postAct('tab_hud'); } }),
     pobTrader: makeNsProxy({ onProgress: on('pob-trader:progress'), onOpenFromItem: on('pob-trader:open-from-item') }),
   };
 
@@ -824,6 +877,21 @@ proc pollWebUiServer*(srv: var WebUiServer, st: var OverlayState, onAction: WebA
         sendHttpResponse(client, "200 OK", "application/javascript; charset=utf-8", NimBridgeJs)
       elif meth == "GET" and urlPath == "/api/state":
         sendHttpResponse(client, "200 OK", "application/json; charset=utf-8", buildUiStateJson(st))
+      elif meth == "POST" and urlPath == "/api/hud-state":
+        if reqBody.len > 2:
+          srv.lastHudSnapshotJson = reqBody
+        sendHttpResponse(client, "200 OK", "application/json; charset=utf-8", """{"ok":true}""")
+      elif meth == "GET" and urlPath == "/api/hud-state":
+        let snap = if srv.lastHudSnapshotJson.len > 2: srv.lastHudSnapshotJson else: "{}"
+        sendHttpResponse(client, "200 OK", "application/json; charset=utf-8", snap)
+      elif meth == "POST" and urlPath == "/api/hud-command":
+        if reqBody.len > 2:
+          srv.pendingHudCommands.add(reqBody)
+        sendHttpResponse(client, "200 OK", "application/json; charset=utf-8", """{"ok":true}""")
+      elif meth == "GET" and urlPath == "/api/hud-commands":
+        var arrJson = "[" & srv.pendingHudCommands.join(",") & "]"
+        srv.pendingHudCommands.setLen(0)
+        sendHttpResponse(client, "200 OK", "application/json; charset=utf-8", arrJson)
       elif meth == "POST" and urlPath == "/api/action":
         try:
           let j = parseJson(reqBody)

@@ -207,8 +207,10 @@ suite "Loot Filter, Economy, Tree, PoB Comparator & OBS Server":
     let cli = newSocket()
     cli.connect("127.0.0.1", Port(srv.port))
     cli.send("GET /state.json HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
-    srv.pollObsServer(stateJson)
-    let resp = cli.recv(4096)
+    for _ in 0 .. 4:
+      srv.pollObsServer(stateJson)
+      sleep(5)
+    let resp = cli.recv(4096, timeout = 1500)
     cli.close()
     check "200 OK" in resp
     check "Clearfell" in resp
