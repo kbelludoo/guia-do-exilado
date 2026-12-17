@@ -7,12 +7,16 @@ import craft_engine, economy_stash, lootfilter, tree_overlay, pob_bridge
 import instill, live_search, overlay_ui
 
 type
+  HudHitRect* = object
+    x*, y*, w*, h*: float
+
   WebUiServer* = object
     sock*: Socket
     port*: int
     running*: bool
     lastHudSnapshotJson*: string
     pendingHudCommands*: seq[string]
+    hudRects*: seq[HudHitRect]
 
   WebActionHandler* = proc(action, payload: string)
 
@@ -653,7 +657,7 @@ const NimBridgeJs = """(function(){
       macros: { items: [{ id: 'm-hideout', label: 'Hideout', command: '/hideout' }] },
       itemInfo: { enabled: true, omnikey: true },
       updates: { autoCheck: false },
-      ui: { lang: 'pt-BR', gameNames: 'en', appScale: 1, welcomed: true },
+      ui: { lang: 'pt-BR', gameNames: 'pt', appScale: 1, welcomed: true },
       window: { escMenu: true, startMinimized: false, disableGpu: false },
       obs: { enabled: false, port: 43120, key: '' },
       mapInfo: { enabled: true, ranks: {}, hidden: {}, profile: 'Padrão', profiles: {}, interest: {}, mins: {}, farmProfile: 'Currency', farmProfiles: {} },
@@ -674,18 +678,42 @@ const NimBridgeJs = """(function(){
   const api = {
     isElectron: true,
     config: makeNsProxy({
-      get: async () => { await syncFromNim(); return defaultConfig(); },
-      set: async (cfg) => { lsSet('gde.nim.config', cfg); emit('config:changed', cfg); return true; },
+      get: async () => {
+        await syncFromNim();
+        let disk = null;
+        try { const r = await fetch('/api/app-config'); if (r.ok) disk = await r.json(); } catch {}
+        const d = defaultConfig();
+        if (disk && typeof disk === 'object') {
+          return Object.assign({}, d, disk, { ui: Object.assign({}, d.ui, disk.ui || {}, { welcomed: true }) });
+        }
+        return d;
+      },
+      set: async (cfg) => {
+        lsSet('gde.nim.config', cfg);
+        fetch('/api/app-config', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(cfg || {}) }).catch(() => {});
+        emit('config:changed', cfg);
+        return true;
+      },
       onChanged: on('config:changed'),
     }),
     state: makeNsProxy({
-      get: async () => lsGet('gde.nim.appstate', {}),
-      set: async (data) => { lsSet('gde.nim.appstate', data); return true; },
+      get: async () => {
+        try {
+          const r = await fetch('/api/app-state');
+          if (r.ok) { const d = await r.json(); if (d && Object.keys(d).length) return d; }
+        } catch {}
+        return lsGet('gde.nim.appstate', {});
+      },
+      set: async (data) => {
+        lsSet('gde.nim.appstate', data);
+        fetch('/api/app-state', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(data || {}) }).catch(() => {});
+        return true;
+      },
     }),
     log: makeNsProxy({
       onEvent: on('log:event'),
       status: async () => { await syncFromNim(); return { ok: true, file: lastState?.clientLogPath || 'Client.txt' }; },
-      restart: async () => { seeded = false; await syncFromNim(); return { ok: true, file: lastState?.clientLogPath || 'Client.txt' }; },
+      restart: async () => { seeded = false; lastArea = ''; lastLv = 0; lastChar = ''; await syncFromNim(); return { ok: true, file: lastState?.clientLogPath || 'Client.txt' }; },
       candidates: async () => lastState?.clientLogPath ? [lastState.clientLogPath] : [],
       pick: async () => null,
     }),
@@ -758,11 +786,12 @@ const NimBridgeJs = """(function(){
           } catch {}
         };
         await pull();
-        setInterval(pull, 350);
+        setInterval(pull, 150);
       },
       onRequestState: on('hud:request-state'),
       command: (cmd) => {
         if (cmd && cmd.type === 'close') { void postAct('hud_hide'); return; }
+        if (cmd && cmd.type === 'route') { void postAct('open_main'); return; }
         fetch('/api/hud-command', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(cmd || {}) }).catch(() => {});
       },
       onCommand: (cb) => {
@@ -773,10 +802,17 @@ const NimBridgeJs = """(function(){
             const arr = await r.json();
             if (Array.isArray(arr)) arr.forEach(c => emit('hud:command', c));
           } catch {}
-        }, 250);
+        }, 120);
         return unsub;
       },
-      setRects: () => {},
+      setRects: (rects) => {
+        const dpr = window.devicePixelRatio || 1;
+        const scaled = (Array.isArray(rects) ? rects : []).map(r => ({
+          x: (Number(r.x) || 0) * dpr, y: (Number(r.y) || 0) * dpr,
+          w: (Number(r.w) || 0) * dpr, h: (Number(r.h) || 0) * dpr
+        }));
+        fetch('/api/hud-rects', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(scaled) }).catch(() => {});
+      },
       dragStart: () => { void postAct('drag_window'); },
       dragEnd: () => {},
       resetPosition: () => { void postAct('hud_reset_pos'); },
@@ -844,6 +880,18 @@ proc injectBridgeScript(html: string): string =
     return html[0 ..< pos] & tag & html[pos .. ^1]
   tag & html
 
+proc appConfigPath(): string =
+  let ad = getEnv("APPDATA")
+  if ad.len > 0:
+    return ad / "guia-do-exilado" / "config.json"
+  getAppDir() / "app_config.json"
+
+proc appStatePath(): string =
+  let ad = getEnv("APPDATA")
+  if ad.len > 0:
+    return ad / "guia-do-exilado" / "state.json"
+  getAppDir() / "state.json"
+
 proc pollWebUiServer*(srv: var WebUiServer, st: var OverlayState, onAction: WebActionHandler) =
   if not srv.running or srv.sock == nil: return
   let distDir = findAngularDistDir(st.repoRoot)
@@ -892,6 +940,50 @@ proc pollWebUiServer*(srv: var WebUiServer, st: var OverlayState, onAction: WebA
         var arrJson = "[" & srv.pendingHudCommands.join(",") & "]"
         srv.pendingHudCommands.setLen(0)
         sendHttpResponse(client, "200 OK", "application/json; charset=utf-8", arrJson)
+      elif meth == "GET" and urlPath == "/api/hud-rects":
+        sendHttpResponse(client, "200 OK", "application/json; charset=utf-8", $(%*srv.hudRects.len))
+      elif meth == "POST" and urlPath == "/api/hud-rects":
+        try:
+          let j = parseJson(reqBody)
+          if j.kind == JArray:
+            srv.hudRects.setLen(0)
+            for item in j.elems:
+              if item.kind == JObject:
+                srv.hudRects.add(HudHitRect(
+                  x: item{"x"}.getFloat(0.0),
+                  y: item{"y"}.getFloat(0.0),
+                  w: item{"w"}.getFloat(0.0),
+                  h: item{"h"}.getFloat(0.0),
+                ))
+        except CatchableError:
+          discard
+        sendHttpResponse(client, "200 OK", "application/json; charset=utf-8", """{"ok":true}""")
+      elif meth == "GET" and urlPath == "/api/app-config":
+        let fp = appConfigPath()
+        let body = if fileExists(fp): readFile(fp) else: "{}"
+        sendHttpResponse(client, "200 OK", "application/json; charset=utf-8", body)
+      elif meth == "POST" and urlPath == "/api/app-config":
+        try:
+          let fp = appConfigPath()
+          createDir(parentDir(fp))
+          if reqBody.strip().startsWith("{"):
+            writeFile(fp, reqBody)
+        except CatchableError:
+          discard
+        sendHttpResponse(client, "200 OK", "application/json; charset=utf-8", """{"ok":true}""")
+      elif meth == "GET" and urlPath == "/api/app-state":
+        let fp = appStatePath()
+        let body = if fileExists(fp): readFile(fp) else: "{}"
+        sendHttpResponse(client, "200 OK", "application/json; charset=utf-8", body)
+      elif meth == "POST" and urlPath == "/api/app-state":
+        try:
+          let fp = appStatePath()
+          createDir(parentDir(fp))
+          if reqBody.strip().startsWith("{"):
+            writeFile(fp, reqBody)
+        except CatchableError:
+          discard
+        sendHttpResponse(client, "200 OK", "application/json; charset=utf-8", """{"ok":true}""")
       elif meth == "POST" and urlPath == "/api/action":
         try:
           let j = parseJson(reqBody)

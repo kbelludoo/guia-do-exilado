@@ -53,6 +53,7 @@ var
   gMainHwnd: HWND = nil
   gHudHwnd: HWND = nil
   gHudVisible = true
+  gHudClickThroughActive = false
   gTrayActive = false
   gExiting = false
   gHook: HHOOK = nil
@@ -270,14 +271,19 @@ proc kbHookProc(code: int32, wp: WPARAM, lp: LPARAM): LRESULT {.stdcall.} =
 proc executeAction(action: string, payloadIdx: int, payloadStr = "") =
   case action
   of "drag_window":
-    if gState.hwnd != nil and not gState.cfg.hudLocked:
+    let target = if gHudHwnd != nil: gHudHwnd else: gState.hwnd
+    if target != nil and not gState.cfg.hudLocked and isKeyDown(0x01):
       discard ReleaseCapture()
-      discard SendMessageW(gState.hwnd, WM_NCLBUTTONDOWN, HTCAPTION, 0)
+      discard SendMessageW(target, WM_NCLBUTTONDOWN, HTCAPTION, 0)
       var r: RECT
-      if GetWindowRect(gState.hwnd, addr r) != 0:
+      if GetWindowRect(target, addr r) != 0:
         gState.cfg.hudX = r.left
         gState.cfg.hudY = r.top
         saveConfig(gState.cfg, gState.repoRoot)
+  of "open_main":
+    if gMainHwnd != nil:
+      discard ShowWindow(gMainHwnd, SW_SHOWNORMAL)
+      discard SetForegroundWindow(gMainHwnd)
   of "tab_hud": gState.mode = pmHud; gState.syncWindowMode()
   of "tab_regex": gState.mode = pmRegex; gState.syncWindowMode()
   of "tab_layout": gState.mode = pmLayout; gState.syncWindowMode()
@@ -584,6 +590,30 @@ proc hudWndProc(hwnd: HWND, msg: UINT, wp: WPARAM, lp: LPARAM): LRESULT {.stdcal
   else:
     return DefWindowProcW(hwnd, msg, wp, lp)
 
+proc updateHudHitTest() =
+  if gHudHwnd == nil or not gHudVisible or not gHudWebView.ready:
+    return
+  if gState.mode != pmHud:
+    if gHudClickThroughActive:
+      setClickThrough(gHudHwnd, false)
+      gHudClickThroughActive = false
+    return
+  var pt: POINT
+  var rc: RECT
+  if GetCursorPos(addr pt) == 0 or GetWindowRect(gHudHwnd, addr rc) == 0:
+    return
+  let lx = float(pt.x - rc.left)
+  let ly = float(pt.y - rc.top)
+  var overControl = false
+  for r in gWebUi.hudRects:
+    if lx >= r.x - 4.0 and lx <= r.x + r.w + 4.0 and ly >= r.y - 4.0 and ly <= r.y + r.h + 4.0:
+      overControl = true
+      break
+  let wantThrough = not overControl
+  if wantThrough != gHudClickThroughActive:
+    setClickThrough(gHudHwnd, wantThrough)
+    gHudClickThroughActive = wantThrough
+
 proc wndProc(hwnd: HWND, msg: UINT, wp: WPARAM, lp: LPARAM): LRESULT {.stdcall.} =
   case msg
   of WM_ERASEBKGND:
@@ -604,6 +634,7 @@ proc wndProc(hwnd: HWND, msg: UINT, wp: WPARAM, lp: LPARAM): LRESULT {.stdcall.}
       processLogEvents()
     elif wp == TimerPollWebUiId:
       pollWebUiServer(gWebUi, gState, handleWebAction)
+      updateHudHitTest()
     return 0
   of WM_LBUTTONDOWN:
     let x = int32(int16(lp and 0xFFFF))
@@ -866,8 +897,7 @@ proc main() =
     discard UpdateWindow(gMainHwnd)
     addTrayIcon(gMainHwnd)
 
-    let hudEx = WS_EX_TOPMOST or WS_EX_LAYERED or WS_EX_TOOLWINDOW or WS_EX_NOACTIVATE or
-                (if gState.cfg.hudLocked: WS_EX_TRANSPARENT else: 0'u32)
+    let hudEx = WS_EX_TOPMOST or WS_EX_LAYERED or WS_EX_TOOLWINDOW or WS_EX_NOACTIVATE
     gHudHwnd = CreateWindowExW(
       hudEx,
       wcHud.lpszClassName,
@@ -877,7 +907,7 @@ proc main() =
       nil, nil, hInst, nil
     )
     if gHudHwnd != nil:
-      discard SetLayeredWindowAttributes(gHudHwnd, 0, gState.cfg.opacity, LWA_ALPHA)
+      discard SetLayeredWindowAttributes(gHudHwnd, rgb(1'u8, 0'u8, 1'u8), gState.cfg.opacity, LWA_COLORKEY or LWA_ALPHA)
       discard ShowWindow(gHudHwnd, SW_SHOWNOACTIVATE)
       discard SetWindowPos(gHudHwnd, HWND_TOPMOST, gState.cfg.hudX, gState.cfg.hudY, gState.width, gState.height, SWP_NOACTIVATE)
       discard UpdateWindow(gHudHwnd)
@@ -910,7 +940,7 @@ proc main() =
       discard initWebView2(gWebView, gMainHwnd, webUrl, wvDir)
       if useOfficialDesktop and gHudHwnd != nil and gHudHwnd != gMainHwnd:
         let hudUrl = "http://127.0.0.1:" & $gWebUi.port & "/#/hud"
-        discard initWebView2(gHudWebView, gHudHwnd, hudUrl, wvDir)
+        discard initWebView2(gHudWebView, gHudHwnd, hudUrl, wvDir, transparentBg = true)
       discard SetTimer(gMainHwnd, TimerPollWebUiId, 15, nil)
 
   gHook = SetWindowsHookExW(WH_KEYBOARD_LL, kbHookProc, hInst, 0)

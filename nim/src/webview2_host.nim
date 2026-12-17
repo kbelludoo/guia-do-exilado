@@ -104,7 +104,7 @@ proc applyBoundsAndDarkBg(host: var WebView2Host) =
   var guid2 = IID_Controller2
   if vtblCall(host.controller, 0, QiFn)(host.controller, addr guid2, addr ctrl2) == S_OK and ctrl2 != nil:
     type PutBgFn = proc(this: pointer, col: WebView2Color): HRESULT {.stdcall.}
-    let bg = if host.transparentBg: WebView2Color(a: 0'u8, r: 0'u8, g: 0'u8, b: 0'u8)
+    let bg = if host.transparentBg: WebView2Color(a: 255'u8, r: 1'u8, g: 0'u8, b: 1'u8)
              else: WebView2Color(a: 255'u8, r: 24'u8, g: 22'u8, b: 19'u8)
     discard vtblCall(ctrl2, 27, PutBgFn)(ctrl2, bg)
     discard vtblCall(ctrl2, 2, ReleaseFn)(ctrl2)
