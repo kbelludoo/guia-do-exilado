@@ -112,6 +112,31 @@ type
     PagefileUsage*: uint
     PeakPagefileUsage*: uint
 
+  OPENFILENAMEW* {.pure.} = object
+    lStructSize*: DWORD
+    hwndOwner*: HWND
+    hInstance*: HINSTANCE
+    lpstrFilter*: pointer
+    lpstrCustomFilter*: pointer
+    nMaxCustFilter*: DWORD
+    nFilterIndex*: DWORD
+    lpstrFile*: pointer
+    nMaxFile*: DWORD
+    lpstrFileTitle*: pointer
+    nMaxFileTitle*: DWORD
+    lpstrInitialDir*: WideCString
+    lpstrTitle*: WideCString
+    Flags*: DWORD
+    nFileOffset*: WORD
+    nFileExtension*: WORD
+    lpstrDefExt*: WideCString
+    lCustData*: LPARAM
+    lpfnHook*: pointer
+    lpTemplateName*: WideCString
+    pvReserved*: pointer
+    dwReserved*: DWORD
+    FlagsEx*: DWORD
+
 const
   WS_POPUP* = 0x80000000'u32
   WS_VISIBLE* = 0x10000000'u32
@@ -203,6 +228,15 @@ const
   WINHTTP_QUERY_STATUS_CODE* = 19'u32
   WINHTTP_QUERY_RAW_HEADERS_CRLF* = 22'u32
   WINHTTP_QUERY_FLAG_NUMBER* = 0x20000000'u32
+  WINHTTP_OPTION_UPGRADE_TO_WEB_SOCKET* = 114'u32
+  WINHTTP_WEB_SOCKET_UTF8_MESSAGE_BUFFER_TYPE* = 2'i32
+  WINHTTP_WEB_SOCKET_UTF8_FRAGMENT_BUFFER_TYPE* = 3'i32
+  WINHTTP_WEB_SOCKET_CLOSE_BUFFER_TYPE* = 4'i32
+  WINHTTP_WEB_SOCKET_SUCCESS_CLOSE_STATUS* = 1000'u16
+
+  OFN_PATHMUSTEXIST* = 0x00000800'u32
+  OFN_FILEMUSTEXIST* = 0x00001000'u32
+  OFN_NOCHANGEDIR* = 0x00000008'u32
 
 # ---- kernel32 ----
 proc GetModuleHandleW*(lpModuleName: WideCString): HINSTANCE {.importc, stdcall, dynlib: "kernel32".}
@@ -301,6 +335,47 @@ proc WinHttpQueryDataAvailable*(hRequest: HINTERNET, lpdwNumberOfBytesAvailable:
 proc WinHttpReadData*(hRequest: HINTERNET, lpBuffer: pointer, dwNumberOfBytesToRead: DWORD, lpdwNumberOfBytesRead: ptr DWORD): BOOL {.importc, stdcall, dynlib: "winhttp".}
 proc WinHttpCloseHandle*(hInternet: HINTERNET): BOOL {.importc, stdcall, dynlib: "winhttp".}
 proc WinHttpSetTimeouts*(hInternet: HINTERNET, nResolveTimeout, nConnectTimeout, nSendTimeout, nReceiveTimeout: int32): BOOL {.importc, stdcall, dynlib: "winhttp".}
+proc WinHttpSetOption*(hInternet: HINTERNET, dwOption: DWORD, lpBuffer: pointer, dwBufferLength: DWORD): BOOL {.importc, stdcall, dynlib: "winhttp".}
+proc WinHttpWebSocketCompleteUpgrade*(hRequest: HINTERNET, pContext: uint): HINTERNET {.importc, stdcall, dynlib: "winhttp".}
+proc WinHttpWebSocketSend*(hWebSocket: HINTERNET, eBufferType: int32, pvBuffer: pointer, dwBufferLength: DWORD): DWORD {.importc, stdcall, dynlib: "winhttp".}
+proc WinHttpWebSocketReceive*(hWebSocket: HINTERNET, pvBuffer: pointer, dwBufferLength: DWORD, pdwBytesRead: ptr DWORD, peBufferType: ptr int32): DWORD {.importc, stdcall, dynlib: "winhttp".}
+proc WinHttpWebSocketClose*(hWebSocket: HINTERNET, usStatus: WORD, pvReason: pointer, dwReasonLength: DWORD): DWORD {.importc, stdcall, dynlib: "winhttp".}
+
+# ---- comdlg32 ----
+proc GetOpenFileNameW*(lpofn: ptr OPENFILENAMEW): BOOL {.importc, stdcall, dynlib: "comdlg32".}
+
+proc openFileDialog*(owner: HWND, title: string, filters: openArray[(string, string)]): string =
+  ## Opens native Win32 Open File dialog and returns selected UTF-8 path (or "" if canceled).
+  var filterW: seq[uint16]
+  for f in filters:
+    let lbl = newWideCString(f[0])
+    var i = 0
+    while uint16(lbl[i]) != 0'u16:
+      filterW.add(uint16(lbl[i]))
+      inc i
+    filterW.add(0'u16)
+    let pat = newWideCString(f[1])
+    i = 0
+    while uint16(pat[i]) != 0'u16:
+      filterW.add(uint16(pat[i]))
+      inc i
+    filterW.add(0'u16)
+  filterW.add(0'u16)
+
+  var fileBuf = newSeq[uint16](4096)
+  var ofn: OPENFILENAMEW
+  ofn.lStructSize = DWORD(sizeof(OPENFILENAMEW))
+  ofn.hwndOwner = owner
+  ofn.lpstrFilter = if filterW.len > 0: addr filterW[0] else: nil
+  ofn.nFilterIndex = 1
+  ofn.lpstrFile = addr fileBuf[0]
+  ofn.nMaxFile = DWORD(fileBuf.len)
+  ofn.lpstrTitle = newWideCString(title)
+  ofn.Flags = OFN_PATHMUSTEXIST or OFN_FILEMUSTEXIST or OFN_NOCHANGEDIR
+
+  if GetOpenFileNameW(addr ofn) != 0:
+    return $cast[WideCString](addr fileBuf[0])
+  ""
 
 # ---- Helpers ----
 

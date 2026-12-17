@@ -14,6 +14,7 @@ type
     restoreClipboard*: bool
     opacity*: uint8            ## 140..255
     selectedBuildId*: string
+    tradeCookie*: string       ## Optional POESESSID=... (stored locally, sent only to pathofexile.com)
 
 const
   DefaultConfigFile* = "guia-nim-config.json"
@@ -148,8 +149,11 @@ proc loadConfig*(repoRoot: string): AppConfig =
       if node.hasKey("restoreClipboard"): result.restoreClipboard = node["restoreClipboard"].getBool(true)
       if node.hasKey("opacity"): result.opacity = uint8(clamp(node["opacity"].getInt(235), 120, 255))
       if node.hasKey("selectedBuildId"): result.selectedBuildId = node["selectedBuildId"].getStr("gemling-grenades")
+      if node.hasKey("tradeCookie"): result.tradeCookie = node["tradeCookie"].getStr("")
     except CatchableError:
       discard
+  if result.tradeCookie.len == 0:
+    result.tradeCookie = getEnv("POE_TRADE_COOKIE")
   if result.clientLogPath.len == 0 or not fileExists(result.clientLogPath):
     let detected = detectBestClientLog()
     if detected.len > 0:

@@ -155,7 +155,7 @@ proc encodeUrlComponent(s: string): string =
       result.add(Hex[int(b shr 4)])
       result.add(Hex[int(b and 0xF)])
 
-proc checkItemPrice*(item: ParsedItem, league: string, lang: string): PriceCheckResult =
+proc checkItemPrice*(item: ParsedItem, league: string, lang: string, tradeCookie = ""): PriceCheckResult =
   if not item.valid:
     result.error = "Nenhum item válido encontrado na área de transferência."
     return
@@ -175,7 +175,9 @@ proc checkItemPrice*(item: ParsedItem, league: string, lang: string): PriceCheck
   let host = if lang == "pt": "br.pathofexile.com" else: "www.pathofexile.com"
   let payload = $buildTradeQuery(item)
   let path = "/api/trade2/search/poe2/" & encodeUrlComponent(league)
-  let hdrs = "Content-Type: application/json\r\nAccept: application/json\r\n"
+  var hdrs = "Content-Type: application/json\r\nAccept: application/json\r\n"
+  if tradeCookie.len > 0:
+    hdrs &= "Cookie: " & tradeCookie & "\r\n"
 
   tradeGate.recordHit(nowMs)
   let resp = httpRequest("POST", host, path, hdrs, payload, 10000)
@@ -217,7 +219,10 @@ proc checkItemPrice*(item: ParsedItem, league: string, lang: string): PriceCheck
 
     tradeGate.recordHit()
     let fetchPath = "/api/trade2/fetch/" & ids.join(",") & "?query=" & searchId
-    let fResp = httpRequest("GET", host, fetchPath, "Accept: application/json\r\n", "", 10000)
+    var fHdrs = "Accept: application/json\r\n"
+    if tradeCookie.len > 0:
+      fHdrs &= "Cookie: " & tradeCookie & "\r\n"
+    let fResp = httpRequest("GET", host, fetchPath, fHdrs, "", 10000)
     tradeGate.syncFromHeaders(fResp.headersRaw)
     if fResp.statusCode == 200:
       let fj = parseJson(fResp.body)

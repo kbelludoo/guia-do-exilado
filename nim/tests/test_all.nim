@@ -1,6 +1,6 @@
 import std/[unittest, os, json, strutils, tables, random, nativesockets, net]
 import ../src/[client_log, campaign, item_parser, regex_engine, trade_client]
-import ../src/[craft_engine, economy_stash, lootfilter, obs_server, tree_overlay, pob_bridge]
+import ../src/[craft_engine, economy_stash, lootfilter, obs_server, tree_overlay, pob_bridge, svg_renderer, instill, live_search]
 
 const
   RepoRoot = r"e:\SteamLibrary\guia-do-exilado"
@@ -212,3 +212,74 @@ suite "Loot Filter, Economy, Tree, PoB Comparator & OBS Server":
     cli.close()
     check "200 OK" in resp
     check "Clearfell" in resp
+
+suite "1:1 Parity Modules (SVG, Instill, Live Search, PoB XML, Upgrader)":
+  test "parses real PoE 2 layout SVG (g1_2/1.svg)":
+    let svg = loadLayoutSvg(RepoRoot, "g1_2", "1")
+    check svg.viewW == 600.0
+    check svg.shapes.len >= 5
+
+  test "loads official anoints.json and filters recipes":
+    let cat = loadInstillCatalog(DataRoot, "pt")
+    check cat.oils.len >= 10
+    check cat.recipes.len > 100
+    let filtered = cat.filterRecipes("gelo")
+    check filtered.len >= 1
+
+  test "parses Live Search links for br.pathofexile.com and www.pathofexile.com":
+    let br = parseTradeLiveLink("https://br.pathofexile.com/trade2/search/poe2/Standard/abc12345/live")
+    check br.valid
+    check br.host == "br.pathofexile.com"
+    check br.league == "Standard"
+    check br.searchId == "abc12345"
+
+    let en = parseTradeLiveLink("https://www.pathofexile.com/trade2/search/poe2/Hardcore/xyz98765")
+    check en.valid
+    check en.host == "www.pathofexile.com"
+
+  test "imports PoB2 XML tree and builds JSON-RPC & Upgrade query":
+    let xml = """<PathOfBuilding2><Build className="Monk" ascendClassName="Invoker"/><Tree><Spec nodes="101,102,103,104,105,106"/></Tree></PathOfBuilding2>"""
+    let tp = importPobXml(xml)
+    check tp.nodes.len == 6
+    check "Monk" in tp.title
+
+    let rpc = buildRpcLoadBuild(1, "build.xml")
+    check "load_build" in rpc
+
+    let eq = parseItemText("Item Class: Boots\nRarity: Rare\nWind\nWrapped Sandals\n--------\nItem Level: 40\n--------\n20% increased Movement Speed")
+    let uq = buildUpgradeQuery(eq)
+    check uq["query"]["type"].getStr() == "Wrapped Sandals"
+    check uq["query"]["filters"]["misc_filters"]["filters"]["ilvl"]["min"].getInt() == 30
+
+  test "imports PoE2 .build JSON format (Maxroll/in-game) and validates real .build file":
+    let sampleBuild = """{
+      "name": "Test Crossbow",
+      "author": "exile",
+      "link": "https://maxroll.gg/poe2/planner/test",
+      "ascendancy": "Huntress2",
+      "passives": [
+        {"id": "projectiles15", "level_interval": [1, 19], "additional_text": "<b>{<m>{Allocation Step #1}}\n<s>{Next node: Projectile Damage}"},
+        {"id": "ranger_huntress_notable2", "level_interval": [20, 45], "additional_text": ""}
+      ],
+      "skills": [{"id": "Metadata/Items/Gems/SkillGemWhirlingSlash", "level_interval": [1, 10]}],
+      "inventory_slots": [{"inventory_id": "Belt1", "level_interval": [1, 100], "additional_text": "Fine Belt\n1. Life"}]
+    }"""
+    let tp = importPoe2BuildJson(sampleBuild, 10)
+    check tp.sourceKind == ".build"
+    check tp.ascendancy == "Huntress2"
+    check tp.nodes.len == 2
+    check tp.nodes[0].name == "Projectile Damage"
+    check tp.nodes[0].status == tkTake
+    check tp.nodes[1].status == tkKeep
+    check tp.skills.len == 1
+    check tp.skills[0].name == "Whirling Slash"
+    check tp.slots.len == 1
+    check tp.slots[0].inventoryId == "Belt1"
+
+    let realBuildPath = "d:\\Minion Army Spirit Walker Leveling and E - Campaign Crossbow.build"
+    if fileExists(realBuildPath):
+      let realTp = loadPoe2BuildFile(realBuildPath, 10)
+      check realTp.ascendancy == "Huntress2"
+      check realTp.nodes.len == 41
+      check realTp.skills.len == 17
+      check realTp.slots.len == 13

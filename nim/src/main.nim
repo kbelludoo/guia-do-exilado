@@ -1,12 +1,13 @@
-## Guia do Exilado — Full Native Nim 2.4+ Edition (--mm:orc, Win32/GDI/WinHTTP)
+## Guia do Exilado — Full Parity Native Nim 2.4+ Edition (--mm:orc, Win32/GDI/WinHTTP)
 ## Original project by Zahduk (https://github.com/zahduk/guia-do-exilado), MIT License.
 
-import std/[os, strutils, times, tables, json, random]
+import std/[os, strutils, times, json, random]
 import win32, config, client_log, campaign, item_parser, regex_engine, trade_client
-import craft_engine, economy_stash, lootfilter, obs_server, tree_overlay, pob_bridge, overlay_ui
+import craft_engine, economy_stash, lootfilter, obs_server, tree_overlay, pob_bridge
+import svg_renderer, instill, live_search, overlay_ui
 
 const
-  AppVersion* = "0.9.4-nim.2"
+  AppVersion* = "0.9.4-nim.3"
   AppMutexName = "Local\\GuiaDoExiladoNimMutex"
   WndClassName = "GuiaDoExiladoNimOverlay"
   TimerPollLogId = 1'u
@@ -24,6 +25,8 @@ const
   ActToggleTree = 10
   ActCompareItem = 11
   ActToggleFilter = 12
+  ActToggleInstill = 13
+  ActToggleLive = 14
   ActTreePanUp = 20
   ActTreePanDown = 21
   ActTreePanLeft = 22
@@ -70,7 +73,7 @@ proc runPriceCheck() =
   gState.mode = pmPrice
   gState.syncWindowMode()
   if parsed.valid:
-    gState.lastPrice = checkItemPrice(parsed, gState.cfg.league, gState.cfg.lang)
+    gState.lastPrice = checkItemPrice(parsed, gState.cfg.league, gState.cfg.lang, gState.cfg.tradeCookie)
   else:
     gState.lastPrice = PriceCheckResult(error: "Copie um item com Ctrl+C ou aperte Ctrl+D sobre um item no PoE 2.")
   discard InvalidateRect(gState.hwnd, nil, 0)
@@ -140,41 +143,33 @@ proc kbHookProc(code: int32, wp: WPARAM, lp: LPARAM): LRESULT {.stdcall.} =
       let vk = int32(kb.vkCode)
 
       if vk == VK_F6 and not ctrl and not alt:
-        discard PostMessageW(gState.hwnd, WM_APP_ACTION, WPARAM(ActToggleRegex), 0)
-        return 1
+        discard PostMessageW(gState.hwnd, WM_APP_ACTION, WPARAM(ActToggleRegex), 0); return 1
       elif vk == VK_F7 and not ctrl and not alt:
-        discard PostMessageW(gState.hwnd, WM_APP_ACTION, WPARAM(ActToggleEconomy), 0)
-        return 1
+        discard PostMessageW(gState.hwnd, WM_APP_ACTION, WPARAM(ActToggleEconomy), 0); return 1
       elif vk == VK_L and alt and not ctrl:
-        discard PostMessageW(gState.hwnd, WM_APP_ACTION, WPARAM(ActToggleLayout), 0)
-        return 1
+        discard PostMessageW(gState.hwnd, WM_APP_ACTION, WPARAM(ActToggleLayout), 0); return 1
       elif vk == VK_B and alt and not ctrl:
-        discard PostMessageW(gState.hwnd, WM_APP_ACTION, WPARAM(ActToggleBuild), 0)
-        return 1
+        discard PostMessageW(gState.hwnd, WM_APP_ACTION, WPARAM(ActToggleBuild), 0); return 1
       elif vk == VK_C and alt and not ctrl:
-        discard PostMessageW(gState.hwnd, WM_APP_ACTION, WPARAM(ActToggleCraft), 0)
-        return 1
+        discard PostMessageW(gState.hwnd, WM_APP_ACTION, WPARAM(ActToggleCraft), 0); return 1
       elif vk == 0x54 and alt and not ctrl: # Alt+T
-        discard PostMessageW(gState.hwnd, WM_APP_ACTION, WPARAM(ActToggleTree), 0)
-        return 1
+        discard PostMessageW(gState.hwnd, WM_APP_ACTION, WPARAM(ActToggleTree), 0); return 1
       elif vk == VK_F and alt and not ctrl:
-        discard PostMessageW(gState.hwnd, WM_APP_ACTION, WPARAM(ActToggleFilter), 0)
-        return 1
+        discard PostMessageW(gState.hwnd, WM_APP_ACTION, WPARAM(ActToggleFilter), 0); return 1
+      elif vk == 0x49 and alt and not ctrl: # Alt+I
+        discard PostMessageW(gState.hwnd, WM_APP_ACTION, WPARAM(ActToggleInstill), 0); return 1
+      elif vk == 0x53 and alt and not ctrl: # Alt+S
+        discard PostMessageW(gState.hwnd, WM_APP_ACTION, WPARAM(ActToggleLive), 0); return 1
       elif vk == VK_D and ctrl and not alt:
-        discard PostMessageW(gState.hwnd, WM_APP_ACTION, WPARAM(ActPriceCheck), 0)
-        return 1
+        discard PostMessageW(gState.hwnd, WM_APP_ACTION, WPARAM(ActPriceCheck), 0); return 1
       elif vk == VK_C and ctrl and shift and not alt:
-        discard PostMessageW(gState.hwnd, WM_APP_ACTION, WPARAM(ActCompareItem), 0)
-        return 1
+        discard PostMessageW(gState.hwnd, WM_APP_ACTION, WPARAM(ActCompareItem), 0); return 1
       elif vk == VK_F5 and not ctrl and not alt:
-        discard PostMessageW(gState.hwnd, WM_APP_ACTION, WPARAM(ActHideout), 0)
-        return 1
+        discard PostMessageW(gState.hwnd, WM_APP_ACTION, WPARAM(ActHideout), 0); return 1
       elif vk == VK_ESCAPE and gState.mode != pmHud:
-        discard PostMessageW(gState.hwnd, WM_APP_ACTION, WPARAM(ActCloseOrHud), 0)
-        return 1
+        discard PostMessageW(gState.hwnd, WM_APP_ACTION, WPARAM(ActCloseOrHud), 0); return 1
       elif gState.mode == pmRegex and vk >= 0x31 and vk <= 0x39 and not ctrl and not alt:
-        discard PostMessageW(gState.hwnd, WM_APP_ACTION, WPARAM(ActQuickRegex1 + (vk - 0x31)), 0)
-        return 1
+        discard PostMessageW(gState.hwnd, WM_APP_ACTION, WPARAM(ActQuickRegex1 + (vk - 0x31)), 0); return 1
       elif gState.mode == pmTree:
         case vk
         of VK_UP: discard PostMessageW(gState.hwnd, WM_APP_ACTION, WPARAM(ActTreePanUp), 0)
@@ -202,12 +197,22 @@ proc handleClick(x, y: int32) =
       of "tab_flt":
         gState.filters = discoverFilters()
         gState.mode = pmFilter; gState.syncWindowMode()
+      of "tab_ins": gState.mode = pmInstill; gState.syncWindowMode()
+      of "tab_live": gState.mode = pmLive; gState.syncWindowMode()
       of "toggle_lock":
         gState.cfg.hudLocked = not gState.cfg.hudLocked
         saveConfig(gState.cfg, gState.repoRoot)
         gState.syncWindowMode()
       of "regex":
         applyRegexPreset(cz.payloadIdx)
+      of "layout_prev":
+        dec gState.layoutVarIdx
+        gState.ensureLayoutSvgLoaded()
+        discard InvalidateRect(gState.hwnd, nil, 0)
+      of "layout_next":
+        inc gState.layoutVarIdx
+        gState.ensureLayoutSvgLoaded()
+        discard InvalidateRect(gState.hwnd, nil, 0)
       of "select_build":
         gState.selectedBuildIdx = cz.payloadIdx
         if cz.payloadIdx >= 0 and cz.payloadIdx < gState.campData.builds.len:
@@ -236,18 +241,52 @@ proc handleClick(x, y: int32) =
         discard InvalidateRect(gState.hwnd, nil, 0)
       of "craft_import":
         let parsed = parseItemText(getClipboardUtf8())
-        if parsed.valid:
-          gState.craftItem = importFromParsedItem(parsed, gState.craftPool)
-        else:
-          gState.setStatus("Copie um item primeiro com Ctrl+C.")
+        if parsed.valid: gState.craftItem = importFromParsedItem(parsed, gState.craftPool)
+        else: gState.setStatus("Copie um item primeiro com Ctrl+C.")
         discard InvalidateRect(gState.hwnd, nil, 0)
       of "eco_refresh":
         gState.eco.loaded = false
         gState.eco.fetchNinjaCurrency(gState.cfg.league)
         discard InvalidateRect(gState.hwnd, nil, 0)
+      of "eco_toggle_stash":
+        gState.ecoShowStash = not gState.ecoShowStash
+        discard InvalidateRect(gState.hwnd, nil, 0)
+      of "eco_toggle_quad":
+        gState.eco.stashQuad = not gState.eco.stashQuad
+        discard InvalidateRect(gState.hwnd, nil, 0)
+      of "tree_open_file":
+        let path = openFileDialog(
+          gState.hwnd,
+          "Abrir arquivo .build do PoE 2",
+          [("PoE 2 Build (*.build;*.json)", "*.build;*.json"), ("Todos (*.*)", "*.*")]
+        )
+        if path.len > 0:
+          let lv = max(1, gState.progress.characterLevel)
+          gState.treePlan = loadPoe2BuildFile(path, lv)
+          gState.setStatus("Arquivo .build carregado: " & extractFilename(path))
+        discard InvalidateRect(gState.hwnd, nil, 0)
+      of "tree_import":
+        let txt = getClipboardUtf8().strip()
+        if "<Spec " in txt:
+          gState.treePlan = importPobXml(txt)
+          gState.setStatus("Árvore PoB2 importada!")
+        elif txt.startsWith("https://"):
+          gState.treePlan = importBuildUrl(txt)
+          gState.setStatus("URL de build importada!")
+        elif txt.startsWith("{") and "\"passives\"" in txt:
+          let lv = max(1, gState.progress.characterLevel)
+          gState.treePlan = importPoe2BuildJson(txt, lv)
+          gState.setStatus("Build .build JSON importada do clipboard!")
+        else:
+          gState.setStatus("Copie XML PoB2, JSON .build ou URL — ou use Abrir .build.")
+        discard InvalidateRect(gState.hwnd, nil, 0)
       of "tree_zin": gState.treePlan.cam.zoom = min(3.0, gState.treePlan.cam.zoom * 1.2); discard InvalidateRect(gState.hwnd, nil, 0)
       of "tree_zout": gState.treePlan.cam.zoom = max(0.4, gState.treePlan.cam.zoom / 1.2); discard InvalidateRect(gState.hwnd, nil, 0)
       of "tree_reset": gState.treePlan.cam = TreeCamera(panX: 0, panY: 0, zoom: 1.0); discard InvalidateRect(gState.hwnd, nil, 0)
+      of "cmp_upgrader":
+        let baseIt = if gState.equippedItem.valid: gState.equippedItem else: gState.lastItem
+        gState.upgradeRes = searchUpgrades(baseIt, gState.cfg.league, gState.cfg.lang, gState.cfg.tradeCookie)
+        discard InvalidateRect(gState.hwnd, nil, 0)
       of "filter_refresh": gState.filters = discoverFilters(); discard InvalidateRect(gState.hwnd, nil, 0)
       of "filter_sel": gState.selectedFilterIdx = cz.payloadIdx; discard InvalidateRect(gState.hwnd, nil, 0)
       of "filter_inject":
@@ -265,6 +304,26 @@ proc handleClick(x, y: int32) =
           gState.setStatus("Enviado /itemfilter")
         else:
           gState.setStatus("Deixe o PoE 2 em foco para enviar /itemfilter.")
+        discard InvalidateRect(gState.hwnd, nil, 0)
+      of "instill_clip":
+        gState.instillFilter = getClipboardUtf8().strip()
+        discard InvalidateRect(gState.hwnd, nil, 0)
+      of "live_add":
+        if gState.liveEntries.len >= 10:
+          gState.setStatus("Máximo de 10 buscas ao vivo.")
+        else:
+          let info = parseTradeLiveLink(getClipboardUtf8())
+          if info.valid:
+            var entry = LiveSearchEntry(info: info)
+            discard connectLiveSocket(entry, gState.cfg.tradeCookie)
+            gState.liveEntries.add(entry)
+          else:
+            gState.setStatus("Copie uma URL válida do trade2 primeiro.")
+        discard InvalidateRect(gState.hwnd, nil, 0)
+      of "live_del":
+        if cz.payloadIdx >= 0 and cz.payloadIdx < gState.liveEntries.len:
+          closeLiveSocket(gState.liveEntries[cz.payloadIdx])
+          gState.liveEntries.delete(cz.payloadIdx)
         discard InvalidateRect(gState.hwnd, nil, 0)
       else:
         discard
@@ -316,6 +375,12 @@ proc wndProc(hwnd: HWND, msg: UINT, wp: WPARAM, lp: LPARAM): LRESULT {.stdcall.}
       gState.filters = discoverFilters()
       gState.mode = if gState.mode == pmFilter: pmHud else: pmFilter
       gState.syncWindowMode()
+    of ActToggleInstill:
+      gState.mode = if gState.mode == pmInstill: pmHud else: pmInstill
+      gState.syncWindowMode()
+    of ActToggleLive:
+      gState.mode = if gState.mode == pmLive: pmHud else: pmLive
+      gState.syncWindowMode()
     of ActPriceCheck: runPriceCheck()
     of ActCompareItem: runCompareItem()
     of ActHideout:
@@ -336,12 +401,14 @@ proc wndProc(hwnd: HWND, msg: UINT, wp: WPARAM, lp: LPARAM): LRESULT {.stdcall.}
     else: discard
     return 0
   of WM_DESTROY:
+    for i in 0 ..< gState.liveEntries.len:
+      closeLiveSocket(gState.liveEntries[i])
     PostQuitMessage(0)
     return 0
   else:
     return DefWindowProcW(hwnd, msg, wp, lp)
 
-proc initAppState(clientLogOverride, langOverride: string) =
+proc initAppState(clientLogOverride, langOverride, buildFileOverride: string) =
   let repoRoot = findRepoRoot()
   var cfg = loadConfig(repoRoot)
   if langOverride.len > 0: cfg.lang = langOverride
@@ -356,6 +423,14 @@ proc initAppState(clientLogOverride, langOverride: string) =
       defCatIdx = i
       break
 
+  let pobSt = findPob2Installation()
+  var initTree = defaultTreePlan()
+  if pobSt.buildsFound.len > 0:
+    try:
+      initTree = importPobXml(readFile(pobSt.buildsFound[0]))
+    except CatchableError:
+      discard
+
   gState = OverlayState(
     cfg: cfg,
     repoRoot: repoRoot,
@@ -365,12 +440,13 @@ proc initAppState(clientLogOverride, langOverride: string) =
     craftCatIdx: defCatIdx,
     craftRng: initRand(20261216),
     filters: discoverFilters(),
-    treePlan: defaultTreePlan(),
-    pobStatus: findPob2Installation(),
+    treePlan: initTree,
+    pobStatus: pobSt,
+    instillCat: loadInstillCatalog(dDir, cfg.lang),
     mode: pmHud,
     visible: true,
-    width: 440,
-    height: 250,
+    width: 460,
+    height: 260,
   )
   if cats.len > 0:
     gState.craftPool = loadCraftPool(dDir, cats[defCatIdx].slug, cfg.lang)
@@ -384,49 +460,45 @@ proc initAppState(clientLogOverride, langOverride: string) =
   gState.initFonts()
   gWatcher = initWatcher(cfg.clientLogPath, cfg.character)
   processLogEvents()
+  if buildFileOverride.len > 0 and fileExists(buildFileOverride):
+    gState.treePlan = loadPoe2BuildFile(buildFileOverride, max(1, gState.progress.characterLevel))
+  gState.ensureLayoutSvgLoaded()
 
-proc runSmokeTest() =
+proc runSmokeTest(buildFileOverride: string) =
   let t0 = epochTime()
-  initAppState("", "")
+  initAppState("", "", buildFileOverride)
   defer: gState.freeFonts()
 
   let loadMs = (epochTime() - t0) * 1000.0
   let renderMs = gState.renderOffscreenBenchmark()
   let memMb = getWorkingSetMB()
 
-  # Verify craft engine roll cycle
-  discard gState.craftItem.applyTransmute(gState.craftPool, gState.craftRng)
-  discard gState.craftItem.applyRegal(gState.craftPool, gState.craftRng)
-  discard gState.craftItem.applyExalt(gState.craftPool, gState.craftRng)
-  let craftMods = gState.craftItem.mods.len
-
-  # Verify item parser + trade query + comparator
+  let svgTest = loadLayoutSvg(gState.repoRoot, "g1_2", "1")
   let item1 = parseItemText("Item Class: Boots\nRarity: Rare\nWind Step\nWrapped Sandals\n--------\nItem Level: 18\n--------\n15% increased Movement Speed")
   let item2 = parseItemText("Item Class: Boots\nRarity: Rare\nGale Stride\nWrapped Sandals\n--------\nItem Level: 40\n--------\n25% increased Movement Speed\n+40 to maximum Life")
   let cmpRes = compareItems(item1, item2)
-  let q = buildTradeQuery(item2)
+  let upgQ = buildUpgradeQuery(item1)
+  let liveInfo = parseTradeLiveLink("https://br.pathofexile.com/trade2/search/poe2/Standard/abcd1234/live")
+  let pobTree = importPobXml("""<PathOfBuilding2><Build className="Monk" ascendClassName="Invoker"/><Tree><Spec nodes="10,20,30,40,50"/></Tree></PathOfBuilding2>""")
 
-  # Verify OBS server on ephemeral port 0
   var testObs = startObsServer(0)
   let obsOk = testObs.running and testObs.port > 0
   testObs.stopObsServer()
 
   var outText = "GUIA_NIM_SMOKE_TEST=OK\n"
   outText &= "version=" & AppVersion & "\n"
-  outText &= "repo_root=" & gState.repoRoot & "\n"
-  outText &= "client_log=" & gState.cfg.clientLogPath & "\n"
-  outText &= "steps_loaded=" & $gState.campData.steps.len & "\n"
-  outText &= "areas_loaded=" & $gState.campData.areas.len & "\n"
-  outText &= "bonuses_loaded=" & $gState.campData.bonuses.len & "\n"
-  outText &= "layouts_loaded=" & $gState.campData.layouts.len & "\n"
-  outText &= "builds_loaded=" & $gState.campData.builds.len & "\n"
-  outText &= "craft_categories=" & $gState.craftCats.len & " pool_mods=" & $gState.craftPool.mods.len & " rolled=" & $craftMods & "\n"
-  outText &= "tree_nodes=" & $gState.treePlan.nodes.len & "\n"
-  outText &= "filters_found=" & $gState.filters.len & "\n"
-  outText &= "pob2_installed=" & $gState.pobStatus.installed & "\n"
+  outText &= "svg_g1_2_shapes=" & $svgTest.shapes.len & "\n"
+  outText &= "instill_oils=" & $gState.instillCat.oils.len & " recipes=" & $gState.instillCat.recipes.len & "\n"
+  outText &= "live_link_ok=" & $liveInfo.valid & " host=" & liveInfo.host & "\n"
+  outText &= "pob_xml_nodes=" & $pobTree.nodes.len & "\n"
+  if buildFileOverride.len > 0:
+    outText &= "build_file_ok=" & $(gState.treePlan.sourceKind == ".build") &
+               " build_passives=" & $gState.treePlan.nodes.len &
+               " build_skills=" & $gState.treePlan.skills.len &
+               " build_slots=" & $gState.treePlan.slots.len & "\n"
+  outText &= "upgrade_query_ok=" & $(upgQ.hasKey("query")) & "\n"
   outText &= "obs_server_ok=" & $obsOk & "\n"
   outText &= "compare_verdict=" & cmpRes.verdict & "\n"
-  outText &= "trade_query_ok=" & $(q.hasKey("query")) & "\n"
   outText &= "startup_load_ms=" & formatFloat(loadMs, ffDecimal, 2) & "\n"
   outText &= "gdi_frame_ms=" & formatFloat(renderMs, ffDecimal, 2) & "\n"
   outText &= "working_set_mb=" & formatFloat(memMb, ffDecimal, 2) & "\n"
@@ -439,24 +511,30 @@ proc main() =
   var enableObs = true
   var clientLogOverride = ""
   var langOverride = ""
+  var buildFileOverride = ""
 
   let args = commandLineParams()
   var i = 0
   while i < args.len:
-    case args[i]
-    of "--version": echo AppVersion; quit(0)
-    of "--smoke-test": smokeTest = true
-    of "--demo": demoMode = true
-    of "--no-obs": enableObs = false
-    of "--client-log":
-      if i + 1 < args.len: inc i; clientLogOverride = args[i]
-    of "--lang":
-      if i + 1 < args.len: inc i; langOverride = args[i]
-    else: discard
+    let a = args[i]
+    if a == "--version": echo AppVersion; quit(0)
+    elif a == "--smoke-test": smokeTest = true
+    elif a == "--demo": demoMode = true
+    elif a == "--no-obs": enableObs = false
+    elif a == "--client-log" and i + 1 < args.len:
+      inc i; clientLogOverride = args[i]
+    elif a == "--lang" and i + 1 < args.len:
+      inc i; langOverride = args[i]
+    elif a == "--build-file" and i + 1 < args.len:
+      inc i; buildFileOverride = args[i]
+    elif a.startsWith("--build-file:"):
+      buildFileOverride = a["--build-file:".len .. ^1]
+    elif a.startsWith("--build-file="):
+      buildFileOverride = a["--build-file=".len .. ^1]
     inc i
 
   if smokeTest:
-    runSmokeTest()
+    runSmokeTest(buildFileOverride)
     quit(0)
 
   let hMutex = CreateMutexW(nil, 1, newWideCString(AppMutexName))
@@ -465,7 +543,7 @@ proc main() =
     quit(0)
   defer: discard CloseHandle(hMutex)
 
-  initAppState(clientLogOverride, langOverride)
+  initAppState(clientLogOverride, langOverride, buildFileOverride)
   defer: gState.freeFonts()
 
   if enableObs:
@@ -479,6 +557,7 @@ proc main() =
       gState.progress.onEnterArea(gState.campData, "g1_2", 2, GetTickCount64())
       gState.progress.characterName = "DemoExile"
       gState.progress.characterLevel = 4
+      gState.ensureLayoutSvgLoaded()
 
   let hInst = GetModuleHandleW(nil)
   var wc: WNDCLASSEXW

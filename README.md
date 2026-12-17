@@ -1,6 +1,6 @@
 <p align="center"><img src=".github/imagens/banner.webp" alt="Guia do Exilado" width="820"></p>
 
-> **Fork com Edição Nativa Completa em Nim (`nim/`):** Este repositório é um fork de [`zahduk/guia-do-exilado`](https://github.com/zahduk/guia-do-exilado) (criado por **Zahduk**, licença MIT). Além do app oficial em Electron/Angular, traz uma versão completa 100% nativa em **Nim 2.4+ (Win32/GDI/WinHTTP, zero dependências, ~816 KB, ~13 MB RAM)** cobrindo Campanha, Regex, Layouts, Price Check, Comparador/PoB2, Craft 1.0, Economia, Árvore `Alt+T`, Filtro de Itens e Servidor OBS em [`nim/`](nim/README.md). Todos os créditos do projeto, dados e builds pertencem ao autor original e colaboradores.
+> **Fork com Edição Nativa Completa em Nim (`nim/`):** Este repositório é um fork de [`zahduk/guia-do-exilado`](https://github.com/zahduk/guia-do-exilado) (criado por **Zahduk**, licença MIT). Além do app oficial em Electron/Angular, traz uma versão completa 100% nativa em **Nim 2.4+ (Win32/GDI/WinHTTP, zero dependências, ~929 KB, ~13 MB RAM)** cobrindo Campanha, Layouts SVG (`Alt+L`), Regex (`F6`), Price Check (`Ctrl+D`), Comparador/Upgrader (`Ctrl+Shift+C`), Craft 1.0 (`Alt+C`), Economia/Baú (`F7`), Árvore PoB2 (`Alt+T`), Instill (`Alt+I`), Live Search WebSocket (`Alt+S`), Filtro de Itens (`Alt+F`) e Servidor OBS em [`nim/`](nim/README.md). Todos os créditos do projeto, dados e builds pertencem ao autor original e colaboradores.
 
 <p align="center">Ferramenta gratuita para quem joga <b>Path of Exile 2</b>, em português e inglês.</p>
 

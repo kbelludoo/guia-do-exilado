@@ -1,8 +1,8 @@
 ## Path of Building 2 local detection, Lua worker bridge (std/osproc),
 ## and native item upgrade comparator (Ctrl+Shift+C).
 
-import std/[os, osproc, streams, json, strutils]
-import item_parser
+import std/[os, osproc, streams, json, strutils, algorithm]
+import win32, item_parser, trade_client
 
 type
   PobStatus* = object
@@ -15,6 +15,18 @@ type
     scoreDelta*: float
     verdict*: string     ## "Upgrade", "Sidegrade", "Downgrade"
     reasons*: seq[string]
+
+  UpgradeCandidate* = object
+    name*: string
+    price*: string
+    account*: string
+    scoreDelta*: float
+    whisper*: string
+
+  UpgradeSearchResult* = object
+    ok*: bool
+    error*: string
+    candidates*: seq[UpgradeCandidate]
 
 proc findPob2Installation*(): PobStatus =
   var dirs: seq[string]
@@ -121,3 +133,113 @@ proc compareItems*(equipped, candidate: ParsedItem): ItemCompareVerdict =
     result.verdict = "PIORA (" & formatFloat(result.scoreDelta, ffDecimal, 1) & " pts)"
   else:
     result.verdict = "EQUIVALENTE (" & formatFloat(result.scoreDelta, ffDecimal, 1) & " pts)"
+
+proc buildRpcLoadBuild*(reqId: int, xmlPath: string): string =
+  $(%*{"id": reqId, "method": "load_build", "params": {"path": xmlPath}})
+
+proc buildRpcEvaluateItem*(reqId: int, rawItemText: string): string =
+  $(%*{"id": reqId, "method": "evaluate_item", "params": {"itemText": rawItemText}})
+
+proc buildRpcDetectSlot*(reqId: int, rawItemText: string): string =
+  $(%*{"id": reqId, "method": "trader_detect_slot", "params": {"itemText": rawItemText}})
+
+proc buildUpgradeQuery*(equipped: ParsedItem): JsonNode =
+  var queryObj = %*{
+    "status": {"option": "securable"},
+    "stats": [{"type": "and", "filters": []}],
+  }
+  if equipped.baseType.len > 0:
+    queryObj["type"] = %equipped.baseType
+  if equipped.itemLevel > 10:
+    queryObj["filters"] = %*{
+      "misc_filters": {
+        "filters": {
+          "ilvl": {"min": max(1, equipped.itemLevel - 10)}
+        }
+      }
+    }
+  %*{
+    "query": queryObj,
+    "sort": {"price": "asc"},
+  }
+
+proc encodeComp(s: string): string =
+  for ch in s:
+    if ch == ' ': result.add("%20")
+    else: result.add(ch)
+
+proc searchUpgrades*(equipped: ParsedItem, league, lang: string, tradeCookie = ""): UpgradeSearchResult =
+  if not equipped.valid:
+    result.error = "Copie um item base primeiro para buscar upgrades."
+    return
+  if tradeGate.waitMs() > 1500:
+    result.error = "Rate limit do trade ativo — tente em alguns segundos."
+    return
+
+  let host = if lang == "pt": "br.pathofexile.com" else: "www.pathofexile.com"
+  let payload = $buildUpgradeQuery(equipped)
+  let path = "/api/trade2/search/poe2/" & encodeComp(league)
+  var hdrs = "Content-Type: application/json\r\nAccept: application/json\r\n"
+  if tradeCookie.len > 0: hdrs &= "Cookie: " & tradeCookie & "\r\n"
+
+  tradeGate.recordHit()
+  let resp = httpRequest("POST", host, path, hdrs, payload, 10000)
+  tradeGate.syncFromHeaders(resp.headersRaw)
+  if resp.error.len > 0 or resp.statusCode != 200:
+    result.error = if resp.error.len > 0: resp.error else: "Trade Upgrader HTTP " & $resp.statusCode
+    return
+
+  try:
+    let j = parseJson(resp.body)
+    let searchId = if j.hasKey("id"): j["id"].getStr("") else: ""
+    var ids: seq[string]
+    if j.hasKey("result") and j["result"].kind == JArray:
+      for el in j["result"]:
+        ids.add(el.getStr(""))
+        if ids.len >= 6: break
+    if ids.len == 0:
+      result.ok = true
+      return
+
+    tradeGate.recordHit()
+    var fHdrs = "Accept: application/json\r\n"
+    if tradeCookie.len > 0: fHdrs &= "Cookie: " & tradeCookie & "\r\n"
+    let fResp = httpRequest("GET", host, "/api/trade2/fetch/" & ids.join(",") & "?query=" & searchId, fHdrs, "", 10000)
+    tradeGate.syncFromHeaders(fResp.headersRaw)
+    if fResp.statusCode != 200:
+      result.error = "Fetch Upgrader HTTP " & $fResp.statusCode
+      return
+
+    let eqScore = scoreItem(equipped)
+    let fj = parseJson(fResp.body)
+    if fj.hasKey("result") and fj["result"].kind == JArray:
+      for row in fj["result"]:
+        let itemNode = row{"item"}
+        let listing = row{"listing"}
+        let price = listing{"price"}
+        let amt = if price != nil and price.hasKey("amount"): price["amount"].getFloat(0.0) else: 0.0
+        let cur = if price != nil and price.hasKey("currency"): price["currency"].getStr("") else: ""
+        let acc = if listing{"account"} != nil and listing{"account"}.hasKey("name"): listing["account"]["name"].getStr("") else: ""
+        let wh = if listing != nil and listing.hasKey("whisper"): listing["whisper"].getStr("") else: ""
+        let nm = if itemNode != nil and itemNode.hasKey("name") and itemNode["name"].getStr("").len > 0:
+                   itemNode["name"].getStr("")
+                 elif itemNode != nil and itemNode.hasKey("typeLine"):
+                   itemNode["typeLine"].getStr("")
+                 else: equipped.baseType
+        var cand = ParsedItem(valid: true, rarity: irRare, name: nm, baseType: equipped.baseType)
+        if itemNode != nil and itemNode.hasKey("explicitMods") and itemNode["explicitMods"].kind == JArray:
+          for m in itemNode["explicitMods"]: cand.explicits.add(m.getStr(""))
+        if itemNode != nil and itemNode.hasKey("implicitMods") and itemNode["implicitMods"].kind == JArray:
+          for m in itemNode["implicitMods"]: cand.implicits.add(m.getStr(""))
+        let delta = scoreItem(cand) - eqScore
+        result.candidates.add(UpgradeCandidate(
+          name: nm,
+          price: formatFloat(amt, ffDecimal, 1) & " " & cur,
+          account: acc,
+          scoreDelta: delta,
+          whisper: wh,
+        ))
+    result.candidates.sort(proc(a, b: UpgradeCandidate): int = cmp(b.scoreDelta, a.scoreDelta))
+    result.ok = true
+  except CatchableError as e:
+    result.error = "Erro Upgrader: " & e.msg
