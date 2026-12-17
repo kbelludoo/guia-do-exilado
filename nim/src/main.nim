@@ -4,13 +4,14 @@
 import std/[os, strutils, times, json, random, tables]
 import win32, config, client_log, campaign, item_parser, regex_engine, trade_client
 import craft_engine, economy_stash, lootfilter, obs_server, tree_overlay, pob_bridge
-import svg_renderer, instill, live_search, overlay_ui
+import svg_renderer, instill, live_search, overlay_ui, webui_server, webview2_host
 
 const
-  AppVersion* = "0.9.4-nim.3"
+  AppVersion* = "0.9.4-nim.4"
   AppMutexName = "Local\\GuiaDoExiladoNimMutex"
   WndClassName = "GuiaDoExiladoNimOverlay"
   TimerPollLogId = 1'u
+  TimerPollWebUiId = 2'u
   WM_APP_ACTION = WM_USER + 10
 
   ActToggleRegex = 1
@@ -37,6 +38,8 @@ var
   gState: OverlayState
   gWatcher: LogWatcher
   gObs: ObsServer
+  gWebUi: WebUiServer
+  gWebView: WebView2Host
   gHook: HHOOK = nil
 
 proc applyRegexPreset(idx: int) =
@@ -187,190 +190,232 @@ proc kbHookProc(code: int32, wp: WPARAM, lp: LPARAM): LRESULT {.stdcall.} =
 
   CallNextHookEx(gHook, code, wp, lp)
 
+proc executeAction(action: string, payloadIdx: int, payloadStr = "") =
+  case action
+  of "drag_window":
+    if gState.hwnd != nil and not gState.cfg.hudLocked:
+      discard ReleaseCapture()
+      discard SendMessageW(gState.hwnd, WM_NCLBUTTONDOWN, HTCAPTION, 0)
+      var r: RECT
+      if GetWindowRect(gState.hwnd, addr r) != 0:
+        gState.cfg.hudX = r.left
+        gState.cfg.hudY = r.top
+        saveConfig(gState.cfg, gState.repoRoot)
+  of "tab_hud": gState.mode = pmHud; gState.syncWindowMode()
+  of "tab_regex": gState.mode = pmRegex; gState.syncWindowMode()
+  of "tab_layout": gState.mode = pmLayout; gState.syncWindowMode()
+  of "tab_build": gState.mode = pmBuild; gState.syncWindowMode()
+  of "tab_craft": gState.mode = pmCraft; gState.syncWindowMode()
+  of "tab_eco":
+    if not gState.eco.loaded: gState.eco.fetchNinjaCurrency(gState.cfg.league)
+    gState.mode = pmEconomy; gState.syncWindowMode()
+  of "tab_tree": gState.mode = pmTree; gState.syncWindowMode()
+  of "tab_cmp": gState.mode = pmCompare; gState.syncWindowMode()
+  of "tab_flt":
+    gState.filters = discoverFilters()
+    gState.mode = pmFilter; gState.syncWindowMode()
+  of "tab_ins": gState.mode = pmInstill; gState.syncWindowMode()
+  of "tab_live": gState.mode = pmLive; gState.syncWindowMode()
+  of "toggle_lock":
+    gState.cfg.hudLocked = not gState.cfg.hudLocked
+    saveConfig(gState.cfg, gState.repoRoot)
+    gState.syncWindowMode()
+  of "regex":
+    applyRegexPreset(payloadIdx)
+  of "layout_prev":
+    dec gState.layoutVarIdx
+    gState.ensureLayoutSvgLoaded()
+    discard InvalidateRect(gState.hwnd, nil, 0)
+  of "layout_next":
+    inc gState.layoutVarIdx
+    gState.ensureLayoutSvgLoaded()
+    discard InvalidateRect(gState.hwnd, nil, 0)
+  of "select_build":
+    gState.selectedBuildIdx = payloadIdx
+    if payloadIdx >= 0 and payloadIdx < gState.campData.builds.len:
+      gState.cfg.selectedBuildId = gState.campData.builds[payloadIdx].id
+      saveConfig(gState.cfg, gState.repoRoot)
+    discard InvalidateRect(gState.hwnd, nil, 0)
+  of "craft_prev_cat": loadCraftCategoryIdx(gState.craftCatIdx - 1); discard InvalidateRect(gState.hwnd, nil, 0)
+  of "craft_next_cat": loadCraftCategoryIdx(gState.craftCatIdx + 1); discard InvalidateRect(gState.hwnd, nil, 0)
+  of "craft_transm": discard gState.craftItem.applyTransmute(gState.craftPool, gState.craftRng); discard InvalidateRect(gState.hwnd, nil, 0)
+  of "craft_aug": discard gState.craftItem.applyAugment(gState.craftPool, gState.craftRng); discard InvalidateRect(gState.hwnd, nil, 0)
+  of "craft_regal": discard gState.craftItem.applyRegal(gState.craftPool, gState.craftRng); discard InvalidateRect(gState.hwnd, nil, 0)
+  of "craft_alch": discard gState.craftItem.applyAlchemy(gState.craftPool, gState.craftRng); discard InvalidateRect(gState.hwnd, nil, 0)
+  of "craft_exalt": discard gState.craftItem.applyExalt(gState.craftPool, gState.craftRng); discard InvalidateRect(gState.hwnd, nil, 0)
+  of "craft_chaos": discard gState.craftItem.applyChaos(gState.craftPool, gState.craftRng); discard InvalidateRect(gState.hwnd, nil, 0)
+  of "craft_annul": discard gState.craftItem.applyAnnul(gState.craftRng); discard InvalidateRect(gState.hwnd, nil, 0)
+  of "craft_desec": discard gState.craftItem.applyDesecrate(gState.craftPool, gState.craftRng); discard InvalidateRect(gState.hwnd, nil, 0)
+  of "craft_scour": discard gState.craftItem.applyScour(); discard InvalidateRect(gState.hwnd, nil, 0)
+  of "craft_omen":
+    gState.craftItem.omen = case gState.craftItem.omen
+                            of omenNone: omenSinistral
+                            of omenSinistral: omenDextral
+                            of omenDextral: omenNone
+    discard InvalidateRect(gState.hwnd, nil, 0)
+  of "craft_frac":
+    discard gState.craftItem.toggleFractureMod(payloadIdx)
+    discard InvalidateRect(gState.hwnd, nil, 0)
+  of "craft_import":
+    let parsed = parseItemText(getClipboardUtf8())
+    if parsed.valid: gState.craftItem = importFromParsedItem(parsed, gState.craftPool)
+    else: gState.setStatus("Copie um item primeiro com Ctrl+C.")
+    discard InvalidateRect(gState.hwnd, nil, 0)
+  of "eco_refresh":
+    gState.eco.loaded = false
+    gState.eco.fetchNinjaCurrency(gState.cfg.league)
+    discard InvalidateRect(gState.hwnd, nil, 0)
+  of "eco_toggle_stash":
+    gState.ecoShowStash = not gState.ecoShowStash
+    discard InvalidateRect(gState.hwnd, nil, 0)
+  of "eco_toggle_grid":
+    gState.ecoStashGridOnly = not gState.ecoStashGridOnly
+    discard InvalidateRect(gState.hwnd, nil, 0)
+  of "eco_tab_prev":
+    dec gState.eco.selectedStashTab
+    discard InvalidateRect(gState.hwnd, nil, 0)
+  of "eco_tab_next":
+    inc gState.eco.selectedStashTab
+    discard InvalidateRect(gState.hwnd, nil, 0)
+  of "eco_toggle_quad":
+    gState.eco.stashQuad = not gState.eco.stashQuad
+    discard InvalidateRect(gState.hwnd, nil, 0)
+  of "tree_open_file":
+    let path = openFileDialog(
+      gState.hwnd,
+      "Abrir arquivo .build do PoE 2",
+      [("PoE 2 Build (*.build;*.json)", "*.build;*.json"), ("Todos (*.*)", "*.*")]
+    )
+    if path.len > 0:
+      let lv = max(1, gState.progress.characterLevel)
+      gState.treePlan = loadPoe2BuildFile(path, lv)
+      gState.setStatus("Arquivo .build carregado: " & extractFilename(path))
+    discard InvalidateRect(gState.hwnd, nil, 0)
+  of "tree_import":
+    let txt = getClipboardUtf8().strip()
+    if "<Spec " in txt:
+      gState.treePlan = importPobXml(txt)
+      gState.setStatus("Árvore PoB2 importada!")
+    elif txt.startsWith("https://"):
+      gState.treePlan = importBuildUrl(txt)
+      gState.setStatus("URL de build importada!")
+    elif txt.startsWith("{") and "\"passives\"" in txt:
+      let lv = max(1, gState.progress.characterLevel)
+      gState.treePlan = importPoe2BuildJson(txt, lv)
+      gState.setStatus("Build .build JSON importada do clipboard!")
+    else:
+      gState.setStatus("Copie XML PoB2, JSON .build ou URL — ou use Abrir .build.")
+    discard InvalidateRect(gState.hwnd, nil, 0)
+  of "tree_zin": gState.treePlan.cam.zoom = min(3.0, gState.treePlan.cam.zoom * 1.2); discard InvalidateRect(gState.hwnd, nil, 0)
+  of "tree_zout": gState.treePlan.cam.zoom = max(0.4, gState.treePlan.cam.zoom / 1.2); discard InvalidateRect(gState.hwnd, nil, 0)
+  of "tree_reset": gState.treePlan.cam = TreeCamera(panX: 0, panY: 0, zoom: 1.0); discard InvalidateRect(gState.hwnd, nil, 0)
+  of "cmp_upgrader":
+    let baseIt = if gState.equippedItem.valid: gState.equippedItem else: gState.lastItem
+    gState.upgradeRes = searchUpgrades(baseIt, gState.cfg.league, gState.cfg.lang, gState.cfg.tradeCookie)
+    discard InvalidateRect(gState.hwnd, nil, 0)
+  of "filter_refresh": gState.filters = discoverFilters(); discard InvalidateRect(gState.hwnd, nil, 0)
+  of "filter_sel": gState.selectedFilterIdx = payloadIdx; discard InvalidateRect(gState.hwnd, nil, 0)
+  of "filter_inject":
+    if gState.selectedFilterIdx >= 0 and gState.selectedFilterIdx < gState.filters.len:
+      let fl = gState.filters[gState.selectedFilterIdx]
+      if not fl.isOnline and injectCustomBlock(fl.path, buildCampaignHighlightRules()):
+        gState.setStatus("Regras aplicadas + backup .bak salvo!")
+        gState.filters = discoverFilters()
+      else:
+        gState.setStatus("Selecione um filtro .filter local.")
+    discard InvalidateRect(gState.hwnd, nil, 0)
+  of "filter_reload":
+    if gState.selectedFilterIdx >= 0 and gState.selectedFilterIdx < gState.filters.len and isPoe2Focused():
+      discard sendChatLine("/itemfilter " & gState.filters[gState.selectedFilterIdx].name)
+      gState.setStatus("Enviado /itemfilter")
+    else:
+      gState.setStatus("Deixe o PoE 2 em foco para enviar /itemfilter.")
+    discard InvalidateRect(gState.hwnd, nil, 0)
+  of "instill_clip":
+    gState.instillFilter = getClipboardUtf8().strip()
+    discard InvalidateRect(gState.hwnd, nil, 0)
+  of "live_add":
+    if gState.liveEntries.len >= 10:
+      gState.setStatus("Máximo de 10 buscas ao vivo.")
+    else:
+      let info = parseTradeLiveLink(getClipboardUtf8())
+      if info.valid:
+        var entry = LiveSearchEntry(info: info)
+        if connectLiveSocket(entry, gState.cfg.tradeCookie):
+          gState.liveEntries.add(entry)
+          let idx = gState.liveEntries.high
+          startLiveReader(gState.liveEntries[idx], idx)
+        else:
+          gState.liveEntries.add(entry)
+      else:
+        gState.setStatus("Copie uma URL válida do trade2 primeiro.")
+    discard InvalidateRect(gState.hwnd, nil, 0)
+  of "live_whisp":
+    let eIdx = payloadIdx div 16
+    let hIdx = payloadIdx mod 16
+    if eIdx >= 0 and eIdx < gState.liveEntries.len and hIdx >= 0 and hIdx < gState.liveEntries[eIdx].recentHits.len:
+      let wh = gState.liveEntries[eIdx].recentHits[hIdx].whisper
+      if wh.len > 0 and setClipboardUtf8(wh):
+        gState.setStatus("Whisper copiado para o clipboard!")
+    discard InvalidateRect(gState.hwnd, nil, 0)
+  of "live_del":
+    if payloadIdx >= 0 and payloadIdx < gState.liveEntries.len:
+      closeLiveSocket(gState.liveEntries[payloadIdx])
+      gState.liveEntries.delete(payloadIdx)
+    discard InvalidateRect(gState.hwnd, nil, 0)
+  of "clip_write":
+    if payloadStr.len > 0:
+      discard setClipboardUtf8(payloadStr)
+      gState.setStatus("Copiado para a área de transferência.")
+  of "open_external":
+    if payloadStr.startsWith("https://") or payloadStr.startsWith("http://"):
+      discard ShellExecuteW(gState.hwnd, newWideCString("open"), newWideCString(payloadStr), nil, nil, SW_SHOW)
+  of "follow_import":
+    if payloadStr.len > 0:
+      let lv = max(1, gState.progress.characterLevel)
+      if payloadStr.startsWith("https://"):
+        gState.treePlan = importBuildUrl(payloadStr)
+      elif "<Spec " in payloadStr:
+        gState.treePlan = importPobXml(payloadStr)
+      elif payloadStr.strip().startsWith("{"):
+        gState.treePlan = importPoe2BuildJson(payloadStr, lv)
+      gState.setStatus("Build importada!")
+  else:
+    discard
+
+proc handleWebAction(action, payload: string) =
+  var pIdx = 0
+  if payload.len > 0:
+    try: pIdx = parseInt(payload)
+    except CatchableError: discard
+  executeAction(action, pIdx, payload)
+
 proc handleClick(x, y: int32) =
   for cz in gState.clickZones:
     if x >= cz.rect.left and x <= cz.rect.right and y >= cz.rect.top and y <= cz.rect.bottom:
-      case cz.action
-      of "tab_hud": gState.mode = pmHud; gState.syncWindowMode()
-      of "tab_regex": gState.mode = pmRegex; gState.syncWindowMode()
-      of "tab_layout": gState.mode = pmLayout; gState.syncWindowMode()
-      of "tab_build": gState.mode = pmBuild; gState.syncWindowMode()
-      of "tab_craft": gState.mode = pmCraft; gState.syncWindowMode()
-      of "tab_eco":
-        if not gState.eco.loaded: gState.eco.fetchNinjaCurrency(gState.cfg.league)
-        gState.mode = pmEconomy; gState.syncWindowMode()
-      of "tab_tree": gState.mode = pmTree; gState.syncWindowMode()
-      of "tab_cmp": gState.mode = pmCompare; gState.syncWindowMode()
-      of "tab_flt":
-        gState.filters = discoverFilters()
-        gState.mode = pmFilter; gState.syncWindowMode()
-      of "tab_ins": gState.mode = pmInstill; gState.syncWindowMode()
-      of "tab_live": gState.mode = pmLive; gState.syncWindowMode()
-      of "toggle_lock":
-        gState.cfg.hudLocked = not gState.cfg.hudLocked
-        saveConfig(gState.cfg, gState.repoRoot)
-        gState.syncWindowMode()
-      of "regex":
-        applyRegexPreset(cz.payloadIdx)
-      of "layout_prev":
-        dec gState.layoutVarIdx
-        gState.ensureLayoutSvgLoaded()
-        discard InvalidateRect(gState.hwnd, nil, 0)
-      of "layout_next":
-        inc gState.layoutVarIdx
-        gState.ensureLayoutSvgLoaded()
-        discard InvalidateRect(gState.hwnd, nil, 0)
-      of "select_build":
-        gState.selectedBuildIdx = cz.payloadIdx
-        if cz.payloadIdx >= 0 and cz.payloadIdx < gState.campData.builds.len:
-          gState.cfg.selectedBuildId = gState.campData.builds[cz.payloadIdx].id
-          saveConfig(gState.cfg, gState.repoRoot)
-        discard InvalidateRect(gState.hwnd, nil, 0)
-      of "craft_prev_cat": loadCraftCategoryIdx(gState.craftCatIdx - 1); discard InvalidateRect(gState.hwnd, nil, 0)
-      of "craft_next_cat": loadCraftCategoryIdx(gState.craftCatIdx + 1); discard InvalidateRect(gState.hwnd, nil, 0)
-      of "craft_transm": discard gState.craftItem.applyTransmute(gState.craftPool, gState.craftRng); discard InvalidateRect(gState.hwnd, nil, 0)
-      of "craft_aug": discard gState.craftItem.applyAugment(gState.craftPool, gState.craftRng); discard InvalidateRect(gState.hwnd, nil, 0)
-      of "craft_regal": discard gState.craftItem.applyRegal(gState.craftPool, gState.craftRng); discard InvalidateRect(gState.hwnd, nil, 0)
-      of "craft_alch": discard gState.craftItem.applyAlchemy(gState.craftPool, gState.craftRng); discard InvalidateRect(gState.hwnd, nil, 0)
-      of "craft_exalt": discard gState.craftItem.applyExalt(gState.craftPool, gState.craftRng); discard InvalidateRect(gState.hwnd, nil, 0)
-      of "craft_chaos": discard gState.craftItem.applyChaos(gState.craftPool, gState.craftRng); discard InvalidateRect(gState.hwnd, nil, 0)
-      of "craft_annul": discard gState.craftItem.applyAnnul(gState.craftRng); discard InvalidateRect(gState.hwnd, nil, 0)
-      of "craft_desec": discard gState.craftItem.applyDesecrate(gState.craftPool, gState.craftRng); discard InvalidateRect(gState.hwnd, nil, 0)
-      of "craft_scour": discard gState.craftItem.applyScour(); discard InvalidateRect(gState.hwnd, nil, 0)
-      of "craft_omen":
-        gState.craftItem.omen = case gState.craftItem.omen
-                                of omenNone: omenSinistral
-                                of omenSinistral: omenDextral
-                                of omenDextral: omenNone
-        discard InvalidateRect(gState.hwnd, nil, 0)
-      of "craft_frac":
-        discard gState.craftItem.toggleFractureMod(cz.payloadIdx)
-        discard InvalidateRect(gState.hwnd, nil, 0)
-      of "craft_import":
-        let parsed = parseItemText(getClipboardUtf8())
-        if parsed.valid: gState.craftItem = importFromParsedItem(parsed, gState.craftPool)
-        else: gState.setStatus("Copie um item primeiro com Ctrl+C.")
-        discard InvalidateRect(gState.hwnd, nil, 0)
-      of "eco_refresh":
-        gState.eco.loaded = false
-        gState.eco.fetchNinjaCurrency(gState.cfg.league)
-        discard InvalidateRect(gState.hwnd, nil, 0)
-      of "eco_toggle_stash":
-        gState.ecoShowStash = not gState.ecoShowStash
-        discard InvalidateRect(gState.hwnd, nil, 0)
-      of "eco_toggle_grid":
-        gState.ecoStashGridOnly = not gState.ecoStashGridOnly
-        discard InvalidateRect(gState.hwnd, nil, 0)
-      of "eco_tab_prev":
-        dec gState.eco.selectedStashTab
-        discard InvalidateRect(gState.hwnd, nil, 0)
-      of "eco_tab_next":
-        inc gState.eco.selectedStashTab
-        discard InvalidateRect(gState.hwnd, nil, 0)
-      of "eco_toggle_quad":
-        gState.eco.stashQuad = not gState.eco.stashQuad
-        discard InvalidateRect(gState.hwnd, nil, 0)
-      of "tree_open_file":
-        let path = openFileDialog(
-          gState.hwnd,
-          "Abrir arquivo .build do PoE 2",
-          [("PoE 2 Build (*.build;*.json)", "*.build;*.json"), ("Todos (*.*)", "*.*")]
-        )
-        if path.len > 0:
-          let lv = max(1, gState.progress.characterLevel)
-          gState.treePlan = loadPoe2BuildFile(path, lv)
-          gState.setStatus("Arquivo .build carregado: " & extractFilename(path))
-        discard InvalidateRect(gState.hwnd, nil, 0)
-      of "tree_import":
-        let txt = getClipboardUtf8().strip()
-        if "<Spec " in txt:
-          gState.treePlan = importPobXml(txt)
-          gState.setStatus("Árvore PoB2 importada!")
-        elif txt.startsWith("https://"):
-          gState.treePlan = importBuildUrl(txt)
-          gState.setStatus("URL de build importada!")
-        elif txt.startsWith("{") and "\"passives\"" in txt:
-          let lv = max(1, gState.progress.characterLevel)
-          gState.treePlan = importPoe2BuildJson(txt, lv)
-          gState.setStatus("Build .build JSON importada do clipboard!")
-        else:
-          gState.setStatus("Copie XML PoB2, JSON .build ou URL — ou use Abrir .build.")
-        discard InvalidateRect(gState.hwnd, nil, 0)
-      of "tree_zin": gState.treePlan.cam.zoom = min(3.0, gState.treePlan.cam.zoom * 1.2); discard InvalidateRect(gState.hwnd, nil, 0)
-      of "tree_zout": gState.treePlan.cam.zoom = max(0.4, gState.treePlan.cam.zoom / 1.2); discard InvalidateRect(gState.hwnd, nil, 0)
-      of "tree_reset": gState.treePlan.cam = TreeCamera(panX: 0, panY: 0, zoom: 1.0); discard InvalidateRect(gState.hwnd, nil, 0)
-      of "cmp_upgrader":
-        let baseIt = if gState.equippedItem.valid: gState.equippedItem else: gState.lastItem
-        gState.upgradeRes = searchUpgrades(baseIt, gState.cfg.league, gState.cfg.lang, gState.cfg.tradeCookie)
-        discard InvalidateRect(gState.hwnd, nil, 0)
-      of "filter_refresh": gState.filters = discoverFilters(); discard InvalidateRect(gState.hwnd, nil, 0)
-      of "filter_sel": gState.selectedFilterIdx = cz.payloadIdx; discard InvalidateRect(gState.hwnd, nil, 0)
-      of "filter_inject":
-        if gState.selectedFilterIdx >= 0 and gState.selectedFilterIdx < gState.filters.len:
-          let fl = gState.filters[gState.selectedFilterIdx]
-          if not fl.isOnline and injectCustomBlock(fl.path, buildCampaignHighlightRules()):
-            gState.setStatus("Regras aplicadas + backup .bak salvo!")
-            gState.filters = discoverFilters()
-          else:
-            gState.setStatus("Selecione um filtro .filter local.")
-        discard InvalidateRect(gState.hwnd, nil, 0)
-      of "filter_reload":
-        if gState.selectedFilterIdx >= 0 and gState.selectedFilterIdx < gState.filters.len and isPoe2Focused():
-          discard sendChatLine("/itemfilter " & gState.filters[gState.selectedFilterIdx].name)
-          gState.setStatus("Enviado /itemfilter")
-        else:
-          gState.setStatus("Deixe o PoE 2 em foco para enviar /itemfilter.")
-        discard InvalidateRect(gState.hwnd, nil, 0)
-      of "instill_clip":
-        gState.instillFilter = getClipboardUtf8().strip()
-        discard InvalidateRect(gState.hwnd, nil, 0)
-      of "live_add":
-        if gState.liveEntries.len >= 10:
-          gState.setStatus("Máximo de 10 buscas ao vivo.")
-        else:
-          let info = parseTradeLiveLink(getClipboardUtf8())
-          if info.valid:
-            var entry = LiveSearchEntry(info: info)
-            if connectLiveSocket(entry, gState.cfg.tradeCookie):
-              gState.liveEntries.add(entry)
-              let idx = gState.liveEntries.high
-              startLiveReader(gState.liveEntries[idx], idx)
-            else:
-              gState.liveEntries.add(entry)
-          else:
-            gState.setStatus("Copie uma URL válida do trade2 primeiro.")
-        discard InvalidateRect(gState.hwnd, nil, 0)
-      of "live_whisp":
-        let eIdx = cz.payloadIdx div 16
-        let hIdx = cz.payloadIdx mod 16
-        if eIdx >= 0 and eIdx < gState.liveEntries.len and hIdx >= 0 and hIdx < gState.liveEntries[eIdx].recentHits.len:
-          let wh = gState.liveEntries[eIdx].recentHits[hIdx].whisper
-          if wh.len > 0 and setClipboardUtf8(wh):
-            gState.setStatus("Whisper copiado para o clipboard!")
-        discard InvalidateRect(gState.hwnd, nil, 0)
-      of "live_del":
-        if cz.payloadIdx >= 0 and cz.payloadIdx < gState.liveEntries.len:
-          closeLiveSocket(gState.liveEntries[cz.payloadIdx])
-          gState.liveEntries.delete(cz.payloadIdx)
-        discard InvalidateRect(gState.hwnd, nil, 0)
-      else:
-        discard
+      executeAction(cz.action, cz.payloadIdx)
       return
 
 proc wndProc(hwnd: HWND, msg: UINT, wp: WPARAM, lp: LPARAM): LRESULT {.stdcall.} =
   case msg
   of WM_ERASEBKGND:
     return 1
+  of WM_SIZE:
+    resizeWebView2(gWebView)
+    return 0
   of WM_PAINT:
     var ps: PAINTSTRUCT
     let hdc = BeginPaint(hwnd, addr ps)
     if hdc != nil:
-      paintOverlay(gState, hdc)
+      if not gWebView.ready:
+        paintOverlay(gState, hdc)
       discard EndPaint(hwnd, addr ps)
     return 0
   of WM_TIMER:
     if wp == TimerPollLogId:
       processLogEvents()
+    elif wp == TimerPollWebUiId:
+      pollWebUiServer(gWebUi, gState, handleWebAction)
     return 0
   of WM_LBUTTONDOWN:
     let x = int32(int16(lp and 0xFFFF))
@@ -429,6 +474,8 @@ proc wndProc(hwnd: HWND, msg: UINT, wp: WPARAM, lp: LPARAM): LRESULT {.stdcall.}
     else: discard
     return 0
   of WM_DESTROY:
+    closeWebView2(gWebView)
+    stopWebUiServer(gWebUi)
     for i in 0 ..< gState.liveEntries.len:
       closeLiveSocket(gState.liveEntries[i])
     PostQuitMessage(0)
@@ -516,8 +563,13 @@ proc runSmokeTest(buildFileOverride: string) =
   let obsOk = testObs.running and testObs.port > 0
   testObs.stopObsServer()
 
+  var testWeb = startWebUiServer(0)
+  let webUiOk = testWeb.running and testWeb.port > 0 and buildUiStateJson(gState).len > 100
+  testWeb.stopWebUiServer()
+
   var outText = "GUIA_NIM_SMOKE_TEST=OK\n"
   outText &= "version=" & AppVersion & "\n"
+  outText &= "webui_ok=" & $webUiOk & "\n"
   outText &= "svg_g1_2_shapes=" & $svgTest.shapes.len & "\n"
   outText &= "instill_oils=" & $gState.instillCat.oils.len & " recipes=" & $gState.instillCat.recipes.len & "\n"
   outText &= "live_link_ok=" & $liveInfo.valid & " host=" & liveInfo.host & "\n"
@@ -541,6 +593,8 @@ proc main() =
   var smokeTest = false
   var demoMode = false
   var enableObs = true
+  var forceGdi = false
+  var hudOnlyMode = false
   var clientLogOverride = ""
   var langOverride = ""
   var buildFileOverride = ""
@@ -553,6 +607,8 @@ proc main() =
     elif a == "--smoke-test": smokeTest = true
     elif a == "--demo": demoMode = true
     elif a == "--no-obs": enableObs = false
+    elif a == "--gdi": forceGdi = true
+    elif a == "--hud": hudOnlyMode = true
     elif a == "--client-log" and i + 1 < args.len:
       inc i; clientLogOverride = args[i]
     elif a == "--lang" and i + 1 < args.len:
@@ -591,6 +647,10 @@ proc main() =
       gState.progress.characterLevel = 4
       gState.ensureLayoutSvgLoaded()
 
+  let distDir = findAngularDistDir(gState.repoRoot)
+  let useOfficialDesktop = (not forceGdi) and (not hudOnlyMode) and (distDir.len > 0)
+  gState.desktopMode = useOfficialDesktop
+
   let hInst = GetModuleHandleW(nil)
   var wc: WNDCLASSEXW
   wc.cbSize = UINT(sizeof(WNDCLASSEXW))
@@ -601,30 +661,56 @@ proc main() =
   if RegisterClassExW(addr wc) == 0:
     quit(1)
 
-  let exStyle = WS_EX_TOPMOST or WS_EX_LAYERED or WS_EX_TOOLWINDOW or WS_EX_NOACTIVATE or
-                (if gState.cfg.hudLocked: WS_EX_TRANSPARENT else: 0'u32)
-  gState.hwnd = CreateWindowExW(
-    exStyle,
-    wc.lpszClassName,
-    newWideCString("Guia do Exilado (Nim)"),
-    WS_POPUP or WS_VISIBLE,
-    gState.cfg.hudX, gState.cfg.hudY, gState.width, gState.height,
-    nil, nil, hInst, nil
-  )
-  if gState.hwnd == nil:
-    quit(1)
+  if useOfficialDesktop:
+    gState.width = 1160
+    gState.height = 740
+    gState.hwnd = CreateWindowExW(
+      0'u32,
+      wc.lpszClassName,
+      newWideCString("Guia do Exilado"),
+      WS_OVERLAPPEDWINDOW or WS_VISIBLE,
+      110, 50, gState.width, gState.height,
+      nil, nil, hInst, nil
+    )
+    if gState.hwnd == nil: quit(1)
+    discard ShowWindow(gState.hwnd, SW_SHOWNORMAL)
+    discard SetWindowPos(gState.hwnd, nil, 110, 50, 1160, 740, SWP_SHOWWINDOW)
+    discard UpdateWindow(gState.hwnd)
+  else:
+    let exStyle = WS_EX_TOPMOST or WS_EX_LAYERED or WS_EX_TOOLWINDOW or WS_EX_NOACTIVATE or
+                  (if gState.cfg.hudLocked: WS_EX_TRANSPARENT else: 0'u32)
+    gState.hwnd = CreateWindowExW(
+      exStyle,
+      wc.lpszClassName,
+      newWideCString("Guia do Exilado (Nim)"),
+      WS_POPUP or WS_VISIBLE,
+      gState.cfg.hudX, gState.cfg.hudY, gState.width, gState.height,
+      nil, nil, hInst, nil
+    )
+    if gState.hwnd == nil: quit(1)
+    discard SetLayeredWindowAttributes(gState.hwnd, 0, gState.cfg.opacity, LWA_ALPHA)
+    discard ShowWindow(gState.hwnd, SW_SHOWNOACTIVATE)
+    discard UpdateWindow(gState.hwnd)
   defer: discard DestroyWindow(gState.hwnd)
 
-  discard SetLayeredWindowAttributes(gState.hwnd, 0, gState.cfg.opacity, LWA_ALPHA)
-  discard ShowWindow(gState.hwnd, SW_SHOWNOACTIVATE)
-  discard UpdateWindow(gState.hwnd)
+  if not forceGdi:
+    gWebUi = startWebUiServer(0)
+    if gWebUi.running:
+      let webRoute = if hudOnlyMode and distDir.len > 0: "/hud" else: "/"
+      let webUrl = "http://127.0.0.1:" & $gWebUi.port & webRoute
+      discard initWebView2(gWebView, gState.hwnd, webUrl, getAppDir() / "webview2_data")
+      discard SetTimer(gState.hwnd, TimerPollWebUiId, 15, nil)
 
   gHook = SetWindowsHookExW(WH_KEYBOARD_LL, kbHookProc, hInst, 0)
   defer:
     if gHook != nil: discard UnhookWindowsHookEx(gHook)
 
   discard SetTimer(gState.hwnd, TimerPollLogId, 400, nil)
-  defer: discard KillTimer(gState.hwnd, TimerPollLogId)
+  defer:
+    discard KillTimer(gState.hwnd, TimerPollLogId)
+    discard KillTimer(gState.hwnd, TimerPollWebUiId)
+    closeWebView2(gWebView)
+    stopWebUiServer(gWebUi)
 
   var msg: MSG
   while GetMessageW(addr msg, nil, 0, 0) > 0:

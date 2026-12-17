@@ -139,6 +139,7 @@ type
 
 const
   WS_POPUP* = 0x80000000'u32
+  WS_OVERLAPPEDWINDOW* = 0x00CF0000'u32
   WS_VISIBLE* = 0x10000000'u32
   WS_EX_TOPMOST* = 0x00000008'u32
   WS_EX_TRANSPARENT* = 0x00000020'u32
@@ -146,7 +147,9 @@ const
   WS_EX_LAYERED* = 0x00080000'u32
   WS_EX_NOACTIVATE* = 0x08000000'u32
 
+  SW_SHOWNORMAL* = 1'i32
   SW_SHOWNOACTIVATE* = 4'i32
+  SW_SHOW* = 5'i32
   SW_HIDE* = 0'i32
   SWP_NOSIZE* = 0x0001'u32
   SWP_NOMOVE* = 0x0002'u32
@@ -159,8 +162,11 @@ const
 
   WM_CREATE* = 0x0001'u32
   WM_DESTROY* = 0x0002'u32
+  WM_SIZE* = 0x0005'u32
   WM_PAINT* = 0x000F'u32
   WM_ERASEBKGND* = 0x0014'u32
+  WM_NCLBUTTONDOWN* = 0x00A1'u32
+  HTCAPTION* = 2'u
   WM_TIMER* = 0x0113'u32
   WM_LBUTTONDOWN* = 0x0201'u32
   WM_LBUTTONUP* = 0x0202'u32
@@ -252,6 +258,14 @@ proc GlobalUnlock*(hMem: HANDLE): BOOL {.importc, stdcall, dynlib: "kernel32".}
 proc GlobalFree*(hMem: HANDLE): HANDLE {.importc, stdcall, dynlib: "kernel32".}
 proc Sleep*(dwMilliseconds: DWORD) {.importc, stdcall, dynlib: "kernel32".}
 proc GetTickCount64*(): uint64 {.importc, stdcall, dynlib: "kernel32".}
+proc LoadLibraryW*(lpLibFileName: WideCString): HINSTANCE {.importc, stdcall, dynlib: "kernel32".}
+proc GetProcAddress*(hModule: HINSTANCE, lpProcName: cstring): pointer {.importc, stdcall, dynlib: "kernel32".}
+proc FreeLibrary*(hLibModule: HINSTANCE): BOOL {.importc, stdcall, dynlib: "kernel32".}
+
+# ---- ole32 ----
+const COINIT_APARTMENTTHREADED* = 0x2'u32
+proc CoInitializeEx*(pvReserved: pointer, dwCoInit: DWORD): int32 {.importc, stdcall, dynlib: "ole32".}
+proc CoUninitialize*() {.importc, stdcall, dynlib: "ole32".}
 
 # ---- psapi ----
 proc K32GetProcessMemoryInfo*(hProcess: HANDLE, ppsmemCounters: ptr PROCESS_MEMORY_COUNTERS, cb: DWORD): BOOL {.importc, stdcall, dynlib: "kernel32".}
@@ -278,6 +292,8 @@ proc TranslateMessage*(lpMsg: ptr MSG): BOOL {.importc, stdcall, dynlib: "user32
 proc DispatchMessageW*(lpMsg: ptr MSG): LRESULT {.importc, stdcall, dynlib: "user32".}
 proc PostQuitMessage*(nExitCode: int32) {.importc, stdcall, dynlib: "user32".}
 proc PostMessageW*(hwnd: HWND, msg: UINT, wp: WPARAM, lp: LPARAM): BOOL {.importc, stdcall, dynlib: "user32".}
+proc SendMessageW*(hwnd: HWND, msg: UINT, wp: WPARAM, lp: LPARAM): LRESULT {.importc, stdcall, dynlib: "user32".}
+proc ReleaseCapture*(): BOOL {.importc, stdcall, dynlib: "user32".}
 proc SetTimer*(hwnd: HWND, nIDEvent: uint, uElapse: UINT, lpTimerFunc: pointer): uint {.importc, stdcall, dynlib: "user32".}
 proc KillTimer*(hwnd: HWND, uIDEvent: uint): BOOL {.importc, stdcall, dynlib: "user32".}
 proc GetClientRect*(hwnd: HWND, lpRect: ptr RECT): BOOL {.importc, stdcall, dynlib: "user32".}
@@ -340,6 +356,9 @@ proc WinHttpWebSocketCompleteUpgrade*(hRequest: HINTERNET, pContext: uint): HINT
 proc WinHttpWebSocketSend*(hWebSocket: HINTERNET, eBufferType: int32, pvBuffer: pointer, dwBufferLength: DWORD): DWORD {.importc, stdcall, dynlib: "winhttp".}
 proc WinHttpWebSocketReceive*(hWebSocket: HINTERNET, pvBuffer: pointer, dwBufferLength: DWORD, pdwBytesRead: ptr DWORD, peBufferType: ptr int32): DWORD {.importc, stdcall, dynlib: "winhttp".}
 proc WinHttpWebSocketClose*(hWebSocket: HINTERNET, usStatus: WORD, pvReason: pointer, dwReasonLength: DWORD): DWORD {.importc, stdcall, dynlib: "winhttp".}
+
+# ---- shell32 ----
+proc ShellExecuteW*(hwnd: HWND, lpOperation, lpFile, lpParameters, lpDirectory: WideCString, nShowCmd: int32): HINSTANCE {.importc, stdcall, dynlib: "shell32".}
 
 # ---- comdlg32 ----
 proc GetOpenFileNameW*(lpofn: ptr OPENFILENAMEW): BOOL {.importc, stdcall, dynlib: "comdlg32".}

@@ -35,6 +35,7 @@ type
     presets*: seq[RegexPreset]
     mode*: PanelMode
     visible*: bool
+    desktopMode*: bool
     lastItem*: ParsedItem
     equippedItem*: ParsedItem
     lastPrice*: PriceCheckResult
@@ -134,6 +135,9 @@ proc desiredSize*(mode: PanelMode): tuple[w, h: int32] =
   of pmLive: (520'i32, 440'i32)
 
 proc syncWindowMode*(st: var OverlayState) =
+  if st.desktopMode:
+    if st.hwnd != nil: discard InvalidateRect(st.hwnd, nil, 0)
+    return
   let sz = desiredSize(st.mode)
   st.width = sz.w
   st.height = sz.h

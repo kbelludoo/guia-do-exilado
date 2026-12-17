@@ -1,0 +1,254 @@
+## Pure Nim COM host for Microsoft Edge WebView2 (zero external libraries).
+## Loads WebView2Loader.dll (local or Windows Kits) or EmbeddedBrowserWebView.dll dynamically.
+
+import std/[os, strutils, algorithm]
+import win32
+
+type
+  HRESULT* = int32
+
+  ComGuid* {.pure.} = object
+    d1*: uint32
+    d2*: uint16
+    d3*: uint16
+    d4*: array[8, uint8]
+
+  ComObj* {.pure.} = object
+    lpVtbl*: ptr pointer
+
+  WebView2Color* {.pure.} = object
+    a*, r*, g*, b*: uint8
+
+  CreateEnvWithOptionsFn = proc(browserExe, userData: WideCString, opts, handler: pointer): HRESULT {.stdcall.}
+  CreateEnvInternalFn = proc(checkEdge: BOOL, runtimeType: int32, userData: WideCString, opts, handler: pointer): HRESULT {.stdcall.}
+
+  EnvCompletedHandlerObj {.pure.} = object
+    lpVtbl: pointer
+
+  CtrlCompletedHandlerObj {.pure.} = object
+    lpVtbl: pointer
+
+  WebView2Host* = object
+    dllHandle*: HINSTANCE
+    comInited*: bool
+    ready*: bool
+    failed*: bool
+    status*: string
+    hwnd*: HWND
+    targetUrl*: string
+    env*: pointer
+    controller*: pointer
+    webview*: pointer
+
+var
+  gHost: ptr WebView2Host = nil
+  gEnvHandlerVtbl: array[4, pointer]
+  gCtrlHandlerVtbl: array[4, pointer]
+  gEnvHandler: EnvCompletedHandlerObj
+  gCtrlHandler: CtrlCompletedHandlerObj
+
+const
+  S_OK = 0'i32
+  E_POINTER = cast[HRESULT](0x80004003'u32)
+  E_NOINTERFACE = cast[HRESULT](0x80004002'u32)
+  IID_IUnknown = ComGuid(
+    d1: 0x00000000'u32, d2: 0x0000'u16, d3: 0x0000'u16,
+    d4: [0xC0'u8, 0x00'u8, 0x00'u8, 0x00'u8, 0x00'u8, 0x00'u8, 0x00'u8, 0x46'u8]
+  )
+  IID_EnvCompletedHandler = ComGuid(
+    d1: 0x4e8a3389'u32, d2: 0xc9d8'u16, d3: 0x4bd2'u16,
+    d4: [0xb6'u8, 0xb5'u8, 0x12'u8, 0x4f'u8, 0xee'u8, 0x6c'u8, 0xc1'u8, 0x4d'u8]
+  )
+  IID_CtrlCompletedHandler = ComGuid(
+    d1: 0x6c4819f3'u32, d2: 0xc9b7'u16, d3: 0x4260'u16,
+    d4: [0x81'u8, 0x27'u8, 0xc9'u8, 0xf5'u8, 0xbd'u8, 0xe7'u8, 0xf6'u8, 0x8c'u8]
+  )
+  IID_Controller2 = ComGuid(
+    d1: 0xc979903e'u32, d2: 0xd4ca'u16, d3: 0x4228'u16,
+    d4: [0x92'u8, 0xeb'u8, 0x47'u8, 0xee'u8, 0x3f'u8, 0xa9'u8, 0x6e'u8, 0xab'u8]
+  )
+
+template vtblCall(obj: pointer, idx: int, FnType: typedesc): untyped =
+  cast[FnType](cast[ptr UncheckedArray[pointer]](cast[ptr ptr pointer](obj)[])[idx])
+
+proc guidEq(a: ptr ComGuid, b: ComGuid): bool {.inline.} =
+  a != nil and a.d1 == b.d1 and a.d2 == b.d2 and a.d3 == b.d3 and a.d4 == b.d4
+
+proc comQueryInterface(this: pointer, riid: ptr ComGuid, ppv: ptr pointer): HRESULT {.stdcall.} =
+  if ppv == nil: return E_POINTER
+  if guidEq(riid, IID_IUnknown) or guidEq(riid, IID_EnvCompletedHandler) or guidEq(riid, IID_CtrlCompletedHandler):
+    ppv[] = this
+    return S_OK
+  ppv[] = nil
+  E_NOINTERFACE
+
+proc comAddRef(this: pointer): uint32 {.stdcall.} = 1'u32
+proc comRelease(this: pointer): uint32 {.stdcall.} = 1'u32
+
+proc applyBoundsAndDarkBg(host: var WebView2Host) =
+  if host.controller == nil or host.hwnd == nil: return
+  var r: RECT
+  discard GetClientRect(host.hwnd, addr r)
+  type PutBoundsFn = proc(this: pointer, bounds: RECT): HRESULT {.stdcall.}
+  type PutVisFn = proc(this: pointer, vis: BOOL): HRESULT {.stdcall.}
+  discard vtblCall(host.controller, 6, PutBoundsFn)(host.controller, r)
+  discard vtblCall(host.controller, 4, PutVisFn)(host.controller, 1)
+
+  # Try ICoreWebView2Controller2::put_DefaultBackgroundColor (#181613)
+  type QiFn = proc(this: pointer, riid: ptr ComGuid, ppv: ptr pointer): HRESULT {.stdcall.}
+  type ReleaseFn = proc(this: pointer): uint32 {.stdcall.}
+  var ctrl2: pointer = nil
+  var guid2 = IID_Controller2
+  if vtblCall(host.controller, 0, QiFn)(host.controller, addr guid2, addr ctrl2) == S_OK and ctrl2 != nil:
+    type PutBgFn = proc(this: pointer, col: WebView2Color): HRESULT {.stdcall.}
+    discard vtblCall(ctrl2, 27, PutBgFn)(ctrl2, WebView2Color(a: 255'u8, r: 24'u8, g: 22'u8, b: 19'u8))
+    discard vtblCall(ctrl2, 2, ReleaseFn)(ctrl2)
+
+proc onControllerCreated(this: pointer, errCode: HRESULT, ctrl: pointer): HRESULT {.stdcall.} =
+  if gHost == nil: return S_OK
+  if errCode != S_OK or ctrl == nil:
+    gHost.failed = true
+    gHost.status = "Controller error: 0x" & toHex(errCode, 8)
+    return S_OK
+
+  type AddRefFn = proc(this: pointer): uint32 {.stdcall.}
+  type GetWvFn = proc(this: pointer, ppv: ptr pointer): HRESULT {.stdcall.}
+  type NavFn = proc(this: pointer, uri: WideCString): HRESULT {.stdcall.}
+  type GetSettingsFn = proc(this: pointer, ppv: ptr pointer): HRESULT {.stdcall.}
+  type PutBoolFn = proc(this: pointer, v: BOOL): HRESULT {.stdcall.}
+
+  discard vtblCall(ctrl, 1, AddRefFn)(ctrl)
+  gHost.controller = ctrl
+  discard vtblCall(ctrl, 25, GetWvFn)(ctrl, addr gHost.webview)
+
+  if gHost.webview != nil:
+    var settings: pointer = nil
+    if vtblCall(gHost.webview, 3, GetSettingsFn)(gHost.webview, addr settings) == S_OK and settings != nil:
+      discard vtblCall(settings, 10, PutBoolFn)(settings, 0) # IsStatusBarEnabled = false
+      discard vtblCall(settings, 14, PutBoolFn)(settings, 0) # AreDefaultContextMenusEnabled = false
+
+    applyBoundsAndDarkBg(gHost[])
+    discard vtblCall(gHost.webview, 5, NavFn)(gHost.webview, newWideCString(gHost.targetUrl))
+    gHost.ready = true
+    gHost.status = "WebView2 ativo"
+  else:
+    gHost.failed = true
+    gHost.status = "get_CoreWebView2 falhou"
+  S_OK
+
+proc onEnvironmentCreated(this: pointer, errCode: HRESULT, env: pointer): HRESULT {.stdcall.} =
+  if gHost == nil: return S_OK
+  if errCode != S_OK or env == nil:
+    gHost.failed = true
+    gHost.status = "Env error: 0x" & toHex(errCode, 8)
+    return S_OK
+
+  type AddRefFn = proc(this: pointer): uint32 {.stdcall.}
+  type CreateCtrlFn = proc(this: pointer, hwnd: HWND, handler: pointer): HRESULT {.stdcall.}
+  discard vtblCall(env, 1, AddRefFn)(env)
+  gHost.env = env
+  let hr = vtblCall(env, 3, CreateCtrlFn)(env, gHost.hwnd, addr gCtrlHandler)
+  if hr != S_OK:
+    gHost.failed = true
+    gHost.status = "CreateController error: 0x" & toHex(hr, 8)
+  S_OK
+
+proc findWebView2Loader(): string =
+  let cands = [
+    getAppDir() / "WebView2Loader.dll",
+    r"C:\Program Files (x86)\Windows Kits\10\Windows Performance Toolkit\WebView2Loader.dll",
+  ]
+  for c in cands:
+    if fileExists(c): return c
+  ""
+
+proc findEmbeddedWebViewDll(): string =
+  let root = r"C:\Program Files (x86)\Microsoft\EdgeWebView\Application"
+  if not dirExists(root): return ""
+  var vers: seq[string]
+  for kind, path in walkDir(root):
+    if kind == pcDir:
+      let candidate = path / "EBWebView" / "x64" / "EmbeddedBrowserWebView.dll"
+      if fileExists(candidate): vers.add(candidate)
+  if vers.len > 0:
+    vers.sort(SortOrder.Descending)
+    return vers[0]
+  ""
+
+proc initWebView2*(host: var WebView2Host, hwnd: HWND, url, userDataDir: string): bool =
+  host.hwnd = hwnd
+  host.targetUrl = url
+  host.ready = false
+  host.failed = false
+
+  discard CoInitializeEx(nil, COINIT_APARTMENTTHREADED)
+  host.comInited = true
+
+  gEnvHandlerVtbl = [cast[pointer](comQueryInterface), cast[pointer](comAddRef), cast[pointer](comRelease), cast[pointer](onEnvironmentCreated)]
+  gCtrlHandlerVtbl = [cast[pointer](comQueryInterface), cast[pointer](comAddRef), cast[pointer](comRelease), cast[pointer](onControllerCreated)]
+  gEnvHandler.lpVtbl = addr gEnvHandlerVtbl[0]
+  gCtrlHandler.lpVtbl = addr gCtrlHandlerVtbl[0]
+  gHost = addr host
+
+  createDir(userDataDir)
+  let wUserData = newWideCString(userDataDir)
+
+  let loaderPath = findWebView2Loader()
+  if loaderPath.len > 0:
+    let hMod = LoadLibraryW(newWideCString(loaderPath))
+    if hMod != nil:
+      let fnPtr = GetProcAddress(hMod, "CreateCoreWebView2EnvironmentWithOptions")
+      if fnPtr != nil:
+        host.dllHandle = hMod
+        let createEnv = cast[CreateEnvWithOptionsFn](fnPtr)
+        let hr = createEnv(nil, wUserData, nil, addr gEnvHandler)
+        if hr == S_OK:
+          host.status = "Iniciando WebView2 (Loader)..."
+          return true
+      discard FreeLibrary(hMod)
+
+  let embPath = findEmbeddedWebViewDll()
+  if embPath.len > 0:
+    let hMod = LoadLibraryW(newWideCString(embPath))
+    if hMod != nil:
+      let fnPtr = GetProcAddress(hMod, "CreateWebViewEnvironmentWithOptionsInternal")
+      if fnPtr != nil:
+        host.dllHandle = hMod
+        let createEnvInt = cast[CreateEnvInternalFn](fnPtr)
+        let hr = createEnvInt(1, 0, wUserData, nil, addr gEnvHandler)
+        if hr == S_OK:
+          host.status = "Iniciando WebView2 (Embedded)..."
+          return true
+      discard FreeLibrary(hMod)
+
+  host.failed = true
+  host.status = "WebView2 indisponível — usando fallback GDI"
+  false
+
+proc resizeWebView2*(host: var WebView2Host) =
+  if host.ready and host.controller != nil and host.hwnd != nil:
+    var r: RECT
+    discard GetClientRect(host.hwnd, addr r)
+    type PutBoundsFn = proc(this: pointer, bounds: RECT): HRESULT {.stdcall.}
+    type NotifyFn = proc(this: pointer): HRESULT {.stdcall.}
+    discard vtblCall(host.controller, 6, PutBoundsFn)(host.controller, r)
+    discard vtblCall(host.controller, 23, NotifyFn)(host.controller)
+
+proc closeWebView2*(host: var WebView2Host) =
+  type CloseFn = proc(this: pointer): HRESULT {.stdcall.}
+  type ReleaseFn = proc(this: pointer): uint32 {.stdcall.}
+  if host.controller != nil:
+    discard vtblCall(host.controller, 24, CloseFn)(host.controller)
+    discard vtblCall(host.controller, 2, ReleaseFn)(host.controller)
+    host.controller = nil
+  if host.env != nil:
+    discard vtblCall(host.env, 2, ReleaseFn)(host.env)
+    host.env = nil
+  host.webview = nil
+  host.ready = false
+  if host.dllHandle != nil:
+    discard FreeLibrary(host.dllHandle)
+    host.dllHandle = nil
+  if host.comInited:
+    CoUninitialize()
+    host.comInited = false
