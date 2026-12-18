@@ -707,6 +707,22 @@ const NimBridgeJs = """(function(){
     return saved ? Object.assign({}, base, saved, { ui: Object.assign({}, base.ui, saved.ui || {}, { welcomed: true }) }) : base;
   };
 
+  const isOverlayPopup = /^#\/(hud|layouts|regex-quick|macros|price|price-tip|compare|item|gems|tree|stash-prices|runes|follow|notice|live-card|widget\/)/.test(location.hash);
+  const calcOverlayZoom = (cfg) => {
+    const user = Number(cfg?.hud?.scale) || 1;
+    return Math.max(0.4, Math.min(3, (screen.height / 1080) * 0.69696 * user));
+  };
+  let curOverlayZoom = 1;
+  const applyOverlayZoom = (cfg) => {
+    if (!isOverlayPopup) return;
+    curOverlayZoom = calcOverlayZoom(cfg);
+    document.documentElement.style.zoom = String(curOverlayZoom);
+  };
+  if (isOverlayPopup) {
+    applyOverlayZoom(defaultConfig());
+    on('config:changed')((cfg) => applyOverlayZoom(cfg));
+  }
+
   const api = {
     isElectron: true,
     config: {
@@ -714,14 +730,16 @@ const NimBridgeJs = """(function(){
         await syncFromNim();
         const disk = await getJson('/api/app-config', null);
         const d = defaultConfig();
-        if (disk && typeof disk === 'object') {
-          return Object.assign({}, d, disk, { ui: Object.assign({}, d.ui, disk.ui || {}, { welcomed: true }) });
-        }
-        return d;
+        const merged = (disk && typeof disk === 'object')
+          ? Object.assign({}, d, disk, { ui: Object.assign({}, d.ui, disk.ui || {}, { welcomed: true }) })
+          : d;
+        applyOverlayZoom(merged);
+        return merged;
       },
       set: async (cfg) => {
         lsSet('gde.nim.config', cfg);
         void postJson('/api/app-config', cfg || {});
+        applyOverlayZoom(cfg);
         emit('config:changed', cfg);
         return true;
       },
@@ -768,7 +786,10 @@ const NimBridgeJs = """(function(){
       status: async () => getJson('/api/obs/status', { running: (lastState?.obsPort || 0) > 0, port: lastState?.obsPort || 0 }),
       onAppView: on('obs:app-view'),
       onAppSnapshot: on('obs:app-snapshot'),
-      appEvent: (payload) => { void postJson('/api/obs/app-event', payload || {}); },
+      appEvent: (payload) => {
+        const layer = location.hash.startsWith('#/hud') ? 'hud' : 'main';
+        void postJson('/api/obs/app-event', { name: layer, event: payload || {} });
+      },
     },
     update: {
       get: async () => getJson('/api/update/get', { available: false, version: '0.9.4-nim.6' }),
@@ -1039,11 +1060,13 @@ const NimBridgeJs = """(function(){
           w: (Number(r.w) || 0) * dpr, h: (Number(r.h) || 0) * dpr
         }));
         void postJson('/api/hud-rects', scaled);
-        const panel = document.querySelector('.panel');
+        const panel = document.querySelector('.panel, .bar, .hud-bar');
         if (panel) {
+          const isBar = panel.classList.contains('bar') || panel.classList.contains('hud-bar');
+          const minW = Math.round((isBar ? 940 : 440) * (isOverlayPopup ? curOverlayZoom : 1));
           const pr = panel.getBoundingClientRect();
-          const pw = Math.round(Math.max(440, Math.ceil(pr.width) + 2) * dpr);
-          const ph = Math.round(Math.max(96, Math.ceil(pr.height) + 2) * dpr);
+          const pw = Math.round(Math.max(minW, Math.ceil(pr.width) + 2) * dpr);
+          const ph = Math.round(Math.max(64, Math.ceil(pr.height) + 2) * dpr);
           if (pw !== window.__nimLastHudW || ph !== window.__nimLastHudH) {
             window.__nimLastHudW = pw; window.__nimLastHudH = ph;
             void postJson('/api/hud-size', { w: pw, h: ph });
@@ -1057,8 +1080,6 @@ const NimBridgeJs = """(function(){
   };
 
   window.exilado = api;
-
-  const isOverlayPopup = /^#\/(hud|layouts|regex-quick|macros|price|price-tip|compare|item|gems|tree|stash-prices|runes|follow|notice|live-card|widget\/)/.test(location.hash);
 
   if (!isOverlayPopup) {
     const injectTitlebar = () => {
@@ -1297,8 +1318,8 @@ proc pollWebUiServer*(srv: var WebUiServer, st: var OverlayState, onAction: WebA
       elif meth == "POST" and urlPath == "/api/hud-size":
         try:
           let j = parseJson(reqBody)
-          let w = clamp(int32(j{"w"}.getInt(440)), 380'i32, 600'i32)
-          let h = clamp(int32(j{"h"}.getInt(168)), 90'i32, 460'i32)
+          let w = clamp(int32(j{"w"}.getInt(440)), 300'i32, 1600'i32)
+          let h = clamp(int32(j{"h"}.getInt(168)), 64'i32, 460'i32)
           if w != srv.hudDesiredW or h != srv.hudDesiredH:
             srv.hudDesiredW = w
             srv.hudDesiredH = h
@@ -1352,6 +1373,8 @@ proc pollWebUiServer*(srv: var WebUiServer, st: var OverlayState, onAction: WebA
           createDir(parentDir(fp))
           if reqBody.strip().startsWith("{"):
             writeFile(fp, reqBody)
+            pushEvent("config:changed", reqBody)
+            if gOnAppConfigChanged != nil: gOnAppConfigChanged(reqBody)
         except CatchableError:
           discard
         sendHttpResponse(client, "200 OK", "application/json; charset=utf-8", """{"ok":true}""")

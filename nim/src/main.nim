@@ -63,6 +63,8 @@ var
   gHook: HHOOK = nil
   gLastEnvPoeFocused = false
   gLastEnvPushMs: uint64 = 0
+  gHudOnlyWithGame = false
+  gHudHiddenByFocus = false
 
 proc defaultHudCoords(): tuple[x, y: int32] =
   let sw = max(800'i32, GetSystemMetrics(0))
@@ -154,38 +156,28 @@ proc grabItemFromGameOrClip(): ParsedItem =
     discard setClipboardUtf8(prevClip)
   parseItemText(raw)
 
-proc runPriceCheck() =
-  let parsed = grabItemFromGameOrClip()
-  gState.lastItem = parsed
-  gState.mode = pmPrice
-  gState.syncWindowMode()
-  if parsed.valid:
-    gState.lastPrice = checkItemPrice(parsed, gState.cfg.league, gState.cfg.lang, gState.cfg.tradeCookie)
-  else:
-    gState.lastPrice = PriceCheckResult(error: "Copie um item com Ctrl+C ou aperte Ctrl+D sobre um item no PoE 2.")
-  discard InvalidateRect(gState.hwnd, nil, 0)
+proc loadHudOnlyWithGameFromDisk() =
+  let ad = getEnv("APPDATA")
+  let fp = if ad.len > 0: ad / "guia-do-exilado" / "config.json" else: ""
+  if fp.len > 0 and fileExists(fp):
+    try:
+      let j = parseFile(fp)
+      if j.kind == JObject and j.hasKey("hud") and j["hud"].kind == JObject:
+        gHudOnlyWithGame = j["hud"]{"onlyWithGame"}.getBool(false)
+    except CatchableError:
+      discard
 
-proc runCompareItem() =
-  let cand = grabItemFromGameOrClip()
-  if cand.valid:
-    let pobEval = evaluateItemWithPob(gState.pobStatus, gState.repoRoot, cand.rawText)
-    if pobEval.ok:
-      gState.lastItem = cand
-      gState.compareVerdict = pobEval.verdict
-    elif not gState.equippedItem.valid:
-      gState.equippedItem = cand
-      gState.lastItem = cand
-      gState.compareVerdict = ItemCompareVerdict(verdict: "Base salva! Aperte Ctrl+Shift+C no item candidato.")
-    else:
-      let prev = gState.lastItem
-      if prev.valid and prev.rawText != cand.rawText:
-        gState.equippedItem = prev
-      gState.lastItem = cand
-      gState.compareVerdict = compareItems(gState.equippedItem, cand)
-  else:
-    gState.compareVerdict = ItemCompareVerdict(verdict: "Copie um item válido para comparar.")
-  gState.mode = pmCompare
-  gState.syncWindowMode()
+proc applyHudFocusVisibility(poeFocused: bool) =
+  if gHudHwnd == nil: return
+  if gHudOnlyWithGame and not poeFocused:
+    if gHudVisible and not gHudHiddenByFocus:
+      gHudHiddenByFocus = true
+      discard ShowWindow(gHudHwnd, SW_HIDE)
+  elif gHudHiddenByFocus:
+    gHudHiddenByFocus = false
+    if gHudVisible:
+      discard ShowWindow(gHudHwnd, SW_SHOWNOACTIVATE)
+      discard SetWindowPos(gHudHwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE or SWP_NOSIZE or SWP_NOACTIVATE or SWP_SHOWWINDOW)
 
 proc loadCraftCategoryIdx(idx: int) =
   if gState.craftCats.len == 0: return
@@ -749,6 +741,7 @@ proc wndProc(hwnd: HWND, msg: UINT, wp: WPARAM, lp: LPARAM): LRESULT {.stdcall.}
       updateOverlayHitTests()
       let nowTick = GetTickCount64()
       let poeF = isPoe2Focused()
+      applyHudFocusVisibility(poeF)
       if poeF != gLastEnvPoeFocused or (nowTick - gLastEnvPushMs > 5000'u64):
         gLastEnvPoeFocused = poeF
         gLastEnvPushMs = nowTick
@@ -960,6 +953,7 @@ proc main() =
 
   initAppState(clientLogOverride, langOverride, buildFileOverride)
   loadTradeAuthFromDisk()
+  loadHudOnlyWithGameFromDisk()
   defer: gState.freeFonts()
 
   if enableObs:
@@ -967,11 +961,19 @@ proc main() =
     if gObs.running:
       gState.obsPort = gObs.port
       gObs.onClientConnect = proc() =
-        pushEvent("obs:app-view", "true")
-        pushEvent("obs:app-snapshot", "null")
         let sw = max(800'i32, GetSystemMetrics(0))
         let sh = max(600'i32, GetSystemMetrics(1))
         gObs.broadcastObsScreen(sw, sh)
+        if gMainHwnd != nil:
+          var r: RECT
+          if GetWindowRect(gMainHwnd, addr r) != 0:
+            gObs.broadcastObsLayer("main", r.left, r.top, r.right - r.left, r.bottom - r.top, 1)
+        if gHudHwnd != nil and gHudVisible:
+          var r: RECT
+          if GetWindowRect(gHudHwnd, addr r) != 0:
+            gObs.broadcastObsLayer("hud", r.left, r.top, r.right - r.left, r.bottom - r.top, 2)
+        pushEvent("obs:app-view", "true")
+        pushEvent("obs:app-snapshot", "null")
       gOnObsAppEvent = proc(layerName, payloadJson: string) =
         gObs.broadcastObsAppEvent(layerName, payloadJson)
   defer: gObs.stopObsServer()
@@ -1074,6 +1076,16 @@ proc main() =
     gWebUi = startWebUiServer(0)
     if gWebUi.running:
       gOverlayPort = gWebUi.port
+      if gObs.running:
+        gObs.webOrigin = "http://127.0.0.1:" & $gWebUi.port & "/"
+      gOnAppConfigChanged = proc(cfgJson: string) =
+        try:
+          let j = parseJson(cfgJson)
+          if j.kind == JObject and j.hasKey("hud") and j["hud"].kind == JObject:
+            gHudOnlyWithGame = j["hud"]{"onlyWithGame"}.getBool(false)
+            applyHudFocusVisibility(isPoe2Focused())
+        except CatchableError:
+          discard
       gOverlayOpacity = gState.cfg.opacity
       gOverlayWvDir = getAppDir() / "webview2_data"
       gOvMainHwndRef = gMainHwnd

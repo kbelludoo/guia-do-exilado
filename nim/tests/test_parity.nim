@@ -125,8 +125,23 @@ suite "Final 4 Limitations (DPAPI, OBS rrweb/SSE, PoB Lua Host, Live Token)":
   test "OBS server serves rrweb assets and broadcasts SSE app events":
     let repoRoot = parentDir(parentDir(parentDir(currentSourcePath())))
     var srv = startObsServer(0, repoRoot)
+    srv.webOrigin = "http://127.0.0.1:54321/"
     check srv.running and srv.port > 0
     defer: srv.stopObsServer()
+
+    # Check GET /?key=test serves ObsMirrorHtmlPage (rrweb replayer)
+    let cMirror = newSocket()
+    cMirror.connect("127.0.0.1", Port(srv.port))
+    cMirror.send("GET /?key=test HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
+    for _ in 0 ..< 5:
+      srv.pollObsServer("{}")
+      sleep(10)
+    var mirrorBuf = ""
+    for _ in 0 ..< 12:
+      try: mirrorBuf.add(cMirror.recvLine(timeout = 200) & "\n")
+      except CatchableError: break
+    cMirror.close()
+    check "OBS Mirror" in mirrorBuf
 
     # Check /obs-api/rrweb.js
     let cJs = newSocket()
@@ -141,7 +156,7 @@ suite "Final 4 Limitations (DPAPI, OBS rrweb/SSE, PoB Lua Host, Live Token)":
     check jsStatus.startsWith("HTTP/1.1 200 OK")
     check "text/javascript" in jsCt
 
-    # Check /obs-api/events SSE stream receives broadcastObsAppEvent
+    # Check /obs-api/events SSE stream receives exact {"w":...,"e":...} + /app/ rewrite
     let cSse = newSocket()
     cSse.connect("127.0.0.1", Port(srv.port))
     cSse.send("GET /obs-api/events HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
@@ -154,14 +169,15 @@ suite "Final 4 Limitations (DPAPI, OBS rrweb/SSE, PoB Lua Host, Live Token)":
       initBuf.add(ln & "\n")
       if ln == "data: 11": break
     check "event: ver" in initBuf
-    srv.broadcastObsAppEvent("main", """{"type":4,"data":{"href":"http://test"}}""")
+    srv.broadcastObsAppEvent("main", """{"type":4,"data":{"href":"http://127.0.0.1:54321/assets/x.png"}}""")
     let blankLn = cSse.recvLine(timeout = 1500)
     let evLn = cSse.recvLine(timeout = 1500)
     let dataLn = cSse.recvLine(timeout = 1500)
     cSse.close()
     discard blankLn
     check "event: app" in evLn
-    check """"name":"main"""" in dataLn
+    check """"w":"main"""" in dataLn
+    check """/app/assets/x.png""" in dataLn
 
   test "PoB Lua Host handles missing dll gracefully and LiveHitItem holds hideoutToken in memory":
     var h: PobLuaHost

@@ -28,6 +28,7 @@ var
   gOnHudCommandRequested*: proc(cmdJson: string) = nil
   gOnObsAppEvent*: proc(layerName, payloadJson: string) = nil
   gOnCookieProbe*: proc() = nil
+  gOnAppConfigChanged*: proc(cfgJson: string) = nil
 
 const
   MaxBusEvents = 256
@@ -450,6 +451,21 @@ proc handleIpcRequest*(meth, urlPath, reqBody: string, st: var OverlayState,
   if meth == "POST" and urlPath == "/api/widgets/state":
     gLastWidgetsStateJson = reqBody
     pushEvent("widgets:state", if reqBody.len > 1: reqBody else: "null")
+    try:
+      let j = parseJson(reqBody)
+      if j.kind == JObject:
+        let hasAlarm = (j.hasKey("alarm") and j["alarm"].kind != JNull and
+                        (j["alarm"].kind != JBool or j["alarm"].getBool(false))) or
+                       (j.hasKey("alarms") and j["alarms"].kind == JArray and j["alarms"].len > 0)
+        if hasAlarm: showOverlay(ovWidgetAlarm, closeOthers = false)
+        elif gOverlays[ovWidgetAlarm].visible: hideOverlay(ovWidgetAlarm)
+        let hasNote = (j.hasKey("note") and j["note"].kind != JNull and
+                       ((j["note"].kind == JString and j["note"].getStr("").len > 0) or j["note"].kind == JObject)) or
+                      (j.hasKey("notes") and j["notes"].kind == JArray and j["notes"].len > 0)
+        if hasNote: showOverlay(ovWidgetNote, closeOthers = false)
+        elif gOverlays[ovWidgetNote].visible: hideOverlay(ovWidgetNote)
+    except CatchableError:
+      discard
     return (true, "200 OK", okTrue)
   if meth == "GET" and urlPath == "/api/widgets/state":
     return (true, "200 OK", if gLastWidgetsStateJson.len > 1: gLastWidgetsStateJson else: "null")

@@ -10,6 +10,7 @@ type
     port*: int
     running*: bool
     repoRoot*: string
+    webOrigin*: string
     sseClients*: seq[Socket]
     lastPingMs*: uint64
     onClientConnect*: proc()
@@ -52,8 +53,10 @@ proc broadcastObsLayer*(srv: var ObsServer, name: string, x, y, w, h: int32, z =
 
 proc broadcastObsAppEvent*(srv: var ObsServer, layerName, payloadJson: string) =
   if srv.sseClients.len == 0: return
-  let p = if payloadJson.len > 1: payloadJson else: "{}"
-  srv.broadcastObsRaw("event: app\ndata: {\"name\":" & $(%layerName) & ",\"event\":" & p & "}\n\n")
+  var p = if payloadJson.len > 1: payloadJson else: "{}"
+  if srv.webOrigin.len > 0:
+    p = p.replace(srv.webOrigin, "/app/")
+  srv.broadcastObsRaw("event: app\ndata: {\"w\":" & $(%layerName) & ",\"e\":" & p & "}\n\n")
 
 proc buildStateJson*(prog: CampaignProgress, data: CampaignData, elapsedStr: string): string =
   let actNum = if prog.currentAreaId.len > 0: areaAct(data, prog.currentAreaId) else: 1
@@ -95,6 +98,47 @@ proc sendObsSimple(client: Socket, status, ctype, body: string) =
              "\r\nContent-Length: " & $body.len &
              "\r\nConnection: close\r\n\r\n" & body
   client.send(resp)
+
+const ObsMirrorHtmlPage = """<!doctype html>
+<html lang="pt-BR"><head><meta charset="utf-8"><title>Guia do Exilado - OBS Mirror</title>
+<style>
+  html, body { margin: 0; background: transparent; overflow: hidden; }
+  #screen { position: fixed; left: 0; top: 0; }
+  .replayer-mouse, .replayer-mouse-tail { display: none !important; }
+  .replayer-wrapper, .replayer-wrapper iframe { background: transparent !important; border: 0 !important; outline: 0 !important; color-scheme: dark; }
+</style></head><body><div id="screen"></div><script>
+(function(){
+  var qs=new URLSearchParams(location.search),key=qs.get('key')||'';
+  var screenEl=document.getElementById('screen'),layers={},live={},size={w:16,h:9};
+  var recs={},rrLoading=false,rrQueue=[];
+  function withRr(cb){if(window.rrweb)return cb();rrQueue.push(cb);if(rrLoading)return;rrLoading=true;
+    var c=document.createElement('link');c.rel='stylesheet';c.href='obs-api/rrweb.css?key='+encodeURIComponent(key);document.head.appendChild(c);
+    var s=document.createElement('script');s.src='obs-api/rrweb.js?key='+encodeURIComponent(key);
+    s.onload=function(){var q=rrQueue;rrQueue=[];q.forEach(function(f){f();});};document.head.appendChild(s);}
+  function pct(v,t){return (v/t*100)+'%';}
+  function place(l){var f=layers[l.name],rd=recs[l.name]&&recs[l.name].dims;if(!f||!rd)return;
+    var sc=(screenEl.clientWidth*l.w/size.w)/rd.w;
+    f.style.width=rd.w+'px';f.style.height=rd.h+'px';f.style.left=pct(l.x,size.w);f.style.top=pct(l.y,size.h);
+    f.style.zIndex=l.z;f.style.transform='scale('+sc+')';}
+  function ensureRec(name){if(layers[name])return;
+    var box=document.createElement('div');box.style.cssText='position:absolute;transform-origin:0 0;overflow:hidden;pointer-events:none';
+    layers[name]=box;screenEl.appendChild(box);
+    var rec=recs[name]={replayer:null,buf:[],dims:null};
+    withRr(function(){rec.replayer=new rrweb.Replayer([],{root:box,liveMode:true,mouseTail:false,showWarning:false,skipInactive:false});
+      rec.replayer.startLive();rec.buf.forEach(function(m){try{rec.replayer.addEvent(m);}catch(e){}});rec.buf=[];});}
+  function feedApp(name,m){ensureRec(name);var rec=recs[name];
+    if(m&&m.type===4&&m.data){rec.dims={w:m.data.width,h:m.data.height};if(live[name])place(live[name]);}
+    if(!rec.replayer){rec.buf.push(m);return;}try{rec.replayer.addEvent(m);}catch(e){}}
+  function fit(){var w=Math.min(innerWidth,innerHeight*size.w/size.h);screenEl.style.width=w+'px';screenEl.style.height=(w*size.h/size.w)+'px';for(var n in live)place(live[n]);}
+  addEventListener('resize',fit);
+  var es=new EventSource('obs-api/events?key='+encodeURIComponent(key));
+  es.addEventListener('screen',function(e){size=JSON.parse(e.data);fit();});
+  es.addEventListener('layer',function(e){var l=JSON.parse(e.data);ensureRec(l.name);live[l.name]=l;place(l);layers[l.name].style.display='block';});
+  es.addEventListener('app',function(e){var m=JSON.parse(e.data);feedApp(m.w,m.e);});
+  es.addEventListener('hide',function(e){var el=layers[JSON.parse(e.data).name];if(el)el.style.display='none';});
+  fit();
+})();
+</script></body></html>"""
 
 const ObsHtmlPage = """<!doctype html>
 <html><head><meta charset="utf-8"><style>
@@ -171,6 +215,8 @@ proc pollObsServer*(srv: var ObsServer, stateJson: string) =
           sendObsSimple(client, "404 Not Found", "text/plain", "Not Found")
       elif pathOnly == "/state.json":
         sendObsSimple(client, "200 OK", "application/json; charset=utf-8", stateJson)
+      elif "key=" in rawUrl:
+        sendObsSimple(client, "200 OK", "text/html; charset=utf-8", ObsMirrorHtmlPage)
       else:
         sendObsSimple(client, "200 OK", "text/html; charset=utf-8", ObsHtmlPage)
     except CatchableError:
