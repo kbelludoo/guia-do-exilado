@@ -31,6 +31,25 @@ proc authDpapiPath*(): string =
 proc authProfileDir*(): string =
   getAppDir() / "webview2_data" / "trade_auth"
 
+proc extractAccountFromHtml(html: string): string =
+  const Marker = "/account/view-profile/"
+  let p = html.find(Marker)
+  if p < 0: return ""
+  var i = p + Marker.len
+  while i < html.len and html[i] notin {'"', '\'', '/', '?', '#', '<', ' ', '\t', '\r', '\n'}:
+    result.add(html[i])
+    inc i
+    if result.len >= 64: break
+
+proc verifySessionWithGgg*(cookieHdr: string): tuple[valid: bool, status: int, account: string] =
+  if cookieHdr.len == 0 or "POESESSID=" notin cookieHdr:
+    return (false, 401, "")
+  let resp = httpRequest("GET", "www.pathofexile.com", "/my-account",
+                         "Accept: text/html\r\nCookie: " & cookieHdr & "\r\n", "", 8000)
+  if resp.statusCode == 200 and "/account/view-profile/" in resp.body:
+    return (true, 200, extractAccountFromHtml(resp.body))
+  (false, resp.statusCode, "")
+
 proc loadTradeAuthFromDisk*() =
   let fp = authDpapiPath()
   if not fileExists(fp): return
@@ -40,10 +59,19 @@ proc loadTradeAuthFromDisk*() =
     if plain.len == 0: return
     let j = parseJson(plain)
     let ck = j{"cookie"}.getStr("")
+    let acc = j{"account"}.getStr("")
     if "POESESSID=" in ck:
       gAuthCookieHeader = ck
-      gAuthAccount = j{"account"}.getStr("")
-      gAuthLoggedIn = true
+      gAuthAccount = acc
+      let v = verifySessionWithGgg(ck)
+      if v.valid:
+        gAuthLoggedIn = true
+        if v.account.len > 0: gAuthAccount = v.account
+      elif v.status == 401 or v.status == 302:
+        gAuthLoggedIn = false
+        gAuthAccount = ""
+      else:
+        gAuthLoggedIn = (acc.len > 0)
   except CatchableError:
     discard
 
@@ -140,17 +168,23 @@ proc pollTradeAuthCookies*() =
         parts.add(c.name & "=" & c.value)
     if sess.len > 0 and not gAuthModeCheck:
       let hdr = parts.join("; ")
-      gAuthCookieHeader = hdr
-      gAuthLoggedIn = true
-      saveTradeAuthToDisk(hdr, gAuthAccount)
-      gAuthOpen = false
-      if gAuthHwnd != nil:
-        discard ShowWindow(gAuthHwnd, SW_HIDE)
+      let v = verifySessionWithGgg(hdr)
+      if v.valid:
+        gAuthCookieHeader = hdr
+        gAuthAccount = v.account
+        gAuthLoggedIn = true
+        saveTradeAuthToDisk(hdr, v.account)
+        gAuthOpen = false
+        if gAuthHwnd != nil:
+          discard ShowWindow(gAuthHwnd, SW_HIDE)
     elif cf.len > 0 and gAuthModeCheck and sess.len > 0:
       let hdr = parts.join("; ")
-      gAuthCookieHeader = hdr
-      gAuthLoggedIn = true
-      saveTradeAuthToDisk(hdr, gAuthAccount)
+      let v = verifySessionWithGgg(hdr)
+      if v.valid:
+        gAuthCookieHeader = hdr
+        gAuthAccount = v.account
+        gAuthLoggedIn = true
+        saveTradeAuthToDisk(hdr, v.account)
   )
 
 proc logoutTradeAuth*() =

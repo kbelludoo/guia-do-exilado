@@ -80,12 +80,23 @@ proc parseTradeLiveLink*(rawUrl: string): LiveLinkInfo =
 
   result.valid = result.searchId.len >= 4 or result.queryJson.len > 0
 
+proc encLeague(s: string): string =
+  const Hex = "0123456789ABCDEF"
+  for ch in s:
+    if ch in {'A'..'Z', 'a'..'z', '0'..'9', '-', '_', '.', '~'}:
+      result.add(ch)
+    elif ch == ' ':
+      result.add("%20")
+    else:
+      let b = uint8(ord(ch))
+      result.add('%'); result.add(Hex[int(b shr 4)]); result.add(Hex[int(b and 0xF)])
+
 proc connectLiveSocket*(entry: var LiveSearchEntry, tradeCookie = ""): bool =
   if not entry.info.valid or entry.info.searchId.len == 0:
     entry.status = "URL inválida ou sem searchId"
     return false
 
-  let hSess = WinHttpOpen(newWideCString("GuiaDoExiladoNim/1.0"),
+  let hSess = WinHttpOpen(newWideCString(getEdgeWebViewUserAgent()),
                           WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, nil, nil, 0)
   if hSess == nil:
     entry.status = "WinHttpOpen falhou"
@@ -97,7 +108,7 @@ proc connectLiveSocket*(entry: var LiveSearchEntry, tradeCookie = ""): bool =
     entry.status = "WinHttpConnect falhou"
     return false
 
-  let wsPath = "/api/trade2/live/poe2/" & entry.info.league & "/" & entry.info.searchId
+  let wsPath = "/api/trade2/live/poe2/" & encLeague(entry.info.league) & "/" & entry.info.searchId
   let hReq = WinHttpOpenRequest(hConn, newWideCString("GET"), newWideCString(wsPath),
                                 nil, nil, nil, WINHTTP_FLAG_SECURE)
   if hReq == nil:

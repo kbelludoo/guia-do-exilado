@@ -729,10 +729,22 @@ type
     body*: string
     error*: string
 
+proc getEdgeWebViewUserAgent*(): string =
+  let root = r"C:\Program Files (x86)\Microsoft\EdgeWebView\Application"
+  var best = ""
+  if dirExists(root):
+    for kind, path in walkDir(root):
+      if kind == pcDir:
+        let nm = extractFilename(path)
+        if nm.len > 0 and nm[0] in {'0'..'9'} and nm > best:
+          best = nm
+  if best.len == 0: best = "131.0.0.0"
+  "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/" & best & " Safari/537.36 Edg/" & best
+
 proc httpRequest*(httpMethod, host, pathAndQuery: string,
                   extraHeaders = "", body = "",
                   timeoutMs = 12000'i32, useTls = true): HttpResponse =
-  let hSession = WinHttpOpen(newWideCString("GuiaDoExiladoNim/1.0"),
+  let hSession = WinHttpOpen(newWideCString(getEdgeWebViewUserAgent()),
                              WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, nil, nil, 0)
   if hSession == nil:
     result.error = "WinHttpOpen failed: " & $GetLastError()
