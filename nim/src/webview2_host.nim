@@ -30,6 +30,13 @@ type
     lpVtbl: pointer
     host: pointer
 
+  CookiePair* = tuple[name, value: string]
+  CookieCallback* = proc(hr: HRESULT, cookies: seq[CookiePair])
+
+  CookiesCompletedHandlerObj {.pure.} = object
+    lpVtbl: pointer
+    host: pointer
+
   WebView2Host* = object
     dllHandle*: HINSTANCE
     comInited*: bool
@@ -44,10 +51,13 @@ type
     webview*: pointer
     envHandler*: EnvCompletedHandlerObj
     ctrlHandler*: CtrlCompletedHandlerObj
+    cookieHandler*: CookiesCompletedHandlerObj
+    cookieCb*: CookieCallback
 
 var
   gEnvHandlerVtbl: array[4, pointer]
   gCtrlHandlerVtbl: array[4, pointer]
+  gCookieHandlerVtbl: array[4, pointer]
   gVtblsInited = false
 
 const
@@ -70,6 +80,14 @@ const
     d1: 0xc979903e'u32, d2: 0xd4ca'u16, d3: 0x4228'u16,
     d4: [0x92'u8, 0xeb'u8, 0x47'u8, 0xee'u8, 0x3f'u8, 0xa9'u8, 0x6e'u8, 0xab'u8]
   )
+  IID_CoreWebView2_2 = ComGuid(
+    d1: 0x9e8f0cf8'u32, d2: 0xe670'u16, d3: 0x4b5e'u16,
+    d4: [0xb2'u8, 0xbc'u8, 0x73'u8, 0xe0'u8, 0x61'u8, 0xe3'u8, 0x18'u8, 0x4c'u8]
+  )
+  IID_GetCookiesCompletedHandler = ComGuid(
+    d1: 0x5a4f5069'u32, d2: 0x5c15'u16, d3: 0x47c3'u16,
+    d4: [0x86'u8, 0x46'u8, 0xf4'u8, 0xde'u8, 0x1c'u8, 0x11'u8, 0x66'u8, 0x70'u8]
+  )
 
 template vtblCall(obj: pointer, idx: int, FnType: typedesc): untyped =
   cast[FnType](cast[ptr UncheckedArray[pointer]](cast[ptr ptr pointer](obj)[])[idx])
@@ -87,6 +105,46 @@ proc comQueryInterface(this: pointer, riid: ptr ComGuid, ppv: ptr pointer): HRES
 
 proc comAddRef(this: pointer): uint32 {.stdcall.} = 1'u32
 proc comRelease(this: pointer): uint32 {.stdcall.} = 1'u32
+
+proc cookieQueryInterface(this: pointer, riid: ptr ComGuid, ppv: ptr pointer): HRESULT {.stdcall.} =
+  if ppv == nil: return E_POINTER
+  if guidEq(riid, IID_IUnknown) or guidEq(riid, IID_GetCookiesCompletedHandler):
+    ppv[] = this
+    return S_OK
+  ppv[] = nil
+  E_NOINTERFACE
+
+proc onCookiesCompleted(this: pointer, errCode: HRESULT, list: pointer): HRESULT {.stdcall.} =
+  let hObj = cast[ptr CookiesCompletedHandlerObj](this)
+  if hObj == nil or hObj.host == nil: return S_OK
+  let host = cast[ptr WebView2Host](hObj.host)
+  var pairs: seq[CookiePair]
+  if errCode == S_OK and list != nil:
+    type GetCountFn = proc(this: pointer, count: ptr uint32): HRESULT {.stdcall.}
+    type GetAtFn = proc(this: pointer, idx: uint32, ppv: ptr pointer): HRESULT {.stdcall.}
+    type GetStrFn = proc(this: pointer, pStr: ptr WideCString): HRESULT {.stdcall.}
+    type ReleaseFn = proc(this: pointer): uint32 {.stdcall.}
+    var count: uint32 = 0
+    if vtblCall(list, 3, GetCountFn)(list, addr count) == S_OK:
+      for i in 0'u32 ..< min(count, 256'u32):
+        var ck: pointer = nil
+        if vtblCall(list, 4, GetAtFn)(list, i, addr ck) == S_OK and ck != nil:
+          var wName: WideCString = nil
+          var wVal: WideCString = nil
+          discard vtblCall(ck, 3, GetStrFn)(ck, addr wName)
+          discard vtblCall(ck, 4, GetStrFn)(ck, addr wVal)
+          let nm = if wName != nil: $wName else: ""
+          let vl = if wVal != nil: $wVal else: ""
+          if wName != nil: CoTaskMemFree(cast[pointer](wName))
+          if wVal != nil: CoTaskMemFree(cast[pointer](wVal))
+          discard vtblCall(ck, 2, ReleaseFn)(ck)
+          if nm.len > 0:
+            pairs.add((nm, vl))
+  let cb = host.cookieCb
+  host.cookieCb = nil
+  if cb != nil:
+    cb(errCode, pairs)
+  S_OK
 
 proc applyBoundsAndDarkBg(host: var WebView2Host) =
   if host.controller == nil or host.hwnd == nil: return
@@ -197,10 +255,12 @@ proc initWebView2*(host: var WebView2Host, hwnd: HWND, url, userDataDir: string,
   if not gVtblsInited:
     gEnvHandlerVtbl = [cast[pointer](comQueryInterface), cast[pointer](comAddRef), cast[pointer](comRelease), cast[pointer](onEnvironmentCreated)]
     gCtrlHandlerVtbl = [cast[pointer](comQueryInterface), cast[pointer](comAddRef), cast[pointer](comRelease), cast[pointer](onControllerCreated)]
+    gCookieHandlerVtbl = [cast[pointer](cookieQueryInterface), cast[pointer](comAddRef), cast[pointer](comRelease), cast[pointer](onCookiesCompleted)]
     gVtblsInited = true
 
   host.envHandler = EnvCompletedHandlerObj(lpVtbl: addr gEnvHandlerVtbl[0], host: addr host)
   host.ctrlHandler = CtrlCompletedHandlerObj(lpVtbl: addr gCtrlHandlerVtbl[0], host: addr host)
+  host.cookieHandler = CookiesCompletedHandlerObj(lpVtbl: addr gCookieHandlerVtbl[0], host: addr host)
 
   createDir(userDataDir)
   let wUserData = newWideCString(userDataDir)
@@ -251,6 +311,42 @@ proc resizeWebView2*(host: var WebView2Host) =
     type NotifyFn = proc(this: pointer): HRESULT {.stdcall.}
     discard vtblCall(host.controller, 6, PutBoundsFn)(host.controller, r)
     discard vtblCall(host.controller, 23, NotifyFn)(host.controller)
+
+proc requestWebView2Cookies*(host: var WebView2Host, uri: string, cb: CookieCallback): bool =
+  ## Queries cookies asynchronously via ICoreWebView2_2::get_CookieManager -> GetCookies.
+  if not host.ready or host.webview == nil: return false
+  type QiFn = proc(this: pointer, riid: ptr ComGuid, ppv: ptr pointer): HRESULT {.stdcall.}
+  type GetCmFn = proc(this: pointer, ppv: ptr pointer): HRESULT {.stdcall.}
+  type GetCookiesFn = proc(this: pointer, uri: WideCString, handler: pointer): HRESULT {.stdcall.}
+  type ReleaseFn = proc(this: pointer): uint32 {.stdcall.}
+  var wv2: pointer = nil
+  var g2 = IID_CoreWebView2_2
+  if vtblCall(host.webview, 0, QiFn)(host.webview, addr g2, addr wv2) != S_OK or wv2 == nil:
+    return false
+  defer: discard vtblCall(wv2, 2, ReleaseFn)(wv2)
+  var cm: pointer = nil
+  if vtblCall(wv2, 66, GetCmFn)(wv2, addr cm) != S_OK or cm == nil:
+    return false
+  defer: discard vtblCall(cm, 2, ReleaseFn)(cm)
+  host.cookieCb = cb
+  vtblCall(cm, 5, GetCookiesFn)(cm, newWideCString(uri), addr host.cookieHandler) == S_OK
+
+proc clearWebView2Cookies*(host: var WebView2Host): bool =
+  if not host.ready or host.webview == nil: return false
+  type QiFn = proc(this: pointer, riid: ptr ComGuid, ppv: ptr pointer): HRESULT {.stdcall.}
+  type GetCmFn = proc(this: pointer, ppv: ptr pointer): HRESULT {.stdcall.}
+  type DelAllFn = proc(this: pointer): HRESULT {.stdcall.}
+  type ReleaseFn = proc(this: pointer): uint32 {.stdcall.}
+  var wv2: pointer = nil
+  var g2 = IID_CoreWebView2_2
+  if vtblCall(host.webview, 0, QiFn)(host.webview, addr g2, addr wv2) != S_OK or wv2 == nil:
+    return false
+  defer: discard vtblCall(wv2, 2, ReleaseFn)(wv2)
+  var cm: pointer = nil
+  if vtblCall(wv2, 66, GetCmFn)(wv2, addr cm) != S_OK or cm == nil:
+    return false
+  defer: discard vtblCall(cm, 2, ReleaseFn)(cm)
+  vtblCall(cm, 10, DelAllFn)(cm) == S_OK
 
 proc closeWebView2*(host: var WebView2Host) =
   type CloseFn = proc(this: pointer): HRESULT {.stdcall.}

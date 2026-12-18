@@ -3,7 +3,7 @@
 
 import std/[os, strutils, times, json, random, tables]
 import win32, config, client_log, campaign, item_parser, regex_engine, trade_client
-import craft_engine, economy_stash, lootfilter, obs_server, tree_overlay, pob_bridge
+import craft_engine, economy_stash, lootfilter, obs_server, tree_overlay, pob_bridge, pob_lua_host, trade_auth
 import svg_renderer, instill, live_search, overlay_ui, overlay_windows, ipc_handlers, webui_server, webview2_host
 
 const
@@ -63,13 +63,6 @@ var
   gHook: HHOOK = nil
   gLastEnvPoeFocused = false
   gLastEnvPushMs: uint64 = 0
-  gDragHwnd: HWND = nil
-  gDragOffX: int32 = 0
-  gDragOffY: int32 = 0
-  gDragStartX: int32 = 0
-  gDragStartY: int32 = 0
-  gDragStartMs: uint64 = 0
-  gDragMoved = false
 
 proc defaultHudCoords(): tuple[x, y: int32] =
   let sw = max(800'i32, GetSystemMetrics(0))
@@ -748,6 +741,7 @@ proc wndProc(hwnd: HWND, msg: UINT, wp: WPARAM, lp: LPARAM): LRESULT {.stdcall.}
       processLogEvents()
     elif wp == TimerPollWebUiId:
       pollWebUiServer(gWebUi, gState, handleWebAction)
+      pollTradeAuthCookies()
       updateActiveDrag()
       syncHudWindowSize()
       syncAllOverlaySizes()
@@ -800,6 +794,8 @@ proc wndProc(hwnd: HWND, msg: UINT, wp: WPARAM, lp: LPARAM): LRESULT {.stdcall.}
     return 0
   of WM_DESTROY:
     removeTrayIcon(hwnd)
+    closeTradeAuth()
+    shutdownPobLuaHost(gPobLuaHost)
     destroyAllOverlays()
     closeWebView2(gHudWebView)
     if gHudHwnd != nil and gHudHwnd != hwnd:
@@ -963,11 +959,21 @@ proc main() =
   defer: discard CloseHandle(hMutex)
 
   initAppState(clientLogOverride, langOverride, buildFileOverride)
+  loadTradeAuthFromDisk()
   defer: gState.freeFonts()
 
   if enableObs:
-    gObs = startObsServer(43120)
-    if gObs.running: gState.obsPort = gObs.port
+    gObs = startObsServer(43120, gState.repoRoot)
+    if gObs.running:
+      gState.obsPort = gObs.port
+      gObs.onClientConnect = proc() =
+        pushEvent("obs:app-view", "true")
+        pushEvent("obs:app-snapshot", "null")
+        let sw = max(800'i32, GetSystemMetrics(0))
+        let sh = max(600'i32, GetSystemMetrics(1))
+        gObs.broadcastObsScreen(sw, sh)
+      gOnObsAppEvent = proc(layerName, payloadJson: string) =
+        gObs.broadcastObsAppEvent(layerName, payloadJson)
   defer: gObs.stopObsServer()
 
   if demoMode:
@@ -1080,6 +1086,14 @@ proc main() =
         if gMainHwnd != nil:
           discard ShowWindow(gMainHwnd, SW_SHOWNORMAL)
           discard SetForegroundWindow(gMainHwnd)
+      gOnCookieProbe = proc() =
+        var target: ptr WebView2Host = addr gWebView
+        if gAuthOpen and gAuthWv.ready: target = addr gAuthWv
+        if target[].ready:
+          discard requestWebView2Cookies(target[], "https://www.pathofexile.com", proc(hr: HRESULT, cookies: seq[CookiePair]) =
+            gAuthLastHr = hr
+            gAuthLastCookieCount = cookies.len
+          )
       loadOverlayPositions()
       let webRoute = if hudOnlyMode and distDir.len > 0: "/#/hud" else: "/"
       let webUrl = "http://127.0.0.1:" & $gWebUi.port & webRoute
@@ -1099,6 +1113,8 @@ proc main() =
     discard KillTimer(gMainHwnd, TimerPollLogId)
     discard KillTimer(gMainHwnd, TimerPollWebUiId)
     removeTrayIcon(gMainHwnd)
+    closeTradeAuth()
+    shutdownPobLuaHost(gPobLuaHost)
     destroyAllOverlays()
     closeWebView2(gHudWebView)
     closeWebView2(gWebView)

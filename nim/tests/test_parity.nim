@@ -1,8 +1,8 @@
 ## Parity integration tests covering EventBus, Zoom, all 16 OverlayKinds,
 ## LootFilter editor, Follow stage updates, Files export, and IPC endpoints.
 
-import std/[unittest, json, os, strutils, net, tables]
-import ../src/[overlay_windows, lootfilter, ipc_handlers, webui_server, overlay_ui, campaign, config, tree_overlay, pob_bridge, instill]
+import std/[unittest, json, os, strutils, net]
+import ../src/[win32, overlay_windows, lootfilter, ipc_handlers, overlay_ui, config, tree_overlay, obs_server, pob_lua_host, live_search, trade_auth]
 
 suite "Proportional Zoom & Overlay Specs (16 secondary overlays)":
   test "overlayZoom matches main/src/windowing/zoom.cjs formula":
@@ -112,3 +112,61 @@ suite "IPC HTTP Dispatcher":
     check parseJson(handleIpcRequest("GET", "/api/overlays/snapshot", "", st, nil).body)["ok"].getBool()
     check parseJson(handleIpcRequest("POST", "/api/price/ninja", "{}", st, nil).body)["ok"].getBool()
     check parseJson(handleIpcRequest("POST", "/api/price/whisper", """{"text":"bad"}""", st, nil).body)["ok"].getBool() == false
+
+suite "Final 4 Limitations (DPAPI, OBS rrweb/SSE, PoB Lua Host, Live Token)":
+  test "Win32 DPAPI encrypts and decrypts trade session round-trip":
+    let secret = """{"cookie":"POESESSID=abc123def456; cf_clearance=xyz","account":"TestExile"}"""
+    let enc = dpapiEncrypt(secret)
+    check enc.len > secret.len
+    check enc != secret
+    let dec = dpapiDecrypt(enc)
+    check dec == secret
+
+  test "OBS server serves rrweb assets and broadcasts SSE app events":
+    let repoRoot = parentDir(parentDir(parentDir(currentSourcePath())))
+    var srv = startObsServer(0, repoRoot)
+    check srv.running and srv.port > 0
+    defer: srv.stopObsServer()
+
+    # Check /obs-api/rrweb.js
+    let cJs = newSocket()
+    cJs.connect("127.0.0.1", Port(srv.port))
+    cJs.send("GET /obs-api/rrweb.js HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
+    for _ in 0 ..< 5:
+      srv.pollObsServer("{}")
+      sleep(10)
+    let jsStatus = cJs.recvLine(timeout = 1500)
+    let jsCt = cJs.recvLine(timeout = 1500)
+    cJs.close()
+    check jsStatus.startsWith("HTTP/1.1 200 OK")
+    check "text/javascript" in jsCt
+
+    # Check /obs-api/events SSE stream receives broadcastObsAppEvent
+    let cSse = newSocket()
+    cSse.connect("127.0.0.1", Port(srv.port))
+    cSse.send("GET /obs-api/events HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
+    for _ in 0 ..< 5:
+      srv.pollObsServer("{}")
+      sleep(10)
+    var initBuf = ""
+    for _ in 0 ..< 10:
+      let ln = cSse.recvLine(timeout = 1500)
+      initBuf.add(ln & "\n")
+      if ln == "data: 11": break
+    check "event: ver" in initBuf
+    srv.broadcastObsAppEvent("main", """{"type":4,"data":{"href":"http://test"}}""")
+    let blankLn = cSse.recvLine(timeout = 1500)
+    let evLn = cSse.recvLine(timeout = 1500)
+    let dataLn = cSse.recvLine(timeout = 1500)
+    cSse.close()
+    discard blankLn
+    check "event: app" in evLn
+    check """"name":"main"""" in dataLn
+
+  test "PoB Lua Host handles missing dll gracefully and LiveHitItem holds hideoutToken in memory":
+    var h: PobLuaHost
+    check not bootPobLuaHost(h, getTempDir() / "nonexistent_pob2_dir", getTempDir())
+    check "POB2_MISSING" in h.lastError
+    let hit = LiveHitItem(id: "k1", name: "Item", hideoutToken: "secret-tok-123")
+    check hit.hideoutToken == "secret-tok-123"
+    check activeTradeCookie("POESESSID=fallback").len > 0

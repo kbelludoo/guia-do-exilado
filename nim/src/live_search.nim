@@ -18,6 +18,8 @@ type
     price*: string
     account*: string
     whisper*: string
+    hideoutToken*: string ## kept only in Nim memory, never sent to renderer
+    tokenExpMs*: int64
 
   LiveSearchEntry* = object
     uid*: int
@@ -183,6 +185,7 @@ proc fetchLiveItems*(host, league, searchId: string, ids: seq[string], tradeCook
         let cur = if pr != nil and pr.hasKey("currency"): pr["currency"].getStr("") else: ""
         let acc = if lst{"account"} != nil and lst{"account"}.hasKey("name"): lst["account"]["name"].getStr("") else: ""
         let wh = if lst != nil and lst.hasKey("whisper"): lst["whisper"].getStr("") else: ""
+        let hTok = if lst != nil and lst.hasKey("hideout_token"): lst["hideout_token"].getStr("") else: ""
         let nm = if it != nil and it.hasKey("name") and it["name"].getStr("").len > 0: it["name"].getStr("")
                  elif it != nil and it.hasKey("typeLine"): it["typeLine"].getStr("")
                  else: "Item"
@@ -192,6 +195,7 @@ proc fetchLiveItems*(host, league, searchId: string, ids: seq[string], tradeCook
           price: if cur.len > 0: formatFloat(amt, ffDecimal, 1) & " " & cur else: "s/ preço",
           account: acc,
           whisper: wh,
+          hideoutToken: hTok,
         ))
   except CatchableError:
     discard

@@ -1,16 +1,20 @@
-## Lightweight local HTTP server for OBS Browser Source (GET / and GET /state.json).
-## Non-blocking accept/serve on 127.0.0.1 using std/nativesockets.
+## Full OBS Browser Source & rrweb DOM Mirror server over 127.0.0.1.
+## Serves GET /, /state.json, /app/*, /obs-api/rrweb.js, /obs-api/rrweb.css, and SSE GET /obs-api/events.
 
-import std/[nativesockets, net, json, strutils]
-import campaign
+import std/[nativesockets, net, os, json, strutils]
+import campaign, win32
 
 type
   ObsServer* = object
     sock*: Socket
     port*: int
     running*: bool
+    repoRoot*: string
+    sseClients*: seq[Socket]
+    lastPingMs*: uint64
+    onClientConnect*: proc()
 
-proc startObsServer*(port = 43120): ObsServer =
+proc startObsServer*(port = 43120, repoRoot = ""): ObsServer =
   try:
     let s = newSocket(AF_INET, SOCK_STREAM, IPPROTO_TCP)
     s.setSockOpt(OptReuseAddr, true)
@@ -18,17 +22,38 @@ proc startObsServer*(port = 43120): ObsServer =
     s.listen()
     s.getFd().setBlocking(false)
     let (_, actualPort) = s.getLocalAddr()
-    result = ObsServer(sock: s, port: int(actualPort), running: true)
+    result = ObsServer(sock: s, port: int(actualPort), running: true, repoRoot: repoRoot, lastPingMs: GetTickCount64())
   except CatchableError:
     result.running = false
 
 proc stopObsServer*(srv: var ObsServer) =
+  for c in srv.sseClients:
+    try: c.close() except CatchableError: discard
+  srv.sseClients.setLen(0)
   if srv.running and srv.sock != nil:
-    try:
-      srv.sock.close()
-    except CatchableError:
-      discard
+    try: srv.sock.close() except CatchableError: discard
   srv.running = false
+
+proc broadcastObsRaw*(srv: var ObsServer, chunk: string) =
+  var i = srv.sseClients.len - 1
+  while i >= 0:
+    try:
+      srv.sseClients[i].send(chunk)
+    except CatchableError:
+      try: srv.sseClients[i].close() except CatchableError: discard
+      srv.sseClients.delete(i)
+    dec i
+
+proc broadcastObsScreen*(srv: var ObsServer, w, h: int32) =
+  srv.broadcastObsRaw("event: screen\ndata: " & $(%*{"w": w, "h": h}) & "\n\n")
+
+proc broadcastObsLayer*(srv: var ObsServer, name: string, x, y, w, h: int32, z = 1) =
+  srv.broadcastObsRaw("event: layer\ndata: " & $(%*{"name": name, "x": x, "y": y, "w": w, "h": h, "z": z}) & "\n\n")
+
+proc broadcastObsAppEvent*(srv: var ObsServer, layerName, payloadJson: string) =
+  if srv.sseClients.len == 0: return
+  let p = if payloadJson.len > 1: payloadJson else: "{}"
+  srv.broadcastObsRaw("event: app\ndata: {\"name\":" & $(%layerName) & ",\"event\":" & p & "}\n\n")
 
 proc buildStateJson*(prog: CampaignProgress, data: CampaignData, elapsedStr: string): string =
   let actNum = if prog.currentAreaId.len > 0: areaAct(data, prog.currentAreaId) else: 1
@@ -49,6 +74,27 @@ proc buildStateJson*(prog: CampaignProgress, data: CampaignData, elapsedStr: str
     "deaths": prog.deaths,
     "elapsed": elapsedStr,
   })
+
+proc obsMimeFor(path: string): string =
+  let low = path.toLowerAscii()
+  if low.endsWith(".html"): "text/html; charset=utf-8"
+  elif low.endsWith(".js"): "text/javascript; charset=utf-8"
+  elif low.endsWith(".css"): "text/css; charset=utf-8"
+  elif low.endsWith(".json"): "application/json; charset=utf-8"
+  elif low.endsWith(".png"): "image/png"
+  elif low.endsWith(".webp"): "image/webp"
+  elif low.endsWith(".svg"): "image/svg+xml"
+  elif low.endsWith(".woff2"): "font/woff2"
+  elif low.endsWith(".woff"): "font/woff"
+  else: "application/octet-stream"
+
+proc sendObsSimple(client: Socket, status, ctype, body: string) =
+  let resp = "HTTP/1.1 " & status & "\r\nContent-Type: " & ctype &
+             "\r\nAccess-Control-Allow-Origin: *\r\nCache-Control: no-store" &
+             "\r\nX-Content-Type-Options: nosniff" &
+             "\r\nContent-Length: " & $body.len &
+             "\r\nConnection: close\r\n\r\n" & body
+  client.send(resp)
 
 const ObsHtmlPage = """<!doctype html>
 <html><head><meta charset="utf-8"><style>
@@ -73,28 +119,62 @@ document.getElementById('meta').textContent=(d.character||'Exilado')+' · Nv '+d
 
 proc pollObsServer*(srv: var ObsServer, stateJson: string) =
   if not srv.running or srv.sock == nil: return
-  for _ in 0 ..< 4:
+  let nowMs = GetTickCount64()
+  if srv.sseClients.len > 0 and nowMs - srv.lastPingMs >= 15000'u64:
+    srv.lastPingMs = nowMs
+    srv.broadcastObsRaw(": ping\n\n")
+
+  for _ in 0 ..< 8:
     var client: Socket
     try:
       srv.sock.accept(client)
     except OSError:
       break
     if client == nil: break
+    var keepAlive = false
     try:
       client.getFd().setBlocking(true)
       let reqLine = client.recvLine(timeout = 150)
-      # Drain remaining headers briefly
       for _ in 0 ..< 16:
         let hl = client.recvLine(timeout = 30)
         if hl.len == 0 or hl == "\r\n": break
-      let isJson = "/state.json" in reqLine
-      let body = if isJson: stateJson else: ObsHtmlPage
-      let ctype = if isJson: "application/json; charset=utf-8" else: "text/html; charset=utf-8"
-      let resp = "HTTP/1.1 200 OK\r\nContent-Type: " & ctype &
-                 "\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: " & $body.len &
-                 "\r\nConnection: close\r\n\r\n" & body
-      client.send(resp)
+      let parts = reqLine.strip().split(' ')
+      let rawUrl = if parts.len >= 2: parts[1] else: "/"
+      let pathOnly = rawUrl.split('?')[0]
+
+      if pathOnly == "/obs-api/events":
+        let hdr = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n" &
+                  "Cache-Control: no-store\r\nConnection: keep-alive\r\n" &
+                  "Access-Control-Allow-Origin: *\r\n\r\n" &
+                  "event: ver\ndata: 11\n\n"
+        client.send(hdr)
+        client.getFd().setBlocking(false)
+        srv.sseClients.add(client)
+        keepAlive = true
+        if srv.onClientConnect != nil:
+          srv.onClientConnect()
+      elif pathOnly == "/obs-api/rrweb.js" or pathOnly == "/obs-api/rrweb.css":
+        let isJs = pathOnly.endsWith(".js")
+        let fn = if isJs: "rrweb.min.js" else: "rrweb.css"
+        let fp = srv.repoRoot / "main" / "src" / "server" / "vendor" / fn
+        if fileExists(fp):
+          sendObsSimple(client, "200 OK", if isJs: "text/javascript; charset=utf-8" else: "text/css; charset=utf-8", readFile(fp))
+        else:
+          sendObsSimple(client, "404 Not Found", "text/plain", "Not Found")
+      elif pathOnly.startsWith("/app/") and ".." notin pathOnly:
+        var rel = pathOnly[5 .. ^1]
+        if rel.len == 0: rel = "index.html"
+        let fp = srv.repoRoot / "dist" / "guia-do-exilado" / "browser" / rel.replace("/", $DirSep)
+        if fileExists(fp):
+          sendObsSimple(client, "200 OK", obsMimeFor(fp), readFile(fp))
+        else:
+          sendObsSimple(client, "404 Not Found", "text/plain", "Not Found")
+      elif pathOnly == "/state.json":
+        sendObsSimple(client, "200 OK", "application/json; charset=utf-8", stateJson)
+      else:
+        sendObsSimple(client, "200 OK", "text/html; charset=utf-8", ObsHtmlPage)
     except CatchableError:
       discard
     finally:
-      try: client.close() except CatchableError: discard
+      if not keepAlive:
+        try: client.close() except CatchableError: discard

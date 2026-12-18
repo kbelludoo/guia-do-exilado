@@ -176,6 +176,10 @@ type
     lParam*: LPARAM
     iImage*: int32
 
+  DATA_BLOB* {.pure.} = object
+    cbData*: DWORD
+    pbData*: ptr byte
+
 const
   WS_POPUP* = 0x80000000'u32
   WS_THICKFRAME* = 0x00040000'u32
@@ -345,7 +349,36 @@ proc CoInitializeEx*(pvReserved: pointer, dwCoInit: DWORD): int32 {.importc, std
 proc CoUninitialize*() {.importc, stdcall, dynlib: "ole32".}
 proc CoTaskMemFree*(pv: pointer) {.importc, stdcall, dynlib: "ole32".}
 proc Beep*(dwFreq, dwDuration: DWORD): BOOL {.importc, stdcall, dynlib: "kernel32".}
+proc LocalFree*(hMem: pointer): pointer {.importc, stdcall, dynlib: "kernel32".}
+proc SetDllDirectoryW*(lpPathName: WideCString): BOOL {.importc, stdcall, dynlib: "kernel32".}
 proc PlaySoundW*(pszSound: WideCString, hmod: HINSTANCE, fdwSound: DWORD): BOOL {.importc, stdcall, dynlib: "winmm".}
+
+# ---- crypt32 (DPAPI) ----
+const CRYPTPROTECT_UI_FORBIDDEN* = 0x1'u32
+proc CryptProtectData*(pDataIn: ptr DATA_BLOB, szDataDescr: WideCString, pOptionalEntropy: ptr DATA_BLOB,
+                       pvReserved, pPromptStruct: pointer, dwFlags: DWORD, pDataOut: ptr DATA_BLOB): BOOL {.importc, stdcall, dynlib: "crypt32".}
+proc CryptUnprotectData*(pDataIn: ptr DATA_BLOB, ppszDataDescr: ptr WideCString, pOptionalEntropy: ptr DATA_BLOB,
+                         pvReserved, pPromptStruct: pointer, dwFlags: DWORD, pDataOut: ptr DATA_BLOB): BOOL {.importc, stdcall, dynlib: "crypt32".}
+
+proc dpapiEncrypt*(plain: string): string =
+  if plain.len == 0: return ""
+  var inCopy = plain
+  var blobIn = DATA_BLOB(cbData: DWORD(inCopy.len), pbData: cast[ptr byte](addr inCopy[0]))
+  var blobOut: DATA_BLOB
+  if CryptProtectData(addr blobIn, nil, nil, nil, nil, CRYPTPROTECT_UI_FORBIDDEN, addr blobOut) != 0 and blobOut.pbData != nil:
+    defer: discard LocalFree(blobOut.pbData)
+    result = newString(int(blobOut.cbData))
+    copyMem(addr result[0], blobOut.pbData, int(blobOut.cbData))
+
+proc dpapiDecrypt*(cipher: string): string =
+  if cipher.len == 0: return ""
+  var inCopy = cipher
+  var blobIn = DATA_BLOB(cbData: DWORD(inCopy.len), pbData: cast[ptr byte](addr inCopy[0]))
+  var blobOut: DATA_BLOB
+  if CryptUnprotectData(addr blobIn, nil, nil, nil, nil, CRYPTPROTECT_UI_FORBIDDEN, addr blobOut) != 0 and blobOut.pbData != nil:
+    defer: discard LocalFree(blobOut.pbData)
+    result = newString(int(blobOut.cbData))
+    copyMem(addr result[0], blobOut.pbData, int(blobOut.cbData))
 
 # ---- psapi ----
 proc K32GetProcessMemoryInfo*(hProcess: HANDLE, ppsmemCounters: ptr PROCESS_MEMORY_COUNTERS, cb: DWORD): BOOL {.importc, stdcall, dynlib: "kernel32".}

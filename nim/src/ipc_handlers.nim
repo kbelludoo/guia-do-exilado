@@ -2,7 +2,7 @@
 ## of main/src/preload.cjs for Guia do Exilado Nim + WebView2.
 
 import std/[os, strutils, json, times, tables]
-import win32, config, campaign, item_parser, trade_client, pob_bridge
+import win32, config, campaign, item_parser, trade_client, pob_bridge, pob_lua_host, trade_auth
 import lootfilter, live_search, tree_overlay, overlay_ui, overlay_windows
 
 type
@@ -26,6 +26,8 @@ var
   gPobPresetsCache*: seq[string]
   gOnOpenMainRequested*: proc() = nil
   gOnHudCommandRequested*: proc(cmdJson: string) = nil
+  gOnObsAppEvent*: proc(layerName, payloadJson: string) = nil
+  gOnCookieProbe*: proc() = nil
 
 const
   MaxBusEvents = 256
@@ -244,6 +246,13 @@ proc handleIpcRequest*(meth, urlPath, reqBody: string, st: var OverlayState,
   if meth == "GET" and urlPath == "/api/obs/status":
     return (true, "200 OK", $(%*{"running": (st.obsPort > 0), "port": st.obsPort}))
   if meth == "POST" and urlPath == "/api/obs/app-event":
+    try:
+      let j = parseJson(reqBody)
+      let lname = j{"name"}.getStr("main")
+      let evJson = if j.hasKey("event"): $j["event"] else: reqBody
+      if gOnObsAppEvent != nil: gOnObsAppEvent(lname, evJson)
+    except CatchableError:
+      if gOnObsAppEvent != nil: gOnObsAppEvent("main", reqBody)
     return (true, "200 OK", okTrue)
   if meth == "POST" and urlPath == "/api/env/key-capture":
     try:
@@ -465,6 +474,16 @@ proc handleIpcRequest*(meth, urlPath, reqBody: string, st: var OverlayState,
     if fp.len > 0 and fileExists(fp):
       try:
         let raw = readFile(fp)
+        let curJson = parseJson(raw)
+        let srcUrl = curJson{"source"}{"url"}.getStr("")
+        if srcUrl.startsWith("https://"):
+          let fresh = importBuildUrl(srcUrl)
+          if fresh.nodes.len > 0 and treeToFollow != nil:
+            let fj = treeToFollow(fresh, curJson{"id"}.getStr("nim-refreshed"))
+            writeFile(fp, $fj)
+            pushEvent("follow:changed", $fj)
+            let changed = ($fj != raw)
+            return (true, "200 OK", """{"ok":true,"data":{"build":""" & $fj & ""","changed":""" & $changed & "}}")
         return (true, "200 OK", """{"ok":true,"data":{"build":""" & raw & ""","changed":false}}""")
       except CatchableError: discard
     return (true, "200 OK", """{"ok":false,"error":"not-found"}""")
@@ -598,26 +617,30 @@ proc handleIpcRequest*(meth, urlPath, reqBody: string, st: var OverlayState,
     except CatchableError:
       return (true, "200 OK", """{"ok":false,"result":"failed"}""")
   if meth == "POST" and urlPath == "/api/price/open-check":
-    discard ShellExecuteW(nil, newWideCString("open"), newWideCString("https://www.pathofexile.com/trade2"), nil, nil, SW_SHOW)
+    openTradeCheck()
     return (true, "200 OK", okTrue)
   if meth == "POST" and urlPath == "/api/price/log-unmatched":
     return (true, "200 OK", okTrue)
   if meth == "GET" and urlPath == "/api/trade/auth-status":
-    let auth = st.cfg.tradeCookie.len > 0 or gTradeAuthLoggedIn
-    return (true, "200 OK", $(%*{"ok": true, "data": {"loggedIn": auth, "authenticated": auth, "account": gTradeAuthAccount}}))
+    let auth = gAuthLoggedIn or st.cfg.tradeCookie.len > 0
+    return (true, "200 OK", $(%*{"ok": true, "data": {"loggedIn": auth, "authenticated": auth, "account": gAuthAccount, "dpapi": fileExists(authDpapiPath())}}))
   if meth == "POST" and urlPath == "/api/trade/auth-login":
-    discard ShellExecuteW(nil, newWideCString("open"), newWideCString("https://www.pathofexile.com/login"), nil, nil, SW_SHOW)
-    return (true, "200 OK", $(%*{"ok": true, "data": {"loggedIn": (st.cfg.tradeCookie.len > 0), "account": gTradeAuthAccount}}))
+    openTradeLogin()
+    return (true, "200 OK", $(%*{"ok": true, "opening": true, "data": {"loggedIn": gAuthLoggedIn, "account": gAuthAccount}}))
   if meth == "POST" and urlPath == "/api/trade/auth-logout":
+    logoutTradeAuth()
     gTradeAuthLoggedIn = false
     gTradeAuthAccount = ""
     st.cfg.tradeCookie = ""
     saveConfig(st.cfg, st.repoRoot)
     return (true, "200 OK", """{"ok":true,"data":{"loggedIn":false,"account":""}}""")
+  if meth == "GET" and urlPath == "/api/trade/cookie-probe":
+    if gOnCookieProbe != nil: gOnCookieProbe()
+    return (true, "200 OK", $(%*{"ok": true, "lastHr": gAuthLastHr, "cookieCount": gAuthLastCookieCount, "authWinOpen": gAuthOpen}))
 
   # ---- PoB / PoB2 / PoB Trader ----
   if meth == "GET" and urlPath == "/api/pob/status":
-    return (true, "200 OK", $(%*{"state": "idle", "running": false, "pid": newJNull(), "pobPath": st.pobStatus.pobDir, "buildPath": (if st.pobStatus.buildsFound.len > 0: st.pobStatus.buildsFound[0] else: ""), "lastError": ""}))
+    return (true, "200 OK", $(%*{"state": (if gPobLuaHost.booted: "ready" else: "idle"), "running": gPobLuaHost.booted, "luaDll": gPobLuaHost.luaDllPath, "pid": newJNull(), "pobPath": st.pobStatus.pobDir, "buildPath": (if st.pobStatus.buildsFound.len > 0: st.pobStatus.buildsFound[0] else: ""), "lastError": gPobLuaHost.lastError}))
   if meth == "POST" and urlPath == "/api/pob/discover":
     st.pobStatus = findPob2Installation()
     return (true, "200 OK", $(%*{"ok": st.pobStatus.installed, "data": {"found": st.pobStatus.installed, "pobPath": st.pobStatus.pobDir, "builds": st.pobStatus.buildsFound}}))
@@ -662,19 +685,32 @@ proc handleIpcRequest*(meth, urlPath, reqBody: string, st: var OverlayState,
       let j = parseJson(reqBody)
       let p = j{"buildPath"}.getStr("")
       if p.len > 0 and fileExists(p):
+        if st.pobStatus.installed and bootPobLuaHost(gPobLuaHost, st.pobStatus.pobDir, st.repoRoot):
+          let lr = gPobLuaHost.dispatchLuaRpc("load_build", $(%*{"path": p}))
+          if lr.ok:
+            return (true, "200 OK", lr.rawJson)
         st.treePlan = if p.toLowerAscii().endsWith(".build"): loadPoe2BuildFile(p, max(1, st.progress.characterLevel))
                       else: importPobXml(readFile(p))
         return (true, "200 OK", $(%*{"ok": true, "data": {"title": st.treePlan.title}}))
     except CatchableError: discard
     return (true, "200 OK", """{"ok":false,"error":"not-found"}""")
   if meth == "GET" and urlPath == "/api/pob/list-presets":
+    if gPobLuaHost.booted:
+      let lr = gPobLuaHost.dispatchLuaRpc("list_presets", "{}")
+      if lr.ok: return (true, "200 OK", lr.rawJson)
     return (true, "200 OK", $(%*{"ok": true, "presets": gPobPresetsCache}))
   if meth == "POST" and urlPath == "/api/pob/set-preset":
+    if gPobLuaHost.booted:
+      let lr = gPobLuaHost.dispatchLuaRpc("set_preset", reqBody)
+      if lr.ok: return (true, "200 OK", lr.rawJson)
     return (true, "200 OK", """{"ok":true}""")
   if meth == "POST" and urlPath == "/api/pob/evaluate":
     try:
       let j = parseJson(reqBody)
       let raw = j{"itemText"}.getStr("")
+      if st.pobStatus.installed and bootPobLuaHost(gPobLuaHost, st.pobStatus.pobDir, st.repoRoot):
+        let lr = gPobLuaHost.dispatchLuaRpc("evaluate_item", $(%*{"itemText": raw}))
+        if lr.ok and lr.rawJson.len > 2: return (true, "200 OK", lr.rawJson)
       let pobEv = evaluateItemWithPob(st.pobStatus, st.repoRoot, raw)
       if pobEv.ok:
         return (true, "200 OK", $(%*{"ok": true, "data": {"verdict": pobEv.verdict.verdict, "delta": pobEv.verdict.scoreDelta, "reasons": pobEv.verdict.reasons}}))
@@ -709,14 +745,23 @@ proc handleIpcRequest*(meth, urlPath, reqBody: string, st: var OverlayState,
     for n in st.treePlan.nodes: nodes.add(%*{"id": n.id, "x": n.x, "y": n.y, "name": n.name})
     return (true, "200 OK", $(%*{"ok": true, "data": {"nodes": nodes, "title": st.treePlan.title}}))
   if meth == "POST" and urlPath == "/api/pob-trader/meta":
-    return (true, "200 OK", $(%*{"ok": true, "data": {"slots": ["Weapon 1", "Weapon 2", "Helmet", "Body Armour", "Gloves", "Boots", "Belt", "Amulet", "Ring 1", "Ring 2"], "installed": st.pobStatus.installed}}))
+    if gPobLuaHost.booted:
+      let lr = gPobLuaHost.dispatchLuaRpc("trader_get_meta", reqBody)
+      if lr.ok: return (true, "200 OK", lr.rawJson)
+    return (true, "200 OK", $(%*{"ok": true, "data": {"slots": ["Weapon 1", "Weapon 2", "Helmet", "Body Armour", "Gloves", "Boots", "Belt", "Amulet", "Ring 1", "Ring 2"], "installed": st.pobStatus.installed, "luaBooted": gPobLuaHost.booted}}))
   if meth == "POST" and urlPath == "/api/pob-trader/detect-slot":
+    if gPobLuaHost.booted:
+      let lr = gPobLuaHost.dispatchLuaRpc("trader_detect_slot", reqBody)
+      if lr.ok: return (true, "200 OK", lr.rawJson)
     try:
       let j = parseJson(reqBody)
       return (true, "200 OK", $(%*{"ok": true, "data": {"slotName": detectItemSlot(j{"itemText"}.getStr(""))}}))
     except CatchableError:
       return (true, "200 OK", """{"ok":true,"data":{"slotName":"Weapon 1"}}""")
   if meth == "POST" and urlPath == "/api/pob-trader/slot-mods":
+    if gPobLuaHost.booted:
+      let lr = gPobLuaHost.dispatchLuaRpc("trader_list_slot_mods", reqBody)
+      if lr.ok: return (true, "200 OK", lr.rawJson)
     return (true, "200 OK", """{"ok":true,"data":{"mods":[]}}""")
   if meth == "POST" and urlPath == "/api/pob-trader/search-upgrades":
     try:
@@ -764,8 +809,35 @@ proc handleIpcRequest*(meth, urlPath, reqBody: string, st: var OverlayState,
     except CatchableError as e:
       return (true, "200 OK", $(%*{"ok": false, "error": e.msg}))
   if meth == "POST" and urlPath == "/api/live/add-query":
-    let ls = loadLiveStateJson(st)
-    return (true, "200 OK", """{"ok":false,"error":"login-required","data":""" & ls & "}")
+    let ck = activeTradeCookie(st.cfg.tradeCookie)
+    if ck.len == 0:
+      let ls = loadLiveStateJson(st)
+      return (true, "200 OK", """{"ok":false,"error":"login-required","data":""" & ls & "}")
+    try:
+      let j = parseJson(reqBody)
+      let league = j{"league"}.getStr(st.cfg.league)
+      let qJson = if j.hasKey("query"): $j["query"] else: "{}"
+      if st.liveEntries.len >= 10:
+        return (true, "200 OK", """{"ok":false,"error":"limit"}""")
+      let hdrs = "Content-Type: application/json\r\nAccept: application/json\r\nCookie: " & ck & "\r\n"
+      let resp = httpRequest("POST", "www.pathofexile.com", "/api/trade2/search/poe2/" & urlEnc(league), hdrs, qJson, 10000)
+      if resp.statusCode == 200:
+        let rj = parseJson(resp.body)
+        let sid = rj{"id"}.getStr("")
+        if sid.len >= 4:
+          var entry = LiveSearchEntry(info: LiveLinkInfo(valid: true, host: "www.pathofexile.com", league: league, searchId: sid, queryJson: qJson))
+          if connectLiveSocket(entry, ck):
+            st.liveEntries.add(entry)
+            let idx = st.liveEntries.high
+            startLiveReader(st.liveEntries[idx], idx)
+          else:
+            st.liveEntries.add(entry)
+          let ls = loadLiveStateJson(st)
+          pushEvent("live:state", ls)
+          return (true, "200 OK", """{"ok":true,"data":""" & ls & "}")
+      return (true, "200 OK", $(%*{"ok": false, "error": "Trade HTTP " & $resp.statusCode, "status": resp.statusCode}))
+    except CatchableError as e:
+      return (true, "200 OK", $(%*{"ok": false, "error": e.msg}))
   if meth == "POST" and urlPath == "/api/live/renew":
     try:
       let j = parseJson(reqBody)
@@ -802,7 +874,27 @@ proc handleIpcRequest*(meth, urlPath, reqBody: string, st: var OverlayState,
     pushEvent("live:state", ls)
     return (true, "200 OK", """{"ok":true,"data":""" & ls & "}")
   if meth == "POST" and urlPath == "/api/live/travel":
-    return (true, "200 OK", """{"ok":false,"error":"login-required"}""")
+    let ck = activeTradeCookie(st.cfg.tradeCookie)
+    if ck.len == 0:
+      return (true, "200 OK", """{"ok":false,"error":"login-required"}""")
+    try:
+      let j = parseJson(reqBody)
+      let key = j{"key"}.getStr("")
+      var hTok = ""
+      for e in st.liveEntries:
+        for h in e.recentHits:
+          if h.id == key and h.hideoutToken.len > 0:
+            hTok = h.hideoutToken
+            break
+      if hTok.len == 0:
+        return (true, "200 OK", """{"ok":false,"error":"no-token"}""")
+      let hdrs = "Content-Type: application/json\r\nCookie: " & ck & "\r\n"
+      let resp = httpRequest("POST", "www.pathofexile.com", "/api/trade2/whisper", hdrs, $(%*{"token": hTok}), 10000)
+      if resp.statusCode == 200:
+        return (true, "200 OK", """{"ok":true,"data":true}""")
+      return (true, "200 OK", $(%*{"ok": false, "error": "Travel HTTP " & $resp.statusCode, "status": resp.statusCode}))
+    except CatchableError as e:
+      return (true, "200 OK", $(%*{"ok": false, "error": e.msg}))
   if meth == "POST" and urlPath == "/api/live/whisper":
     try:
       let j = parseJson(reqBody)
