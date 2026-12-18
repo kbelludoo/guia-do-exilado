@@ -792,7 +792,7 @@ const NimBridgeJs = """(function(){
       },
     },
     update: {
-      get: async () => getJson('/api/update/get', { available: false, version: '0.9.4-nim.6' }),
+      get: async () => getJson('/api/update/get', { available: false, version: '0.9.4-nim.7' }),
       check: async () => postJson('/api/update/check', {}),
       install: async () => postJson('/api/update/install', {}),
       onStatus: on('update:status'),
@@ -1316,9 +1316,6 @@ proc pollWebUiServer*(srv: var WebUiServer, st: var OverlayState, onAction: WebA
         sendHttpResponse(client, "200 OK", "text/html; charset=utf-8", Poe2KitHtmlPage)
       elif meth == "GET" and urlPath == "/boss-alert":
         sendHttpResponse(client, "200 OK", "text/html; charset=utf-8", BossAlertHtmlPage)
-      elif meth == "GET" and urlPath == "/__scrape-test":
-        let html = "<!doctype html><html><head><title>ScrapeTest</title></head><body><div id='app'>loading</div><script>setTimeout(()=>{document.getElementById('app').innerHTML='<a class=\"node-101\"></a><a class=\"node-202\"></a><a class=\"node-303\"></a><a class=\"node-404\"></a><a class=\"node-505\"></a><a class=\"node-606\"></a>';},50);</script></body></html>"
-        sendHttpResponse(client, "200 OK", "text/html; charset=utf-8", html)
       elif meth == "GET" and urlPath == "/api/state":
         sendHttpResponse(client, "200 OK", "application/json; charset=utf-8", buildUiStateJson(st))
       elif meth == "POST" and urlPath == "/api/hud-state":

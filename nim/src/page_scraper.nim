@@ -73,7 +73,7 @@ proc scraperDataDir(): string =
   if ad.len > 0: ad / "guia-do-exilado" / "scraper_wv2"
   else: getAppDir() / "scraper_wv2"
 
-proc scrapePageHiddenWebView2*(rawUrl: string, timeoutMs = 14000, allowLocalTest = false): ScrapedPage =
+proc scrapePageHiddenWebView2*(rawUrl: string, timeoutMs = 14000, allowLocalTest = false, interactiveCf = true): ScrapedPage =
   if not isAllowedBuildScrapeUrl(rawUrl, allowLocalTest):
     result.error = "Host não permitido para scraping: " & rawUrl
     return
@@ -116,10 +116,11 @@ proc scrapePageHiddenWebView2*(rawUrl: string, timeoutMs = 14000, allowLocalTest
   var bestUrl = rawUrl
   var bestTitle = ""
   var sawCf = false
+  var shownForCf = false
   let startMs = GetTickCount64()
-  let maxMs = uint64(max(2000, timeoutMs))
+  var deadlineMs = startMs + uint64(max(2000, timeoutMs))
 
-  while not done and (GetTickCount64() - startMs) < maxMs:
+  while not done and GetTickCount64() < deadlineMs:
     var msg: MSG
     while PeekMessageW(addr msg, nil, 0, 0, PmRemove) != 0:
       discard TranslateMessage(addr msg)
@@ -151,7 +152,22 @@ proc scrapePageHiddenWebView2*(rawUrl: string, timeoutMs = 14000, allowLocalTest
           if u.len > 0: bestUrl = u
           let t = outer{"title"}.getStr("")
           if t.len > 0: bestTitle = t
-          if outer{"cf"}.getBool(false): sawCf = true
+          if outer{"cf"}.getBool(false):
+            sawCf = true
+            if interactiveCf and not shownForCf:
+              let sw = max(1000'i32, GetSystemMetrics(0))
+              let sh = max(760'i32, GetSystemMetrics(1))
+              let cx = max(0'i32, (sw - 1000'i32) div 2)
+              let cy = max(0'i32, (sh - 760'i32) div 2)
+              discard SetWindowPos(hwnd, HWND_TOPMOST, cx, cy, 1000, 760, SWP_SHOWWINDOW)
+              discard ShowWindow(hwnd, SW_SHOWNORMAL)
+              discard SetForegroundWindow(hwnd)
+              resizeWebView2(wv[])
+              shownForCf = true
+              deadlineMs = GetTickCount64() + 90_000'u64
+          elif shownForCf:
+            discard ShowWindow(hwnd, SW_HIDE)
+            shownForCf = false
           if outer{"ready"}.getBool(false):
             done = true
         except CatchableError:

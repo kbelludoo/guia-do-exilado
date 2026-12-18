@@ -4,6 +4,13 @@
 import std/[strutils, json, times]
 import win32, inflate_pure
 
+const
+  LiveRunMs* = 60'i64 * 60'i64 * 1000'i64
+  LiveWarnMs* = 2'i64 * 60'i64 * 1000'i64
+  LiveStableMs* = 2'i64 * 60'i64 * 1000'i64
+  LiveMaxRetries* = 6
+  LiveRetryDelaysMs* = [5000'i64, 15000'i64, 30000'i64, 60000'i64]
+
 type
   LiveLinkInfo* = object
     valid*: bool
@@ -41,6 +48,12 @@ type
     wsConn*: HINTERNET
     wsHandle*: HINTERNET
     hitsReceived*: int
+    expiresAtMs*: int64
+    openedAtMs*: int64
+    nextRetryAtMs*: int64
+    retries*: int
+    warnSent*: bool
+    pausedReason*: string
     lastItemIds*: seq[string]
     recentHits*: seq[LiveHitItem]
 
@@ -170,7 +183,13 @@ proc connectLiveSocket*(entry: var LiveSearchEntry, tradeCookie = ""): bool =
   if entry.uid == 0:
     entry.uid = gNextLiveUid
     inc gNextLiveUid
+  let nowMs = int64(epochTime() * 1000.0)
   entry.active = true
+  entry.openedAtMs = nowMs
+  entry.expiresAtMs = nowMs + LiveRunMs
+  entry.nextRetryAtMs = 0
+  entry.warnSent = false
+  entry.pausedReason = ""
   entry.status = "Conectado (" & entry.info.host & ")"
   true
 
@@ -268,6 +287,7 @@ proc parseLiveMessage*(entry: var LiveSearchEntry, jsonText: string): seq[string
 
 proc pollLiveChannel*(entries: var seq[LiveSearchEntry], tradeCookie = ""): tuple[changed: bool, newHits: int] =
   if not gLiveChanReady: return (false, 0)
+  let nowMs = int64(epochTime() * 1000.0)
   while true:
     let got = gLiveChan.tryRecv()
     if not got.dataAvailable: break
@@ -277,7 +297,18 @@ proc pollLiveChannel*(entries: var seq[LiveSearchEntry], tradeCookie = ""): tupl
       if entries[i].uid == msg.uid:
         if msg.closed:
           entries[i].active = false
-          entries[i].status = "Desconectado"
+          if entries[i].pausedReason.len == 0:
+            if entries[i].openedAtMs > 0 and (nowMs - entries[i].openedAtMs) >= LiveStableMs:
+              entries[i].retries = 0
+            if entries[i].retries < LiveMaxRetries:
+              let dIdx = min(entries[i].retries, LiveRetryDelaysMs.high)
+              entries[i].nextRetryAtMs = nowMs + LiveRetryDelaysMs[dIdx]
+              entries[i].status = "Reconectando..."
+            else:
+              entries[i].pausedReason = "failed"
+              entries[i].status = "Pausada (erro de conexão)"
+          else:
+            entries[i].status = "Desconectado"
         else:
           let newIds = parseLiveMessage(entries[i], msg.rawMsg)
           if newIds.len > 0:
@@ -296,18 +327,25 @@ proc pollLiveChannel*(entries: var seq[LiveSearchEntry], tradeCookie = ""): tupl
 proc buildLiveCardPayloadJson*(entries: seq[LiveSearchEntry], dismissed: seq[string],
                                sound = true, volume = 0.6): string =
   var searches = newJArray()
+  var warnings = newJArray()
   var allRows: seq[JsonNode] = @[]
+  let nowMs = int64(epochTime() * 1000.0)
   for e in entries:
+    let nm = if e.info.searchId.len > 0: e.info.searchId else: e.info.league
     searches.add(%*{
       "id": $e.uid,
-      "name": if e.info.searchId.len > 0: e.info.searchId else: e.info.league,
+      "name": nm,
       "league": e.info.league,
       "searchId": e.info.searchId,
       "status": if e.active: "live" else: "paused",
+      "reason": e.pausedReason,
       "found": e.hitsReceived,
-      "expiresAt": 0,
+      "expiresAt": e.expiresAtMs,
       "maxPrice": newJNull(),
     })
+    let wKey = "warn:" & $e.uid & ":" & $e.expiresAtMs
+    if e.active and e.expiresAtMs > 0 and (e.expiresAtMs - nowMs) <= LiveWarnMs + 5000 and wKey notin dismissed:
+      warnings.add(%*{"id": $e.uid, "name": nm, "expiresAt": e.expiresAtMs})
     for h in e.recentHits:
       if h.id in dismissed: continue
       let pObj = if h.priceCurrency.len > 0:
@@ -337,7 +375,7 @@ proc buildLiveCardPayloadJson*(entries: seq[LiveSearchEntry], dismissed: seq[str
     "searches": searches,
     "rows": topRows,
     "more": moreCount,
-    "warnings": newJArray(),
+    "warnings": warnings,
     "sound": sound,
     "volume": clamp(volume, 0.0, 1.0),
   })
@@ -354,3 +392,46 @@ proc closeLiveSocket*(entry: var LiveSearchEntry) =
     discard WinHttpCloseHandle(entry.wsSession)
     entry.wsSession = nil
   entry.active = false
+
+proc renewLiveEntry*(entry: var LiveSearchEntry, slotIdx: int, tradeCookie: string): bool =
+  entry.retries = 0
+  entry.warnSent = false
+  entry.pausedReason = ""
+  entry.nextRetryAtMs = 0
+  if entry.active:
+    entry.expiresAtMs = int64(epochTime() * 1000.0) + LiveRunMs
+    return true
+  if connectLiveSocket(entry, tradeCookie):
+    startLiveReader(entry, slotIdx)
+    return true
+  false
+
+proc tickLiveTimers*(entries: var seq[LiveSearchEntry], tradeCookie: string,
+                     nowMs: int64, allowReconnect = true): tuple[changed, warnFired: bool] =
+  for i in 0 ..< entries.len:
+    if entries[i].active:
+      if entries[i].expiresAtMs > 0 and nowMs >= entries[i].expiresAtMs:
+        closeLiveSocket(entries[i])
+        entries[i].pausedReason = "time"
+        entries[i].status = "Pausada (60 min)"
+        result.changed = true
+      elif (not entries[i].warnSent) and entries[i].expiresAtMs > 0 and
+           (entries[i].expiresAtMs - nowMs) <= LiveWarnMs:
+        entries[i].warnSent = true
+        result.warnFired = true
+        result.changed = true
+    elif entries[i].pausedReason.len == 0 and entries[i].nextRetryAtMs > 0 and
+         nowMs >= entries[i].nextRetryAtMs:
+      entries[i].nextRetryAtMs = 0
+      inc entries[i].retries
+      result.changed = true
+      if allowReconnect:
+        if connectLiveSocket(entries[i], tradeCookie):
+          startLiveReader(entries[i], i)
+        elif entries[i].retries >= LiveMaxRetries:
+          entries[i].pausedReason = "failed"
+          entries[i].status = "Pausada (falha)"
+        else:
+          let dIdx = min(entries[i].retries, LiveRetryDelaysMs.high)
+          entries[i].nextRetryAtMs = nowMs + LiveRetryDelaysMs[dIdx]
+          entries[i].status = "Reconectando..."

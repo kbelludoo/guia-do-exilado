@@ -3,7 +3,7 @@
 
 import std/[unittest, json, os, strutils, net, base64]
 import ../src/[win32, overlay_windows, lootfilter, ipc_handlers, overlay_ui, config, tree_overlay, obs_server, pob_lua_host, live_search, trade_auth]
-import ../src/[inflate_pure, lua_table, pob_build_xml, poe2_tactical, page_scraper]
+import ../src/[inflate_pure, lua_table, pob_build_xml, poe2_tactical, page_scraper, pob_evaluator, updater]
 
 suite "Proportional Zoom & Overlay Specs (16 secondary overlays)":
   test "overlayZoom matches main/src/windowing/zoom.cjs formula":
@@ -328,3 +328,54 @@ suite "Hidden WebView2 Page Scraper (URL guard & DOM extraction)":
       """<script>window.DATA={"nodes":[1001,1002,1003,1004,1005]};</script>""", "", "")
     check vault.sourceKind == "PoE-Vault"
     check vault.nodes.len == 5
+
+suite "Final 4 Polish Items (PoB Evaluator, Live Timers, Updater)":
+  test "evaluateMetricsPresentation computes verdicts and enforces CAP_LOST & NOT_VIABLE guardrails":
+    let item = %*{"name": "Fast Boots", "base_name": "Wrapped Sandals", "rarity": "RARE", "type": "Boots"}
+    let baseM = %*{"CombinedDPS": 1000.0, "TotalEHP": 5000.0, "Life": 2000.0, "FireResist": 75.0, "FireResistMax": 75.0, "MovementSpeedMod": 1.10, "SpiritUnreserved": 20.0}
+    let upM = %*{"CombinedDPS": 1250.0, "TotalEHP": 6000.0, "Life": 2200.0, "FireResist": 75.0, "FireResistMax": 75.0, "MovementSpeedMod": 1.30, "SpiritUnreserved": 20.0}
+    let upRes = evaluateMetricsPresentation(item, baseM, upM, newJObject(), "Boots", "Boots")
+    check upRes["presentation"]["verdict"].getStr() == "MEANINGFUL_UPGRADE"
+    check upRes["presentation"]["score"].getFloat() >= 60.0
+
+    let downM = %*{"CombinedDPS": 750.0, "TotalEHP": 4000.0, "Life": 1800.0, "FireResist": 75.0, "FireResistMax": 75.0, "MovementSpeedMod": 1.0, "SpiritUnreserved": 20.0}
+    let dnRes = evaluateMetricsPresentation(item, baseM, downM, newJObject(), "Boots", "Boots")
+    check dnRes["presentation"]["verdict"].getStr() == "MEANINGFUL_DOWNGRADE"
+
+    let capLostM = %*{"CombinedDPS": 1500.0, "TotalEHP": 7000.0, "Life": 2500.0, "FireResist": 60.0, "FireResistMax": 75.0, "MovementSpeedMod": 1.30, "SpiritUnreserved": 20.0}
+    let clRes = evaluateMetricsPresentation(item, baseM, capLostM, newJObject(), "Boots", "Boots")
+    check clRes["presentation"]["score"].getFloat() <= 52.9
+    check clRes["presentation"]["warnings"].len >= 1
+
+    let nvM = %*{"CombinedDPS": 1500.0, "TotalEHP": 7000.0, "Life": 2500.0, "FireResist": 75.0, "FireResistMax": 75.0, "SpiritUnreserved": -10.0}
+    let nvRes = evaluateMetricsPresentation(item, baseM, nvM, newJObject(), "Boots", "Boots")
+    check nvRes["presentation"]["verdict"].getStr() == "NOT_VIABLE"
+    check nvRes["presentation"]["score"].getFloat() <= 25.0
+
+  test "Live Search tickLiveTimers handles 2-min warning, 60-min pause, retry backoff, and renew":
+    var entries = @[
+      LiveSearchEntry(uid: 1, active: true, expiresAtMs: 1_000_000'i64 + LiveWarnMs, info: LiveLinkInfo(league: "Standard", searchId: "abc"))
+    ]
+    let tWarn = tickLiveTimers(entries, "", 1_000_000'i64, allowReconnect = false)
+    check tWarn.changed and tWarn.warnFired
+    check entries[0].warnSent
+    check renewLiveEntry(entries[0], 0, "")
+    check not entries[0].warnSent
+    check entries[0].expiresAtMs > 1_000_000'i64 + LiveWarnMs
+
+    entries[0].expiresAtMs = 2_000_000'i64
+    let tExp = tickLiveTimers(entries, "", 2_000_001'i64, allowReconnect = false)
+    check tExp.changed and not entries[0].active
+    check entries[0].pausedReason == "time"
+
+    entries[0].pausedReason = ""
+    entries[0].nextRetryAtMs = 3_000_000'i64
+    let tRet = tickLiveTimers(entries, "", 3_000_001'i64, allowReconnect = false)
+    check tRet.changed and entries[0].retries == 1
+
+  test "updater.isNewerVersion compares semver and -nim.N suffixes accurately":
+    check isNewerVersion("0.9.4-nim.7", "v0.9.5")
+    check isNewerVersion("0.9.4-nim.7", "v0.9.4-nim.8")
+    check not isNewerVersion("0.9.4-nim.7", "v0.9.4-nim.7")
+    check not isNewerVersion("0.9.4-nim.7", "v0.9.3")
+    check not isNewerVersion("0.9.4-nim.7", "0.9.4-nim.6")

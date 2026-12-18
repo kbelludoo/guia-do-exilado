@@ -7,7 +7,7 @@ import craft_engine, economy_stash, lootfilter, obs_server, tree_overlay, pob_br
 import svg_renderer, instill, live_search, overlay_ui, overlay_windows, ipc_handlers, webui_server, webview2_host, poe2_tactical
 
 const
-  AppVersion* = "0.9.4-nim.6"
+  AppVersion* = "0.9.4-nim.7"
   AppMutexName = "Local\\GuiaDoExiladoNimMutex"
   WndClassName = "GuiaDoExiladoNimOverlay"
   HudWndClassName = "GuiaDoExiladoNimHud"
@@ -235,9 +235,10 @@ proc processLogEvents() =
     pollObsServer(gObs, buildStateJson(gState.progress, gState.campData, elapsed))
 
   let liveRes = pollLiveChannel(gState.liveEntries, activeTradeCookie(gState.cfg.tradeCookie))
-  if liveRes.changed:
+  let liveTick = tickLiveTimers(gState.liveEntries, activeTradeCookie(gState.cfg.tradeCookie), int64(epochTime() * 1000.0))
+  if liveRes.changed or liveTick.changed:
     pushEvent("live:state", loadLiveStateJson(gState))
-    if liveRes.newHits > 0:
+    if liveRes.newHits > 0 or liveTick.warnFired:
       let cardJson = buildLiveCardPayloadJson(gState.liveEntries, gLiveDismissed)
       if isPoe2Focused():
         showOverlay(ovLive, closeOthers = false)

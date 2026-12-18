@@ -4,7 +4,7 @@
 import std/[os, strutils, json, times, tables]
 import win32, config, campaign, item_parser, trade_client, pob_bridge, pob_lua_host, trade_auth
 import lootfilter, live_search, tree_overlay, overlay_ui, overlay_windows
-import lua_table, pob_build_xml, pob_trader_pipeline, poe2_tactical, page_scraper
+import lua_table, pob_build_xml, pob_trader_pipeline, poe2_tactical, page_scraper, pob_evaluator, updater
 
 type
   BusEvent* = object
@@ -121,8 +121,9 @@ proc loadLiveStateJson*(st: OverlayState): string =
       "league": e.info.league,
       "searchId": e.info.searchId,
       "status": if e.active: "active" else: (if e.status.len > 0: e.status else: "paused"),
+      "reason": e.pausedReason,
       "hits": e.hitsReceived,
-      "expiresAt": 0,
+      "expiresAt": e.expiresAtMs,
       "maxPrice": newJNull(),
     })
     for h in e.recentHits:
@@ -141,7 +142,7 @@ proc loadLiveStateJson*(st: OverlayState): string =
         "canTravel": false,
         "canWhisper": h.whisper.len > 0,
       })
-  $(%*{"searches": sArr, "found": fArr, "max": 10, "runMs": 7200000, "warnMs": 300000})
+  $(%*{"searches": sArr, "found": fArr, "max": 10, "runMs": LiveRunMs, "warnMs": LiveWarnMs})
 
 proc findActiveFollowFile*(): string =
   let fDir = appDataDir() / "follow"
@@ -291,13 +292,14 @@ proc handleIpcRequest*(meth, rawUrl, reqBody: string, st: var OverlayState,
     pushEvent("channel:status", res)
     return (true, "200 OK", res)
   if meth == "GET" and urlPath == "/api/update/get":
-    return (true, "200 OK", """{"available":false,"version":"0.9.4-nim.6","state":"up-to-date"}""")
+    return (true, "200 OK", $checkGithubUpdate(false))
   if meth == "POST" and urlPath == "/api/update/check":
-    let res = """{"available":false,"version":"0.9.4-nim.6","state":"up-to-date"}"""
+    let res = $checkGithubUpdate(true)
     pushEvent("update:status", res)
     return (true, "200 OK", res)
   if meth == "POST" and urlPath == "/api/update/install":
-    return (true, "200 OK", """{"ok":false,"error":"up-to-date"}""")
+    let ok = openLatestReleasePage()
+    return (true, "200 OK", $(%*{"ok": ok, "url": RepoReleasesUrl}))
   if meth == "GET" and urlPath == "/api/obs/status":
     return (true, "200 OK", $(%*{"running": (st.obsPort > 0), "port": st.obsPort}))
   if meth == "POST" and urlPath == "/api/obs/app-event":
@@ -837,12 +839,11 @@ proc handleIpcRequest*(meth, rawUrl, reqBody: string, st: var OverlayState,
       let j = parseJson(reqBody)
       let raw = j{"itemRaw"}.getStr(j{"itemText"}.getStr(""))
       if st.pobStatus.installed and bootPobLuaHost(gPobLuaHost, st.pobStatus.pobDir, st.repoRoot):
-        let slot = j{"slot"}.getStr(detectItemSlot(raw))
-        var ep = %*{"slot": slot, "item_raw": raw}
-        if j.hasKey("context"): ep["context"] = j["context"]
-        let lr = gPobLuaHost.dispatchLuaRpc("evaluate_candidate", $ep)
-        if lr.ok and lr.rawJson.len > 2:
-          return (true, "200 OK", unwrapLuaRpcResponse(lr.rawJson).normalizedJson)
+        let ctx = j{"context"}.getStr("MAP")
+        let bp = j{"buildPath"}.getStr("")
+        let evRes = evaluateItemWithLua(gPobLuaHost, raw, ctx, bp)
+        if evRes.ok or evRes.errCode != "NO_BUILD_LOADED":
+          return (true, "200 OK", evRes.body)
       let pobEv = evaluateItemWithPob(st.pobStatus, st.repoRoot, raw)
       if pobEv.ok:
         return (true, "200 OK", $(%*{"ok": true, "data": {"verdict": pobEv.verdict.verdict, "delta": pobEv.verdict.scoreDelta, "reasons": pobEv.verdict.reasons}}))
@@ -1023,7 +1024,7 @@ proc handleIpcRequest*(meth, rawUrl, reqBody: string, st: var OverlayState,
       let sid = j{"id"}.getStr("")
       for i in 0 ..< st.liveEntries.len:
         if $st.liveEntries[i].uid == sid:
-          discard connectLiveSocket(st.liveEntries[i], activeTradeCookie(st.cfg.tradeCookie))
+          discard renewLiveEntry(st.liveEntries[i], i, activeTradeCookie(st.cfg.tradeCookie))
           break
       let ls = loadLiveStateJson(st)
       pushEvent("live:state", ls)
@@ -1195,24 +1196,6 @@ proc handleIpcRequest*(meth, rawUrl, reqBody: string, st: var OverlayState,
       if j.hasKey("waystoneProfile"): gWaystoneProfile = j["waystoneProfile"].getStr("all")
       savePoe2KitSettings()
       return (true, "200 OK", $(%*{"ok": true, "bossAlertsEnabled": gBossAlertsEnabled, "waystoneProfile": gWaystoneProfile}))
-    except CatchableError as e:
-      return (true, "200 OK", $(%*{"ok": false, "error": e.msg}))
-  if meth == "POST" and urlPath == "/api/debug/scrape-local":
-    try:
-      let j = if reqBody.strip().len > 0: parseJson(reqBody) else: newJObject()
-      let u = j{"url"}.getStr("")
-      if not u.startsWith("http://127.0.0.1:"):
-        return (true, "200 OK", """{"ok":false,"error":"only-loopback-allowed"}""")
-      let sc = scrapePageHiddenWebView2(u, timeoutMs = 8000, allowLocalTest = true)
-      let tp = if sc.ok: extractBuildFromScrapedPage(u, sc.html, sc.nextData, sc.text) else: defaultTreePlan()
-      return (true, "200 OK", $(%*{
-        "ok": sc.ok,
-        "error": sc.error,
-        "title": sc.title,
-        "htmlLen": sc.html.len,
-        "nodeCount": tp.nodes.len,
-        "planTitle": tp.title,
-      }))
     except CatchableError as e:
       return (true, "200 OK", $(%*{"ok": false, "error": e.msg}))
 
