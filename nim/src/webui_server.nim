@@ -4,7 +4,7 @@
 import std/[nativesockets, net, os, strutils, json, tables, times]
 import win32, config, campaign, item_parser, regex_engine, trade_client
 import craft_engine, economy_stash, lootfilter, tree_overlay, pob_bridge
-import instill, live_search, overlay_ui
+import instill, live_search, overlay_ui, ipc_handlers
 
 type
   HudHitRect* = object
@@ -610,10 +610,45 @@ const NimBridgeJs = """(function(){
     (listeners[ch] = listeners[ch] || []).push(cb);
     return () => { listeners[ch] = (listeners[ch] || []).filter(f => f !== cb); };
   };
-  const postAct = (action, payload='') => fetch('/api/action', {
+  const postJson = (url, body) => fetch(url, {
     method: 'POST', headers: {'Content-Type': 'application/json'},
-    body: JSON.stringify({ action, payload: String(payload ?? '') })
+    body: JSON.stringify(body ?? {})
   }).then(r => r.json()).catch(() => ({ ok: false }));
+  const getJson = (url, d = null) => fetch(url).then(r => r.json()).catch(() => d);
+  const postAct = (action, payload = '') => postJson('/api/action', { action, payload: String(payload ?? '') });
+
+  const ovSize = (kind, w, h) => {
+    const dpr = window.devicePixelRatio || 1;
+    const nw = Math.round(Math.max(64, (Number(w) || 320) + 4) * dpr);
+    const nh = Math.round(Math.max(64, (Number(h) || 180) + 4) * dpr);
+    const key = '__nimSz_' + kind;
+    if (window[key] !== nw + 'x' + nh) {
+      window[key] = nw + 'x' + nh;
+      void postJson('/api/overlay/size', { kind, w: nw, h: nh });
+    }
+  };
+  const ovRects = (kind, rects) => {
+    const dpr = window.devicePixelRatio || 1;
+    const scaled = (Array.isArray(rects) ? rects : []).map(r => ({
+      x: (Number(r.x) || 0) * dpr, y: (Number(r.y) || 0) * dpr,
+      w: (Number(r.w) || 0) * dpr, h: (Number(r.h) || 0) * dpr
+    }));
+    void postJson('/api/overlay/rects', { kind, rects: scaled });
+  };
+
+  let evtSeq = 0;
+  async function pollEvents() {
+    try {
+      const r = await fetch('/api/events?since=' + evtSeq);
+      if (!r.ok) return;
+      const j = await r.json();
+      if (j && typeof j.seq === 'number') evtSeq = j.seq;
+      if (j && Array.isArray(j.events)) {
+        j.events.forEach(ev => emit(ev.ch, ev.data));
+      }
+    } catch {}
+  }
+  setInterval(pollEvents, 80);
 
   let lastArea = '', lastLv = 0, lastChar = '', seeded = false;
   let lastState = null;
@@ -672,21 +707,12 @@ const NimBridgeJs = """(function(){
     return saved ? Object.assign({}, base, saved, { ui: Object.assign({}, base.ui, saved.ui || {}, { welcomed: true }) }) : base;
   };
 
-  const makeNsProxy = (impl) => new Proxy(impl, {
-    get(target, prop) {
-      if (prop in target) return target[prop];
-      if (typeof prop === 'string' && prop.startsWith('on')) return on(prop);
-      return async () => null;
-    }
-  });
-
   const api = {
     isElectron: true,
-    config: makeNsProxy({
+    config: {
       get: async () => {
         await syncFromNim();
-        let disk = null;
-        try { const r = await fetch('/api/app-config'); if (r.ok) disk = await r.json(); } catch {}
+        const disk = await getJson('/api/app-config', null);
         const d = defaultConfig();
         if (disk && typeof disk === 'object') {
           return Object.assign({}, d, disk, { ui: Object.assign({}, d.ui, disk.ui || {}, { welcomed: true }) });
@@ -695,180 +721,68 @@ const NimBridgeJs = """(function(){
       },
       set: async (cfg) => {
         lsSet('gde.nim.config', cfg);
-        fetch('/api/app-config', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(cfg || {}) }).catch(() => {});
+        void postJson('/api/app-config', cfg || {});
         emit('config:changed', cfg);
         return true;
       },
       onChanged: on('config:changed'),
-    }),
-    state: makeNsProxy({
+    },
+    state: {
       get: async () => {
-        try {
-          const r = await fetch('/api/app-state');
-          if (r.ok) { const d = await r.json(); if (d && Object.keys(d).length) return d; }
-        } catch {}
+        const d = await getJson('/api/app-state', null);
+        if (d && Object.keys(d).length) return d;
         return lsGet('gde.nim.appstate', {});
       },
       set: async (data) => {
         lsSet('gde.nim.appstate', data);
-        fetch('/api/app-state', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(data || {}) }).catch(() => {});
+        void postJson('/api/app-state', data || {});
         return true;
       },
-    }),
-    log: makeNsProxy({
+    },
+    log: {
       onEvent: on('log:event'),
       status: async () => { await syncFromNim(); return { ok: true, file: lastState?.clientLogPath || 'Client.txt' }; },
       restart: async () => { seeded = false; lastArea = ''; lastLv = 0; lastChar = ''; await syncFromNim(); return { ok: true, file: lastState?.clientLogPath || 'Client.txt' }; },
       candidates: async () => lastState?.clientLogPath ? [lastState.clientLogPath] : [],
-      pick: async () => null,
-    }),
-    env: makeNsProxy({ onUpdate: on('env:update'), keyCapture: () => {} }),
-    clipboard: makeNsProxy({ write: async (txt) => { await postAct('clip_write', txt); return true; } }),
-    files: makeNsProxy({
+      pick: async () => { const r = await postJson('/api/log/pick', {}); return r?.file || null; },
+    },
+    env: {
+      onUpdate: on('env:update'),
+      keyCapture: (flag) => { void postJson('/api/env/key-capture', { on: !!flag }); },
+    },
+    clipboard: {
+      write: async (txt) => { await postAct('clip_write', txt); return true; },
+    },
+    files: {
+      saveExport: async (fileName, content) => { const r = await postJson('/api/files/save-export', { fileName, content }); return r?.path || null; },
+      openExports: async () => { await postJson('/api/files/open-exports', {}); return true; },
+      openItemLog: async () => { await postJson('/api/files/open-item-log', {}); return true; },
       openExternal: async (url) => { await postAct('open_external', url); return true; },
-    }),
-    channel: makeNsProxy({
-      get: async () => ({ active: false, creator: null, creators: [] }),
-      refresh: async () => ({ active: false }),
+    },
+    channel: {
+      get: async () => getJson('/api/channel/get', { active: false, creator: null, creators: [] }),
+      refresh: async () => postJson('/api/channel/refresh', {}),
       onStatus: on('channel:status'),
-    }),
-    obs: makeNsProxy({
-      status: async () => ({ running: (lastState?.obsPort || 0) > 0, port: lastState?.obsPort || 0 }),
-    }),
-    update: makeNsProxy({
-      get: async () => ({ available: false, version: '0.9.4-nim.4' }),
-      check: async () => ({ available: false }),
+    },
+    obs: {
+      status: async () => getJson('/api/obs/status', { running: (lastState?.obsPort || 0) > 0, port: lastState?.obsPort || 0 }),
+      onAppView: on('obs:app-view'),
+      onAppSnapshot: on('obs:app-snapshot'),
+      appEvent: (payload) => { void postJson('/api/obs/app-event', payload || {}); },
+    },
+    update: {
+      get: async () => getJson('/api/update/get', { available: false, version: '0.9.4-nim.6' }),
+      check: async () => postJson('/api/update/check', {}),
+      install: async () => postJson('/api/update/install', {}),
       onStatus: on('update:status'),
-    }),
-    pob: makeNsProxy({
-      status: async () => ({ state: 'idle', running: false, pobPath: lastState?.pobDir || '', buildPath: '', lastError: '' }),
-      discover: async () => ({ found: !!lastState?.pobInstalled, pobPath: lastState?.pobDir || '' }),
-      validate: async (p) => ({ ok: !!p }),
-      pickXml: async () => { await postAct('tree_open_file'); return null; },
-      listPresets: async () => ({ presets: [] }),
-      onStatus: on('pob:status'),
-    }),
-    pob2: makeNsProxy({
-      anoints: async () => fetch('/data/anoints.json').then(r => r.json()).catch(() => null),
-      gems: async () => fetch('/data/gem-catalog.json').then(r => r.json()).catch(() => null),
-      tree: async () => null,
-    }),
-    anoints: makeNsProxy({
-      searchInGame: async (txt) => { await postAct('clip_write', txt); return true; },
-    }),
-    follow: makeNsProxy({
-      active: async () => {
-        try {
-          const r = await fetch('/api/follow/active');
-          if (r.ok) {
-            const j = await r.json();
-            if (j && typeof j.ok === 'boolean') return j;
-          }
-        } catch {}
-        return { ok: true, data: lsGet('gde.nim.follow', null) };
-      },
-      import: async (inp) => {
-        try {
-          const r = await fetch('/api/follow/import', {
-            method: 'POST', headers: {'Content-Type':'application/json'},
-            body: JSON.stringify({ input: String(inp ?? '') })
-          });
-          if (r.ok) {
-            const j = await r.json();
-            if (j && j.ok && j.data) {
-              lsSet('gde.nim.follow', j.data);
-              emit('follow:changed', j.data);
-            }
-            return j;
-          }
-        } catch {}
-        return { ok: false, error: 'invalid' };
-      },
-      refresh: async () => api.follow.active(),
-      stop: async () => {
-        lsSet('gde.nim.follow', null);
-        await fetch('/api/follow/stop', { method: 'POST' }).catch(() => {});
-        emit('follow:changed', null);
-        return { ok: true };
-      },
-      setStageSkip: async () => ({ ok: true, data: null }),
-      setStageLevel: async () => ({ ok: true, data: null }),
-      fromProfile: async () => ({ ok: false, error: 'not-found' }),
-      onChanged: on('follow:changed'),
-    }),
-    live: makeNsProxy({
-      state: async () => ({ searches: lastState?.live || [] }),
-      onState: on('live:state'),
-    }),
-    lootfilter: makeNsProxy({
-      status: async () => ({ ok: true, folder: '', files: (lastState?.filters?.items || []).map(f => ({ name: f.name, path: f.name })) }),
-      onUpdate: on('lootfilter:update'),
-    }),
-    price: makeNsProxy({
-      leagues: async () => ['Standard', 'Hardcore', 'Dawn of the Hunt'],
-      data: async () => fetch('/api/price/data').then(r => r.json()).catch(() => ({})),
-      statsPt: async () => fetch('/api/price/stats-pt').then(r => r.json()).catch(() => ({})),
-      authStatus: async () => ({ authenticated: false }),
-      ninja: async () => { await syncFromNim(); return { lines: lastState?.economy?.entries || [] }; },
-    }),
-    hud: makeNsProxy({
-      sendState: (snap) => {
-        try {
-          fetch('/api/hud-state', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(snap) });
-        } catch {}
-      },
-      onState: on('hud:state'),
-      ready: async () => {
-        const pull = async () => {
-          try {
-            const r = await fetch('/api/hud-state');
-            if (r.ok) { const s = await r.json(); if (s && s.areaName) emit('hud:state', s); }
-          } catch {}
-        };
-        await pull();
-        setInterval(pull, 150);
-      },
-      onRequestState: on('hud:request-state'),
-      command: (cmd) => {
-        if (cmd && cmd.type === 'close') { void postAct('hud_hide'); return; }
-        if (cmd && (cmd.type === 'openRoute' || cmd.type === 'route')) { void postAct('toggle_layouts_win'); return; }
-        fetch('/api/hud-command', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(cmd || {}) }).catch(() => {});
-      },
-      onCommand: (cb) => {
-        const unsub = on('hud:command')(cb);
-        setInterval(async () => {
-          try {
-            const r = await fetch('/api/hud-commands');
-            const arr = await r.json();
-            if (Array.isArray(arr)) arr.forEach(c => emit('hud:command', c));
-          } catch {}
-        }, 120);
-        return unsub;
-      },
-      setRects: (rects) => {
-        const dpr = window.devicePixelRatio || 1;
-        const scaled = (Array.isArray(rects) ? rects : []).map(r => ({
-          x: (Number(r.x) || 0) * dpr, y: (Number(r.y) || 0) * dpr,
-          w: (Number(r.w) || 0) * dpr, h: (Number(r.h) || 0) * dpr
-        }));
-        fetch('/api/hud-rects', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(scaled) }).catch(() => {});
-        const panel = document.querySelector('.panel');
-        if (panel) {
-          const pr = panel.getBoundingClientRect();
-          const pw = Math.round(Math.max(440, Math.ceil(pr.width) + 2) * dpr);
-          const ph = Math.round(Math.max(96, Math.ceil(pr.height) + 2) * dpr);
-          if (pw !== window.__nimLastHudW || ph !== window.__nimLastHudH) {
-            window.__nimLastHudW = pw; window.__nimLastHudH = ph;
-            fetch('/api/hud-size', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ w: pw, h: ph }) }).catch(() => {});
-          }
-        }
-      },
-      dragStart: () => { void postAct('drag_window'); },
-      dragEnd: () => { void postAct('drag_end'); },
-      resetPosition: () => { void postAct('hud_reset_pos'); },
-    }),
-    widgets: makeNsProxy({ onState: on('widgets:state'), onRequestState: on('widgets:request-state'), onCommand: on('widgets:command') }),
-    layouts: makeNsProxy({
+    },
+    macros: {
+      onShow: on('macros:show'),
+      run: (i) => { void postJson('/api/macros/run', { index: i }); },
+      close: () => { void postJson('/api/overlay/close', { kind: 'macros' }); },
+      size: (h) => ovSize('macros', 300, h),
+    },
+    layouts: {
       onShow: (cb) => {
         const u = on('layouts:show')(cb);
         if (lastState?.areaId) setTimeout(() => cb({ areaId: lastState.areaId, seed: '' }), 20);
@@ -880,48 +794,271 @@ const NimBridgeJs = """(function(){
         if (lastState?.areaId) setTimeout(() => cb({ areaId: lastState.areaId, seed: '' }), 20);
         return u;
       },
-      size: (w, h) => {
-        const dpr = window.devicePixelRatio || 1;
-        const lw = Math.round(Math.max(240, (Number(w) || 320) + 4) * dpr);
-        const lh = Math.round(Math.max(120, (Number(h) || 180) + 4) * dpr);
-        if (lw !== window.__nimLastLayW || lh !== window.__nimLastLayH) {
-          window.__nimLastLayW = lw; window.__nimLastLayH = lh;
-          fetch('/api/layout-size', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ w: lw, h: lh }) }).catch(() => {});
-        }
-      },
-      pin: () => {},
-      close: () => { void postAct('close_layouts_win'); },
-      dragStart: () => { void postAct('drag_layouts_win'); },
-      dragEnd: () => { void postAct('drag_end'); },
-      ready: () => {},
-    }),
-    regex: makeNsProxy({
+      size: (w, h) => ovSize('layouts', w, h),
+      close: () => { void postJson('/api/overlay/close', { kind: 'layouts' }); },
+      dragStart: () => { void postJson('/api/overlay/drag-start', { kind: 'layouts' }); },
+      dragEnd: () => { void postJson('/api/overlay/drag-end', {}); },
+      pin: (pinned) => { void postJson('/api/overlay/pin', { kind: 'layouts', pinned: !!pinned }); },
+      resetPosition: () => { void postJson('/api/overlay/reset-pos', { kind: 'layouts' }); },
+    },
+    regex: {
       onShow: on('regex:show'),
       onKey: on('regex:key'),
-      pick: (_id, pat) => { void postAct('clip_write', pat); },
-      close: () => { void postAct('tab_hud'); },
-    }),
-    item: makeNsProxy({ onShow: on('item:show'), onOpenInSimulator: on('item:simulator'), hide: () => { void postAct('tab_hud'); } }),
-    compare: makeNsProxy({ onState: on('compare:state'), close: () => { void postAct('tab_hud'); }, dragStart: () => { void postAct('drag_window'); } }),
-    gems: makeNsProxy({ onShow: on('gems:show'), onKey: on('gems:key'), close: () => { void postAct('tab_hud'); } }),
-    tree: makeNsProxy({ onShow: on('tree:show'), onKey: on('tree:key'), onPan: on('tree:pan'), close: () => { void postAct('tab_hud'); } }),
-    stash: makeNsProxy({ onShow: on('stash:show') }),
-    runes: makeNsProxy({ onShow: on('runes:show'), close: () => { void postAct('tab_hud'); } }),
-    pobTrader: makeNsProxy({ onProgress: on('pob-trader:progress'), onOpenFromItem: on('pob-trader:open-from-item') }),
+      pick: (id, variant) => { void postJson('/api/regex/pick', { id, variant }); },
+      close: () => { void postJson('/api/overlay/close', { kind: 'regex' }); },
+      size: (h) => ovSize('regex', 380, h),
+    },
+    item: {
+      onShow: on('item:show'),
+      size: (h) => ovSize('item', 420, h),
+      hide: () => { void postJson('/api/overlay/close', { kind: 'item' }); },
+      interactive: (flag) => { void postJson('/api/item/interactive', { on: !!flag }); },
+      craftOfExile: (text) => { void postJson('/api/item/craft', { text: String(text ?? '') }); },
+      openInSimulator: (text) => { void postJson('/api/item/simulator', { text: String(text ?? '') }); },
+      onOpenInSimulator: on('item:simulator'),
+    },
+    compare: {
+      onState: on('compare:state'),
+      size: (h) => ovSize('compare', 440, h),
+      close: () => { void postJson('/api/overlay/close', { kind: 'compare' }); },
+      dragStart: () => { void postJson('/api/overlay/drag-start', { kind: 'compare' }); },
+      dragEnd: () => { void postJson('/api/overlay/drag-end', {}); },
+      pin: (pinned) => { void postJson('/api/overlay/pin', { kind: 'compare', pinned: !!pinned }); },
+      openFromItem: (text) => { void postJson('/api/compare/open-from-item', { text: String(text ?? '') }); },
+      translated: (seq, text) => { void postJson('/api/compare/translated', { seq: Number(seq), text: text == null ? null : String(text) }); },
+    },
+    pob: {
+      status: async () => getJson('/api/pob/status', { state: 'idle', running: false, pobPath: lastState?.pobDir || '', buildPath: '', lastError: '' }),
+      onStatus: on('pob:status'),
+      discover: async (savedPath) => postJson('/api/pob/discover', { savedPath: String(savedPath || '') }),
+      validate: async (pobPath) => postJson('/api/pob/validate', { pobPath: String(pobPath || '') }),
+      pickFolder: async () => { const r = await postJson('/api/pob/pick-folder', {}); return r?.path || null; },
+      pickXml: async () => { const r = await postJson('/api/pob/pick-xml', {}); return r?.path || null; },
+      importCode: async (input, profileId) => postJson('/api/pob/import-code', { input: String(input || ''), profileId: String(profileId || '') }),
+      loadBuild: async (opts) => postJson('/api/pob/load-build', opts || {}),
+      listPresets: async () => getJson('/api/pob/list-presets', { presets: [] }),
+      setPreset: async (opts) => postJson('/api/pob/set-preset', opts || {}),
+      evaluate: async (opts) => postJson('/api/pob/evaluate', opts || {}),
+      deleteXml: async (filePath) => { const r = await postJson('/api/pob/delete-xml', { filePath: String(filePath || '') }); return !!r?.ok; },
+      buildData: async (profileId) => getJson('/api/pob/build-data?profileId=' + encodeURIComponent(String(profileId || '')), { ok: false }),
+    },
+    pob2: {
+      tree: async (version) => getJson('/api/pob2/tree?version=' + encodeURIComponent(String(version || '')), { ok: false }),
+      anoints: async () => fetch('/data/anoints.json').then(r => r.json()).catch(() => null),
+      gems: async () => fetch('/data/gem-catalog.json').then(r => r.json()).catch(() => null),
+    },
+    anoints: {
+      searchInGame: async (txt) => { await postJson('/api/anoints/search', { text: String(txt ?? '') }); return true; },
+    },
+    gems: {
+      onShow: on('gems:show'),
+      onKey: on('gems:key'),
+      size: (w, h, _token) => ovSize('gems', w, h),
+      pick: (search) => { void postJson('/api/gems/pick', { search: String(search ?? '') }); },
+      close: () => { void postJson('/api/overlay/close', { kind: 'gems' }); },
+      dragStart: () => { void postJson('/api/overlay/drag-start', { kind: 'gems' }); },
+      dragEnd: () => { void postJson('/api/overlay/drag-end', {}); },
+      pin: (pinned) => { void postJson('/api/overlay/pin', { kind: 'gems', pinned: !!pinned }); },
+      resetPosition: () => { void postJson('/api/overlay/reset-pos', { kind: 'gems' }); },
+    },
+    tree: {
+      onShow: on('tree:show'),
+      onKey: on('tree:key'),
+      onPan: on('tree:pan'),
+      setRects: (rects) => ovRects('tree', rects),
+      saveView: (v) => { void postJson('/api/tree/save-view', v || {}); },
+      close: () => { void postJson('/api/overlay/close', { kind: 'tree' }); },
+      resetPosition: () => { void postJson('/api/overlay/reset-pos', { kind: 'tree' }); },
+    },
+    stash: {
+      onShow: on('stash:show'),
+      rects: (rects) => ovRects('stash', rects),
+      setTab: (tab) => { void postJson('/api/stash/set-tab', { tab: String(tab ?? '') }); },
+    },
+    runes: {
+      onShow: on('runes:show'),
+      size: (w, h) => ovSize('runes', w, h),
+      close: () => { void postJson('/api/overlay/close', { kind: 'runes' }); },
+      dragStart: () => { void postJson('/api/overlay/drag-start', { kind: 'runes' }); },
+      dragEnd: () => { void postJson('/api/overlay/drag-end', {}); },
+      pin: (pinned) => { void postJson('/api/overlay/pin', { kind: 'runes', pinned: !!pinned }); },
+      resetPosition: () => { void postJson('/api/overlay/reset-pos', { kind: 'runes' }); },
+      focus: async () => { await postJson('/api/overlay/focus', { kind: 'runes' }); return true; },
+      blur: () => { void postJson('/api/overlay/blur', { kind: 'runes' }); },
+    },
+    follow: {
+      import: async (inp) => {
+        const j = await postJson('/api/follow/import', { input: String(inp ?? '') });
+        if (j && j.ok && j.data) { lsSet('gde.nim.follow', j.data); emit('follow:changed', j.data); }
+        return j;
+      },
+      active: async () => {
+        const j = await getJson('/api/follow/active', null);
+        if (j && typeof j.ok === 'boolean') return j;
+        return { ok: true, data: lsGet('gde.nim.follow', null) };
+      },
+      refresh: async () => postJson('/api/follow/refresh', {}),
+      setStageSkip: async (stageId, skipped) => postJson('/api/follow/stage-skip', { stageId: String(stageId ?? ''), skipped: skipped === true }),
+      setStageLevel: async (stageId, level) => postJson('/api/follow/stage-level', { stageId: String(stageId ?? ''), level: level == null ? null : Number(level) }),
+      fromProfile: async (profileId) => postJson('/api/follow/from-profile', { profileId: String(profileId ?? '') }),
+      stop: async () => {
+        lsSet('gde.nim.follow', null);
+        await postJson('/api/follow/stop', {});
+        emit('follow:changed', null);
+        return { ok: true };
+      },
+      onChanged: on('follow:changed'),
+      publish: (state) => { void postJson('/api/follow/publish', state || {}); },
+      notify: (notice) => { void postJson('/api/follow/notify', notice || {}); },
+      onViewed: on('follow:viewed'),
+      onState: on('follow:state'),
+      size: (w, h) => ovSize('follow', w, h),
+      close: () => { void postJson('/api/overlay/close', { kind: 'follow' }); },
+      dragStart: () => { void postJson('/api/overlay/drag-start', { kind: 'follow' }); },
+      dragEnd: () => { void postJson('/api/overlay/drag-end', {}); },
+      pin: (pinned) => { void postJson('/api/overlay/pin', { kind: 'follow', pinned: !!pinned }); },
+      resetPosition: () => { void postJson('/api/overlay/reset-pos', { kind: 'follow' }); },
+      onNotice: on('follow:notice'),
+      noticeSize: (w, h) => ovSize('notice', w, h),
+    },
+    live: {
+      state: async () => getJson('/api/live/state', { searches: [], found: [], max: 10 }),
+      addLink: async (url, name) => postJson('/api/live/add-link', { url: String(url ?? ''), name: String(name ?? '') }),
+      addQuery: async (league, query, name, maxPrice) => postJson('/api/live/add-query', { league: String(league ?? ''), query, name: String(name ?? ''), maxPrice }),
+      renew: async (id) => postJson('/api/live/renew', { id: String(id ?? '') }),
+      remove: async (id) => postJson('/api/live/remove', { id: String(id ?? '') }),
+      clearFound: async () => postJson('/api/live/clear-found', {}),
+      travel: async (key) => postJson('/api/live/travel', { key: String(key ?? '') }),
+      whisper: async (key) => postJson('/api/live/whisper', { key: String(key ?? '') }),
+      dismiss: (key) => { void postJson('/api/live/dismiss', { key: String(key ?? '') }); },
+      openTab: () => { void postJson('/api/live/open-tab', {}); },
+      onState: on('live:state'),
+      onCard: on('live:card'),
+      size: (w, h) => ovSize('live', w, h),
+      close: () => { void postJson('/api/overlay/close', { kind: 'live' }); },
+      dragStart: () => { void postJson('/api/overlay/drag-start', { kind: 'live' }); },
+      dragEnd: () => { void postJson('/api/overlay/drag-end', {}); },
+      pin: (pinned) => { void postJson('/api/overlay/pin', { kind: 'live', pinned: !!pinned }); },
+    },
+    lootfilter: {
+      status: async () => getJson('/api/lootfilter/status', { gameDir: '', online: [], active: null, changes: 0 }),
+      pickFolder: async () => postJson('/api/lootfilter/pick-folder', {}),
+      select: async (file) => postJson('/api/lootfilter/select', { file: String(file ?? '') }),
+      view: async () => getJson('/api/lootfilter/view', { error: 'no-filter' }),
+      edit: async (intent) => postJson('/api/lootfilter/edit', intent),
+      undo: async (index) => postJson('/api/lootfilter/undo', { index: Number(index) }),
+      resetLook: async (target) => postJson('/api/lootfilter/reset-look', target),
+      reset: async (categories) => postJson('/api/lootfilter/reset', categories),
+      apply: async () => postJson('/api/lootfilter/apply', {}),
+      fetchUpdate: async () => postJson('/api/lootfilter/fetch-update', {}),
+      sounds: async () => getJson('/api/lootfilter/sounds', { builtin: [], custom: [] }),
+      sound: async (pick) => postJson('/api/lootfilter/sound', pick),
+      onUpdate: on('lootfilter:update'),
+    },
+    pobTrader: {
+      getMeta: async (opts) => postJson('/api/pob-trader/meta', opts || {}),
+      detectSlot: async (opts) => postJson('/api/pob-trader/detect-slot', opts || {}),
+      listSlotMods: async (opts) => postJson('/api/pob-trader/slot-mods', opts || {}),
+      searchUpgrades: async (opts) => postJson('/api/pob-trader/search-upgrades', opts || {}),
+      evaluateUrl: async (opts) => postJson('/api/pob-trader/evaluate-url', opts || {}),
+      onProgress: on('pob-trader:progress'),
+      openFromItem: (text) => { void postJson('/api/pob-trader/open-from-item', { text: String(text ?? '') }); },
+      onOpenFromItem: on('pob-trader:open-from-item'),
+    },
+    price: {
+      onShow: on('price:show'),
+      size: (h) => ovSize('price', 480, h),
+      ready: () => {},
+      close: () => { void postJson('/api/overlay/close', { kind: 'price' }); },
+      dragStart: () => { void postJson('/api/overlay/drag-start', { kind: 'price' }); },
+      dragEnd: () => { void postJson('/api/overlay/drag-end', {}); },
+      pin: (flag) => { void postJson('/api/overlay/pin', { kind: 'price', pinned: !!flag }); },
+      tip: (item, rowTop) => { void postJson('/api/price/tip', { item, rowTop }); },
+      onTip: on('price:tip'),
+      tipSize: (h) => ovSize('price-tip', 380, h),
+      focus: () => { void postJson('/api/overlay/focus', { kind: 'price' }); },
+      blur: () => { void postJson('/api/overlay/blur', { kind: 'price' }); },
+      leagues: async () => getJson('/api/price/leagues', { ok: true, data: ['Standard', 'Hardcore', 'Dawn of the Hunt'] }),
+      data: async () => getJson('/api/price/data', {}),
+      statsPt: async () => getJson('/api/price/stats-pt', {}),
+      openCheck: () => { void postJson('/api/price/open-check', {}); },
+      search: async (league, query) => postJson('/api/price/search', { league, query }),
+      fetch: async (ids, queryId) => postJson('/api/price/fetch', { ids, queryId }),
+      exchange: async (league, query) => postJson('/api/price/exchange', { league, query }),
+      ninja: async (league, type, force) => postJson('/api/price/ninja', { league, type, force: !!force }),
+      authStatus: async () => getJson('/api/trade/auth-status', { ok: true, data: { loggedIn: false, authenticated: false } }),
+      login: async () => postJson('/api/trade/auth-login', {}),
+      logout: async () => postJson('/api/trade/auth-logout', {}),
+      whisper: (text) => { void postJson('/api/price/whisper', { text: String(text ?? '') }); },
+      travel: async (token) => postJson('/api/price/travel', { token: String(token ?? '') }),
+      logUnmatched: (list) => { void postJson('/api/price/log-unmatched', { list: list || [] }); },
+    },
+    widgets: {
+      sendState: (s) => { void postJson('/api/widgets/state', s || {}); },
+      onState: on('widgets:state'),
+      ready: () => {},
+      onRequestState: on('widgets:request-state'),
+      command: (cmd) => { void postJson('/api/widgets/command', cmd || {}); },
+      onCommand: on('widgets:command'),
+      size: (kind, h) => ovSize('widget-' + kind, kind === 'alarm' ? 340 : 330, h),
+      dragStart: (kind) => { void postJson('/api/overlay/drag-start', { kind: 'widget-' + kind }); },
+      dragEnd: () => { void postJson('/api/overlay/drag-end', {}); },
+      resetPosition: (kind) => { void postJson('/api/overlay/reset-pos', { kind: 'widget-' + kind }); },
+    },
+    hud: {
+      sendState: (snap) => {
+        void postJson('/api/hud-state', snap || {});
+      },
+      onState: on('hud:state'),
+      ready: async () => {
+        const pull = async () => {
+          const s = await getJson('/api/hud-state', null);
+          if (s && s.areaName) emit('hud:state', s);
+        };
+        await pull();
+        setInterval(pull, 150);
+      },
+      onRequestState: on('hud:request-state'),
+      command: (cmd) => {
+        if (cmd && cmd.type === 'close') { void postAct('hud_hide'); return; }
+        if (cmd && (cmd.type === 'openRoute' || cmd.type === 'route')) { void postAct('toggle_layouts_win'); return; }
+        void postJson('/api/hud-command', cmd || {});
+      },
+      onCommand: (cb) => {
+        const unsub = on('hud:command')(cb);
+        setInterval(async () => {
+          const arr = await getJson('/api/hud-commands', null);
+          if (Array.isArray(arr)) arr.forEach(c => emit('hud:command', c));
+        }, 120);
+        return unsub;
+      },
+      setRects: (rects) => {
+        const dpr = window.devicePixelRatio || 1;
+        const scaled = (Array.isArray(rects) ? rects : []).map(r => ({
+          x: (Number(r.x) || 0) * dpr, y: (Number(r.y) || 0) * dpr,
+          w: (Number(r.w) || 0) * dpr, h: (Number(r.h) || 0) * dpr
+        }));
+        void postJson('/api/hud-rects', scaled);
+        const panel = document.querySelector('.panel');
+        if (panel) {
+          const pr = panel.getBoundingClientRect();
+          const pw = Math.round(Math.max(440, Math.ceil(pr.width) + 2) * dpr);
+          const ph = Math.round(Math.max(96, Math.ceil(pr.height) + 2) * dpr);
+          if (pw !== window.__nimLastHudW || ph !== window.__nimLastHudH) {
+            window.__nimLastHudW = pw; window.__nimLastHudH = ph;
+            void postJson('/api/hud-size', { w: pw, h: ph });
+          }
+        }
+      },
+      dragStart: () => { void postAct('drag_window'); },
+      dragEnd: () => { void postAct('drag_end'); },
+      resetPosition: () => { void postAct('hud_reset_pos'); },
+    },
   };
 
-  window.exilado = new Proxy(api, {
-    get(target, prop) {
-      if (prop in target) return target[prop];
-      return makeNsProxy({});
-    }
-  });
+  window.exilado = api;
 
-  const isOverlayPopup = location.hash.startsWith('#/hud') || location.hash.startsWith('#/layouts') ||
-    location.hash.startsWith('#/regex-quick') || location.hash.startsWith('#/price') ||
-    location.hash.startsWith('#/compare') || location.hash.startsWith('#/tree') ||
-    location.hash.startsWith('#/live-card') || location.hash.startsWith('#/gems') ||
-    location.hash.startsWith('#/runes');
+  const isOverlayPopup = /^#\/(hud|layouts|regex-quick|macros|price|price-tip|compare|item|gems|tree|stash-prices|runes|follow|notice|live-card|widget\/)/.test(location.hash);
 
   if (!isOverlayPopup) {
     const injectTitlebar = () => {
@@ -1112,6 +1249,7 @@ proc pollWebUiServer*(srv: var WebUiServer, st: var OverlayState, onAction: WebA
       client.getFd().setBlocking(true)
       let reqLine = client.recvLine(timeout = 120)
       var contentLen = 0
+      var expect100 = false
       for _ in 0 ..< 32:
         let hl = client.recvLine(timeout = 30)
         if hl.len == 0 or hl == "\r\n": break
@@ -1119,15 +1257,23 @@ proc pollWebUiServer*(srv: var WebUiServer, st: var OverlayState, onAction: WebA
         if low.startsWith("content-length:"):
           try: contentLen = parseInt(low["content-length:".len .. ^1].strip())
           except CatchableError: discard
+        elif low.startsWith("expect:") and "100-continue" in low:
+          expect100 = true
+      if expect100:
+        client.send("HTTP/1.1 100 Continue\r\n\r\n")
       var reqBody = ""
-      if contentLen > 0 and contentLen < 65536:
-        reqBody = client.recv(contentLen, timeout = 150)
+      if contentLen > 0 and contentLen < 262144:
+        reqBody = client.recv(contentLen, timeout = 250)
 
       let parts = reqLine.strip().split(' ')
       let meth = if parts.len >= 1: parts[0] else: "GET"
-      let urlPath = if parts.len >= 2: parts[1].split('?')[0] else: "/"
+      let rawUrl = if parts.len >= 2: parts[1] else: "/"
+      let urlPath = rawUrl.split('?')[0]
 
-      if meth == "GET" and urlPath == "/nim-bridge.js":
+      let ipcRes = handleIpcRequest(meth, rawUrl, reqBody, st, treePlanToFollowJson)
+      if ipcRes.handled:
+        sendHttpResponse(client, ipcRes.status, "application/json; charset=utf-8", ipcRes.body)
+      elif meth == "GET" and urlPath == "/nim-bridge.js":
         sendHttpResponse(client, "200 OK", "application/javascript; charset=utf-8", NimBridgeJs)
       elif meth == "GET" and urlPath == "/api/state":
         sendHttpResponse(client, "200 OK", "application/json; charset=utf-8", buildUiStateJson(st))

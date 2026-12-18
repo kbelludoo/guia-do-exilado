@@ -155,6 +155,27 @@ type
     guidItem*: array[16, uint8]
     hBalloonIcon*: HICON
 
+  MINMAXINFO* {.pure.} = object
+    ptReserved*: POINT
+    ptMaxSize*: POINT
+    ptMaxPosition*: POINT
+    ptMinTrackSize*: POINT
+    ptMaxTrackSize*: POINT
+
+  LASTINPUTINFO* {.pure.} = object
+    cbSize*: UINT
+    dwTime*: DWORD
+
+  BROWSEINFOW* {.pure.} = object
+    hwndOwner*: HWND
+    pidlRoot*: pointer
+    pszDisplayName*: pointer
+    lpszTitle*: WideCString
+    ulFlags*: UINT
+    lpfn*: pointer
+    lParam*: LPARAM
+    iImage*: int32
+
 const
   WS_POPUP* = 0x80000000'u32
   WS_THICKFRAME* = 0x00040000'u32
@@ -241,8 +262,19 @@ const
   VK_C* = 0x43
   VK_D* = 0x44
   VK_F* = 0x46
+  VK_I* = 0x49
   VK_L* = 0x4C
+  VK_R* = 0x52
+  VK_S* = 0x53
+  VK_T* = 0x54
   VK_V* = 0x56
+  VK_CAPITAL* = 0x14
+  VK_F8* = 0x77
+  BIF_RETURNONLYFSDIRS* = 0x00000001'u32
+  BIF_NEWDIALOGSTYLE* = 0x00000040'u32
+  SND_FILENAME* = 0x00020000'u32
+  SND_ASYNC* = 0x0001'u32
+  SND_NODEFAULT* = 0x0002'u32
 
   INPUT_KEYBOARD* = 1'u32
   KEYEVENTF_KEYUP* = 0x0002'u32
@@ -311,6 +343,9 @@ proc FreeLibrary*(hLibModule: HINSTANCE): BOOL {.importc, stdcall, dynlib: "kern
 const COINIT_APARTMENTTHREADED* = 0x2'u32
 proc CoInitializeEx*(pvReserved: pointer, dwCoInit: DWORD): int32 {.importc, stdcall, dynlib: "ole32".}
 proc CoUninitialize*() {.importc, stdcall, dynlib: "ole32".}
+proc CoTaskMemFree*(pv: pointer) {.importc, stdcall, dynlib: "ole32".}
+proc Beep*(dwFreq, dwDuration: DWORD): BOOL {.importc, stdcall, dynlib: "kernel32".}
+proc PlaySoundW*(pszSound: WideCString, hmod: HINSTANCE, fdwSound: DWORD): BOOL {.importc, stdcall, dynlib: "winmm".}
 
 # ---- psapi ----
 proc K32GetProcessMemoryInfo*(hProcess: HANDLE, ppsmemCounters: ptr PROCESS_MEMORY_COUNTERS, cb: DWORD): BOOL {.importc, stdcall, dynlib: "kernel32".}
@@ -322,6 +357,11 @@ proc CreateWindowExW*(dwExStyle: DWORD, lpClassName: WideCString, lpWindowName: 
   hInstance: HINSTANCE, lpParam: pointer): HWND {.importc, stdcall, dynlib: "user32".}
 proc DestroyWindow*(hwnd: HWND): BOOL {.importc, stdcall, dynlib: "user32".}
 proc IsZoomed*(hwnd: HWND): BOOL {.importc, stdcall, dynlib: "user32".}
+proc IsIconic*(hwnd: HWND): BOOL {.importc, stdcall, dynlib: "user32".}
+proc ClientToScreen*(hwnd: HWND, lpPoint: ptr POINT): BOOL {.importc, stdcall, dynlib: "user32".}
+proc GetLastInputInfo*(plii: ptr LASTINPUTINFO): BOOL {.importc, stdcall, dynlib: "user32".}
+proc GetTickCount*(): DWORD {.importc, stdcall, dynlib: "kernel32".}
+proc SetFocus*(hwnd: HWND): HWND {.importc, stdcall, dynlib: "user32".}
 proc DefWindowProcW*(hwnd: HWND, msg: UINT, wp: WPARAM, lp: LPARAM): LRESULT {.importc, stdcall, dynlib: "user32".}
 proc ShowWindow*(hwnd: HWND, nCmdShow: int32): BOOL {.importc, stdcall, dynlib: "user32".}
 proc SetWindowPos*(hwnd, hWndInsertAfter: HWND, x, y, cx, cy: int32, uFlags: UINT): BOOL {.importc, stdcall, dynlib: "user32".}
@@ -413,6 +453,41 @@ proc WinHttpWebSocketClose*(hWebSocket: HINTERNET, usStatus: WORD, pvReason: poi
 # ---- shell32 ----
 proc ShellExecuteW*(hwnd: HWND, lpOperation, lpFile, lpParameters, lpDirectory: WideCString, nShowCmd: int32): HINSTANCE {.importc, stdcall, dynlib: "shell32".}
 proc Shell_NotifyIconW*(dwMessage: DWORD, lpData: ptr NOTIFYICONDATAW): BOOL {.importc, stdcall, dynlib: "shell32".}
+proc SHBrowseForFolderW*(lpbi: ptr BROWSEINFOW): pointer {.importc, stdcall, dynlib: "shell32".}
+proc SHGetPathFromIDListW*(pidl: pointer, pszPath: pointer): BOOL {.importc, stdcall, dynlib: "shell32".}
+
+proc openFolderDialog*(owner: HWND, title: string): string =
+  var dispBuf = newSeq[uint16](512)
+  var bi: BROWSEINFOW
+  bi.hwndOwner = owner
+  bi.pszDisplayName = addr dispBuf[0]
+  bi.lpszTitle = newWideCString(title)
+  bi.ulFlags = BIF_RETURNONLYFSDIRS or BIF_NEWDIALOGSTYLE
+  let pidl = SHBrowseForFolderW(addr bi)
+  if pidl != nil:
+    defer: CoTaskMemFree(pidl)
+    var pathBuf = newSeq[uint16](4096)
+    if SHGetPathFromIDListW(pidl, addr pathBuf[0]) != 0:
+      return $cast[WideCString](addr pathBuf[0])
+  ""
+
+proc getIdleSeconds*(): int =
+  var lii: LASTINPUTINFO
+  lii.cbSize = UINT(sizeof(LASTINPUTINFO))
+  if GetLastInputInfo(addr lii) != 0:
+    let nowT = GetTickCount()
+    if nowT >= lii.dwTime:
+      return int((nowT - lii.dwTime) div 1000'u32)
+  0
+
+proc getForegroundClientRect*(): tuple[ok: bool, x, y, w, h: int32] =
+  let fg = GetForegroundWindow()
+  if fg == nil: return (false, 0'i32, 0'i32, 0'i32, 0'i32)
+  var cr: RECT
+  if GetClientRect(fg, addr cr) == 0: return (false, 0'i32, 0'i32, 0'i32, 0'i32)
+  var pt = POINT(x: cr.left, y: cr.top)
+  if ClientToScreen(fg, addr pt) == 0: return (false, 0'i32, 0'i32, 0'i32, 0'i32)
+  (true, pt.x, pt.y, cr.right - cr.left, cr.bottom - cr.top)
 
 # ---- comdlg32 ----
 proc GetOpenFileNameW*(lpofn: ptr OPENFILENAMEW): BOOL {.importc, stdcall, dynlib: "comdlg32".}
