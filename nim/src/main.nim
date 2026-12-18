@@ -2,7 +2,7 @@
 ## Original project by Zahduk (https://github.com/zahduk/guia-do-exilado), MIT License.
 
 import std/[os, strutils, times, json, random, tables]
-import win32, config, client_log, campaign, item_parser, regex_engine, trade_client
+import win32, config, client_log, campaign, item_parser, regex_engine
 import craft_engine, economy_stash, lootfilter, obs_server, tree_overlay, pob_bridge, pob_lua_host, trade_auth
 import svg_renderer, instill, live_search, overlay_ui, overlay_windows, ipc_handlers, webui_server, webview2_host
 
@@ -216,7 +216,7 @@ proc processLogEvents() =
                   else: "00:00"
     pollObsServer(gObs, buildStateJson(gState.progress, gState.campData, elapsed))
 
-  if pollLiveChannel(gState.liveEntries, gState.cfg.tradeCookie) and gState.hwnd != nil:
+  if pollLiveChannel(gState.liveEntries, activeTradeCookie(gState.cfg.tradeCookie)) and gState.hwnd != nil:
     discard InvalidateRect(gState.hwnd, nil, 0)
 
 proc kbHookProc(code: int32, wp: WPARAM, lp: LPARAM): LRESULT {.stdcall.} =

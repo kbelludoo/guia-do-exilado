@@ -120,12 +120,16 @@ proc connectLiveSocket*(entry: var LiveSearchEntry, tradeCookie = ""): bool =
     entry.status = "Handshake Live falhou (verifique cookie/login)"
     return false
 
+  var httpSt: DWORD = 0
+  var httpStSz: DWORD = DWORD(sizeof(httpSt))
+  discard WinHttpQueryHeaders(hReq, WINHTTP_QUERY_STATUS_CODE or WINHTTP_QUERY_FLAG_NUMBER,
+                              nil, addr httpSt, addr httpStSz, nil)
   let hWs = WinHttpWebSocketCompleteUpgrade(hReq, 0)
   discard WinHttpCloseHandle(hReq)
   if hWs == nil:
     discard WinHttpCloseHandle(hConn)
     discard WinHttpCloseHandle(hSess)
-    entry.status = "Upgrade WebSocket recusado"
+    entry.status = "Upgrade WebSocket recusado (HTTP " & $httpSt & ")"
     return false
 
   entry.wsSession = hSess

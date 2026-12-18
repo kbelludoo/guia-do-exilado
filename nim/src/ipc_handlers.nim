@@ -101,7 +101,8 @@ proc urlEnc(s: string): string =
       result.add('%'); result.add(Hex[int(b shr 4)]); result.add(Hex[int(b and 0xF)])
 
 proc tradeHost(lang: string): string =
-  if lang == "pt": "br.pathofexile.com" else: "www.pathofexile.com"
+  discard lang
+  "www.pathofexile.com"
 
 proc loadLiveStateJson*(st: OverlayState): string =
   var sArr = newJArray()
@@ -562,7 +563,8 @@ proc handleIpcRequest*(meth, urlPath, reqBody: string, st: var OverlayState,
       if tradeGate.waitMs() > 1500:
         return (true, "200 OK", """{"ok":false,"error":"Rate limit ativo","retry":2,"status":429}""")
       var hdrs = "Content-Type: application/json\r\nAccept: application/json\r\n"
-      if st.cfg.tradeCookie.len > 0: hdrs &= "Cookie: " & st.cfg.tradeCookie & "\r\n"
+      let ck = activeTradeCookie(st.cfg.tradeCookie)
+      if ck.len > 0: hdrs &= "Cookie: " & ck & "\r\n"
       tradeGate.recordHit()
       let resp = httpRequest("POST", tradeHost(st.cfg.lang), "/api/trade2/search/poe2/" & urlEnc(league), hdrs, q, 10000)
       tradeGate.syncFromHeaders(resp.headersRaw)
@@ -579,7 +581,8 @@ proc handleIpcRequest*(meth, urlPath, reqBody: string, st: var OverlayState,
         for el in j["ids"]: ids.add(el.getStr(""))
       let qid = j{"queryId"}.getStr("")
       var hdrs = "Accept: application/json\r\n"
-      if st.cfg.tradeCookie.len > 0: hdrs &= "Cookie: " & st.cfg.tradeCookie & "\r\n"
+      let ck = activeTradeCookie(st.cfg.tradeCookie)
+      if ck.len > 0: hdrs &= "Cookie: " & ck & "\r\n"
       tradeGate.recordHit()
       let resp = httpRequest("GET", tradeHost(st.cfg.lang), "/api/trade2/fetch/" & ids.join(",") & "?query=" & urlEnc(qid), hdrs, "", 10000)
       tradeGate.syncFromHeaders(resp.headersRaw)
@@ -594,7 +597,8 @@ proc handleIpcRequest*(meth, urlPath, reqBody: string, st: var OverlayState,
       let league = j{"league"}.getStr(st.cfg.league)
       let q = $j{"query"}
       var hdrs = "Content-Type: application/json\r\nAccept: application/json\r\n"
-      if st.cfg.tradeCookie.len > 0: hdrs &= "Cookie: " & st.cfg.tradeCookie & "\r\n"
+      let ck = activeTradeCookie(st.cfg.tradeCookie)
+      if ck.len > 0: hdrs &= "Cookie: " & ck & "\r\n"
       tradeGate.recordHit()
       let resp = httpRequest("POST", tradeHost(st.cfg.lang), "/api/trade2/exchange/poe2/" & urlEnc(league), hdrs, q, 10000)
       tradeGate.syncFromHeaders(resp.headersRaw)
@@ -607,9 +611,10 @@ proc handleIpcRequest*(meth, urlPath, reqBody: string, st: var OverlayState,
     try:
       let j = parseJson(reqBody)
       let token = j{"token"}.getStr("")
-      if st.cfg.tradeCookie.len == 0:
+      let ck = activeTradeCookie(st.cfg.tradeCookie)
+      if ck.len == 0:
         return (true, "200 OK", """{"ok":false,"error":"Login necessário para teleportar ao hideout.","status":401}""")
-      let hdrs = "Content-Type: application/json\r\nCookie: " & st.cfg.tradeCookie & "\r\n"
+      let hdrs = "Content-Type: application/json\r\nCookie: " & ck & "\r\n"
       let resp = httpRequest("POST", "www.pathofexile.com", "/api/trade2/whisper", hdrs, $(%*{"token": token}), 10000)
       if resp.statusCode == 200:
         return (true, "200 OK", """{"ok":true,"data":true}""")
@@ -783,7 +788,7 @@ proc handleIpcRequest*(meth, urlPath, reqBody: string, st: var OverlayState,
     try:
       let j = parseJson(reqBody)
       let baseIt = if j.hasKey("itemText") and j["itemText"].getStr("").len > 0: parseItemText(j["itemText"].getStr("")) else: st.equippedItem
-      let res = searchUpgrades(baseIt, j{"league"}.getStr(st.cfg.league), st.cfg.lang, st.cfg.tradeCookie)
+      let res = searchUpgrades(baseIt, j{"league"}.getStr(st.cfg.league), "en", activeTradeCookie(st.cfg.tradeCookie))
       var items = newJArray()
       for c in res.candidates:
         items.add(%*{"name": c.name, "price": c.price, "account": c.account, "scoreDelta": c.scoreDelta, "whisper": c.whisper})
@@ -813,7 +818,7 @@ proc handleIpcRequest*(meth, urlPath, reqBody: string, st: var OverlayState,
       if st.liveEntries.len >= 10:
         return (true, "200 OK", """{"ok":false,"error":"limit"}""")
       var entry = LiveSearchEntry(info: info)
-      if connectLiveSocket(entry, st.cfg.tradeCookie):
+      if connectLiveSocket(entry, activeTradeCookie(st.cfg.tradeCookie)):
         st.liveEntries.add(entry)
         let idx = st.liveEntries.high
         startLiveReader(st.liveEntries[idx], idx)
@@ -860,7 +865,7 @@ proc handleIpcRequest*(meth, urlPath, reqBody: string, st: var OverlayState,
       let sid = j{"id"}.getStr("")
       for i in 0 ..< st.liveEntries.len:
         if $st.liveEntries[i].uid == sid:
-          discard connectLiveSocket(st.liveEntries[i], st.cfg.tradeCookie)
+          discard connectLiveSocket(st.liveEntries[i], activeTradeCookie(st.cfg.tradeCookie))
           break
       let ls = loadLiveStateJson(st)
       pushEvent("live:state", ls)
