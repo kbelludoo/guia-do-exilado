@@ -4,7 +4,7 @@
 import std/[nativesockets, net, os, strutils, json, tables, times]
 import win32, config, campaign, item_parser, regex_engine, trade_client
 import craft_engine, economy_stash, lootfilter, tree_overlay, pob_bridge
-import instill, live_search, overlay_ui, ipc_handlers
+import instill, live_search, overlay_ui, ipc_handlers, poe2_kit_ui, page_scraper
 
 type
   HudHitRect* = object
@@ -865,7 +865,11 @@ const NimBridgeJs = """(function(){
     },
     pob2: {
       tree: async (version) => getJson('/api/pob2/tree?version=' + encodeURIComponent(String(version || '')), { ok: false }),
-      anoints: async () => fetch('/data/anoints.json').then(r => r.json()).catch(() => null),
+      anoints: async () => {
+        const r = await getJson('/api/pob2/anoints', null);
+        if (r && r.ok) return r;
+        return fetch('/data/anoints.json').then(x => x.json()).catch(() => null);
+      },
       gems: async () => fetch('/data/gem-catalog.json').then(r => r.json()).catch(() => null),
     },
     anoints: {
@@ -1114,6 +1118,18 @@ const NimBridgeJs = """(function(){
       bar.appendChild(mk('▢', '', 'main_max'));
       bar.appendChild(mk('✕', 'close', 'main_close'));
       document.body.appendChild(bar);
+      if (!document.getElementById('nim-kit-btn')) {
+        const kb = document.createElement('button');
+        kb.id = 'nim-kit-btn';
+        kb.type = 'button';
+        kb.textContent = '⚡ Kit PoE2';
+        kb.title = 'Abrir Kit Tático PoE 2 (Alt+E)';
+        kb.style.cssText = 'position:fixed;top:8px;right:146px;z-index:999999;background:rgba(42,30,18,0.9);color:#f0c99a;border:1px solid rgba(201,162,122,0.55);border-radius:4px;padding:3px 9px;font:600 11px "Segoe UI",system-ui,sans-serif;cursor:pointer;pointer-events:auto;';
+        kb.addEventListener('mouseenter', () => { kb.style.background = 'rgba(72,50,28,0.98)'; });
+        kb.addEventListener('mouseleave', () => { kb.style.background = 'rgba(42,30,18,0.9)'; });
+        kb.addEventListener('click', (e) => { e.stopPropagation(); void postAct('toggle_poe2_kit'); });
+        document.body.appendChild(kb);
+      }
     };
     if (document.body) injectTitlebar();
     else window.addEventListener('DOMContentLoaded', injectTitlebar);
@@ -1296,6 +1312,13 @@ proc pollWebUiServer*(srv: var WebUiServer, st: var OverlayState, onAction: WebA
         sendHttpResponse(client, ipcRes.status, "application/json; charset=utf-8", ipcRes.body)
       elif meth == "GET" and urlPath == "/nim-bridge.js":
         sendHttpResponse(client, "200 OK", "application/javascript; charset=utf-8", NimBridgeJs)
+      elif meth == "GET" and urlPath == "/poe2-kit":
+        sendHttpResponse(client, "200 OK", "text/html; charset=utf-8", Poe2KitHtmlPage)
+      elif meth == "GET" and urlPath == "/boss-alert":
+        sendHttpResponse(client, "200 OK", "text/html; charset=utf-8", BossAlertHtmlPage)
+      elif meth == "GET" and urlPath == "/__scrape-test":
+        let html = "<!doctype html><html><head><title>ScrapeTest</title></head><body><div id='app'>loading</div><script>setTimeout(()=>{document.getElementById('app').innerHTML='<a class=\"node-101\"></a><a class=\"node-202\"></a><a class=\"node-303\"></a><a class=\"node-404\"></a><a class=\"node-505\"></a><a class=\"node-606\"></a>';},50);</script></body></html>"
+        sendHttpResponse(client, "200 OK", "text/html; charset=utf-8", html)
       elif meth == "GET" and urlPath == "/api/state":
         sendHttpResponse(client, "200 OK", "application/json; charset=utf-8", buildUiStateJson(st))
       elif meth == "POST" and urlPath == "/api/hud-state":
@@ -1393,6 +1416,12 @@ proc pollWebUiServer*(srv: var WebUiServer, st: var OverlayState, onAction: WebA
             var tp = defaultTreePlan()
             if inp.startsWith("https://"):
               tp = importBuildUrl(inp)
+              if tp.nodes.len <= 8 and isAllowedBuildScrapeUrl(inp):
+                let sc = scrapePageHiddenWebView2(inp)
+                if sc.ok:
+                  let sPlan = extractBuildFromScrapedPage(inp, sc.html, sc.nextData, sc.text)
+                  if sPlan.nodes.len > tp.nodes.len:
+                    tp = sPlan
             elif "<Spec " in inp:
               tp = importPobXml(inp)
             elif inp.startsWith("{") and "\"passives\"" in inp:

@@ -70,3 +70,5 @@ cloudflare/twitch-status/README.md
 nim/*.exe
 nim/smoke_report.txt
 nim/guia-nim-config.json
+nim/webview2_data/
+nim/scraper_wv2/

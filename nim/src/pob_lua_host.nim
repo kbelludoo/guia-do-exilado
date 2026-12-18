@@ -8,6 +8,7 @@ import win32
 const
   LUA_GLOBALSINDEX = -10002'i32
   LUA_MULTRET = -1'i32
+  PobIdleShutdownMs* = 5'u64 * 60'u64 * 1000'u64
 
 type
   LuaCFunction = proc(L: pointer): int32 {.cdecl.}
@@ -41,6 +42,7 @@ type
     luaDllPath*: string
     repoRoot*: string
     lastError*: string
+    lastUsedMs*: uint64
     reqId*: int
     dllHandle*: HINSTANCE
     depHandles*: seq[HINSTANCE]
@@ -200,8 +202,44 @@ proc shutdownPobLuaHost*(h: var PobLuaHost) =
   h.loaded = false
   h.booted = false
   h.traderLoaded = false
+  h.lastUsedMs = 0'u64
   h.fnCompress2 = nil
   h.fnUncompress = nil
+
+proc checkPobIdleShutdown*(h: var PobLuaHost, nowMs: uint64): bool =
+  if h.booted and h.lastUsedMs > 0'u64 and nowMs >= h.lastUsedMs and (nowMs - h.lastUsedMs) >= PobIdleShutdownMs:
+    shutdownPobLuaHost(h)
+    return true
+  false
+
+proc unwrapLuaRpcResponse*(rawJson: string): tuple[ok: bool, data: JsonNode, errMsg, errCode, normalizedJson: string] =
+  try:
+    let j = parseJson(rawJson)
+    if j.kind == JObject:
+      let ok = j{"ok"}.getBool(false)
+      if ok:
+        let resNode = if j.hasKey("result"): j["result"]
+                      elif j.hasKey("data"): j["data"]
+                      else: newJObject()
+        let outJ = %*{"ok": true, "data": resNode}
+        return (true, resNode, "", "", $outJ)
+      else:
+        var msg = "Unknown error in PoB2 engine."
+        var code = "SIDECAR_ERROR"
+        if j.hasKey("error"):
+          let eNode = j["error"]
+          if eNode.kind == JObject:
+            msg = eNode{"message"}.getStr(msg)
+            code = eNode{"code"}.getStr(code)
+          elif eNode.kind == JString:
+            msg = eNode.getStr(msg)
+        let outJ = %*{"ok": false, "error": msg, "code": code}
+        return (false, newJNull(), msg, code, $outJ)
+  except CatchableError as e:
+    let outJ = %*{"ok": false, "error": e.msg, "code": "INVALID_JSON"}
+    return (false, newJNull(), e.msg, "INVALID_JSON", $outJ)
+  let outJ = %*{"ok": false, "error": "Invalid PoB2 RPC response", "code": "INVALID_RESPONSE"}
+  (false, newJNull(), "Invalid PoB2 RPC response", "INVALID_RESPONSE", $outJ)
 
 proc resolveLayout(pobDir: string): tuple[prog, runtime, luaMods, luaDll: string] =
   let dll = findLua51Dll(pobDir)
@@ -320,6 +358,7 @@ proc bootPobLuaHost*(h: var PobLuaHost, pobDir, repoRoot: string): bool =
 
   h.bindCallbacks()
   h.booted = true
+  h.lastUsedMs = GetTickCount64()
   h.lastError = ""
   true
 
@@ -342,6 +381,7 @@ proc ensureTraderLoaded*(h: var PobLuaHost): bool =
 proc dispatchLuaRpc*(h: var PobLuaHost, methodName, paramsJson: string): tuple[ok: bool, rawJson, error: string] =
   if not h.booted or h.L == nil:
     return (false, "", if h.lastError.len > 0: h.lastError else: "POB2_MISSING")
+  h.lastUsedMs = GetTickCount64()
   if methodName.startsWith("trader_"):
     if not h.ensureTraderLoaded():
       return (false, "", h.lastError)
@@ -363,6 +403,37 @@ proc dispatchLuaRpc*(h: var PobLuaHost, methodName, paramsJson: string): tuple[o
       return (false, "", errMsg)
     let outStr = h.readTopString()
     h.fnSetTop(h.L, 0)
+    h.lastUsedMs = GetTickCount64()
+    return (true, outStr, "")
+  finally:
+    try: setCurrentDir(prevCwd) except CatchableError: discard
+
+proc dispatchTraderRpc*(h: var PobLuaHost, methodName, paramsJson: string): tuple[ok: bool, rawJson, error: string] =
+  ## Dispatches directly into trader_bridge.lua's global `gde_trader_dispatch`.
+  if not h.booted or h.L == nil:
+    return (false, "", if h.lastError.len > 0: h.lastError else: "POB2_MISSING")
+  h.lastUsedMs = GetTickCount64()
+  if not h.ensureTraderLoaded():
+    return (false, "", h.lastError)
+  inc h.reqId
+  var pNode: JsonNode
+  try: pNode = parseJson(paramsJson)
+  except CatchableError: pNode = newJObject()
+  let reqStr = $(%*{"id": h.reqId, "method": methodName, "params": pNode})
+  let prevCwd = getCurrentDir()
+  try:
+    setCurrentDir(h.programPath)
+    h.fnSetTop(h.L, 0)
+    h.fnGetField(h.L, LUA_GLOBALSINDEX, "gde_trader_dispatch")
+    h.fnPushLString(h.L, reqStr.cstring, uint(reqStr.len))
+    if h.fnPCall(h.L, 1, 1, 0) != 0:
+      let errMsg = h.readTopString()
+      h.fnSetTop(h.L, 0)
+      h.lastError = errMsg
+      return (false, "", errMsg)
+    let outStr = h.readTopString()
+    h.fnSetTop(h.L, 0)
+    h.lastUsedMs = GetTickCount64()
     return (true, outStr, "")
   finally:
     try: setCurrentDir(prevCwd) except CatchableError: discard

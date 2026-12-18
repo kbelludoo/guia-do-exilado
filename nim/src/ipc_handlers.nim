@@ -4,6 +4,7 @@
 import std/[os, strutils, json, times, tables]
 import win32, config, campaign, item_parser, trade_client, pob_bridge, pob_lua_host, trade_auth
 import lootfilter, live_search, tree_overlay, overlay_ui, overlay_windows
+import lua_table, pob_build_xml, pob_trader_pipeline, poe2_tactical, page_scraper
 
 type
   BusEvent* = object
@@ -24,6 +25,12 @@ var
   gTradeAuthAccount*: string = ""
   gLiveDismissed*: seq[string]
   gPobPresetsCache*: seq[string]
+  gSessionTelemetry*: SessionTelemetry
+  gLastWaystoneJson*: string = "{}"
+  gLastBossAlertJson*: string = """{"hasAlert":false}"""
+  gBossAlertsEnabled*: bool = true
+  gWaystoneProfile*: string = "all"
+  gSpiritBudgetJson*: string = """{"questSpirit":100,"gearSpirit":0,"efficiencyPct":0,"items":[]}"""
   gOnOpenMainRequested*: proc() = nil
   gOnHudCommandRequested*: proc(cmdJson: string) = nil
   gOnObsAppEvent*: proc(layerName, payloadJson: string) = nil
@@ -193,8 +200,54 @@ proc detectItemSlot(text: string): string =
   elif "shield" in low or "escudo" in low or "focus" in low or "foco" in low or "quiver" in low or "aljava" in low: "Weapon 2"
   else: "Weapon 1"
 
-proc handleIpcRequest*(meth, urlPath, reqBody: string, st: var OverlayState,
+proc queryParam(rawUrl, key: string): string =
+  let qIdx = rawUrl.find('?')
+  if qIdx < 0: return ""
+  for part in rawUrl[qIdx + 1 .. ^1].split('&'):
+    let eq = part.find('=')
+    if eq > 0 and part[0 ..< eq] == key:
+      var s = part[eq + 1 .. ^1]
+      var decoded = newStringOfCap(s.len)
+      var i = 0
+      while i < s.len:
+        if s[i] == '%' and i + 2 < s.len:
+          try: decoded.add(chr(parseHexInt(s[i + 1 .. i + 2]))); i += 3; continue
+          except CatchableError: discard
+        elif s[i] == '+': decoded.add(' ')
+        else: decoded.add(s[i])
+        inc i
+      return decoded
+  ""
+
+proc poe2KitSettingsPath(): string =
+  appDataDir() / "poe2-kit.json"
+
+proc loadPoe2KitSettings*() =
+  let fp = poe2KitSettingsPath()
+  if not fileExists(fp): return
+  try:
+    let j = parseFile(fp)
+    if j.kind == JObject:
+      if j.hasKey("bossAlertsEnabled"): gBossAlertsEnabled = j["bossAlertsEnabled"].getBool(true)
+      if j.hasKey("waystoneProfile"): gWaystoneProfile = j["waystoneProfile"].getStr("all")
+      if j.hasKey("spiritBudget") and j["spiritBudget"].kind == JObject:
+        gSpiritBudgetJson = $j["spiritBudget"]
+  except CatchableError: discard
+
+proc savePoe2KitSettings*() =
+  let fp = poe2KitSettingsPath()
+  try:
+    createDir(parentDir(fp))
+    let sp = try: parseJson(gSpiritBudgetJson) except CatchableError: newJObject()
+    writeFile(fp, $(%*{"bossAlertsEnabled": gBossAlertsEnabled, "waystoneProfile": gWaystoneProfile, "spiritBudget": sp}))
+  except CatchableError: discard
+
+proc emitTraderProgress(p: JsonNode) =
+  pushEvent("pob-trader:progress", $p)
+
+proc handleIpcRequest*(meth, rawUrl, reqBody: string, st: var OverlayState,
                        treeToFollow: proc(tp: TreePlan, idStr: string): JsonNode): tuple[handled: bool, status: string, body: string] =
+  let urlPath = rawUrl.split('?')[0]
   let okTrue = """{"ok":true}"""
 
   # ---- EventBus ----
@@ -494,7 +547,13 @@ proc handleIpcRequest*(meth, urlPath, reqBody: string, st: var OverlayState,
         let curJson = parseJson(raw)
         let srcUrl = curJson{"source"}{"url"}.getStr("")
         if srcUrl.startsWith("https://"):
-          let fresh = importBuildUrl(srcUrl)
+          var fresh = importBuildUrl(srcUrl)
+          if fresh.nodes.len <= 8 and isAllowedBuildScrapeUrl(srcUrl):
+            let sc = scrapePageHiddenWebView2(srcUrl)
+            if sc.ok:
+              let sPlan = extractBuildFromScrapedPage(srcUrl, sc.html, sc.nextData, sc.text)
+              if sPlan.nodes.len > fresh.nodes.len:
+                fresh = sPlan
           if fresh.nodes.len > 0 and treeToFollow != nil:
             let fj = treeToFollow(fresh, curJson{"id"}.getStr("nim-refreshed"))
             writeFile(fp, $fj)
@@ -622,6 +681,14 @@ proc handleIpcRequest*(meth, urlPath, reqBody: string, st: var OverlayState,
     except CatchableError as e:
       return (true, "200 OK", $(%*{"ok": false, "error": e.msg, "status": 0}))
   if meth == "POST" and urlPath == "/api/price/ninja":
+    try:
+      let j = if reqBody.strip().len > 0: parseJson(reqBody) else: newJObject()
+      let lg = j{"league"}.getStr(st.cfg.league)
+      let cat = j{"type"}.getStr(j{"category"}.getStr("Currency"))
+      let res = fetchNinjaOverview(lg, cat)
+      if res.ok:
+        return (true, "200 OK", """{"ok":true,"data":""" & $res.data & "}")
+    except CatchableError: discard
     let fp = appDataDir() / "price-data" / "ninja-currency.json"
     if fileExists(fp):
       try: return (true, "200 OK", """{"ok":true,"data":""" & readFile(fp) & "}")
@@ -695,21 +762,46 @@ proc handleIpcRequest*(meth, urlPath, reqBody: string, st: var OverlayState,
     try:
       let j = parseJson(reqBody)
       let inp = j{"input"}.getStr("").strip()
-      if inp.startsWith("https://"): st.treePlan = importBuildUrl(inp)
-      elif "<Spec " in inp: st.treePlan = importPobXml(inp)
-      elif inp.startsWith("{"): st.treePlan = importPoe2BuildJson(inp, max(1, st.progress.characterLevel))
-      return (true, "200 OK", $(%*{"ok": (st.treePlan.nodes.len > 0), "data": {"title": st.treePlan.title, "nodes": st.treePlan.nodes.len}}))
+      let pid = j{"profileId"}.getStr("")
+      if inp.startsWith("{"):
+        st.treePlan = importPoe2BuildJson(inp, max(1, st.progress.characterLevel))
+        return (true, "200 OK", $(%*{"ok": (st.treePlan.nodes.len > 0), "data": {"title": st.treePlan.title, "nodes": st.treePlan.nodes.len}}))
+      if inp.startsWith("https://") and not ("pobb.in" in inp.toLowerAscii()):
+        var tp = importBuildUrl(inp)
+        if tp.nodes.len <= 8 and isAllowedBuildScrapeUrl(inp):
+          let sc = scrapePageHiddenWebView2(inp)
+          if sc.ok:
+            let sPlan = extractBuildFromScrapedPage(inp, sc.html, sc.nextData, sc.text)
+            if sPlan.nodes.len > tp.nodes.len:
+              tp = sPlan
+        st.treePlan = tp
+        return (true, "200 OK", $(%*{"ok": (st.treePlan.nodes.len > 0), "data": {"title": st.treePlan.title, "nodes": st.treePlan.nodes.len, "source": st.treePlan.sourceKind}}))
+      let res = importPobCodeToDisk(inp, pid, appDataDir() / "pob-builds")
+      if res{"ok"}.getBool(false):
+        let xmlP = res{"data"}{"xml_path"}.getStr("")
+        if xmlP.len > 0 and fileExists(xmlP):
+          try: st.treePlan = importPobXml(readFile(xmlP))
+          except CatchableError: discard
+      return (true, "200 OK", $res)
     except CatchableError as e:
       return (true, "200 OK", $(%*{"ok": false, "error": e.msg}))
   if meth == "POST" and urlPath == "/api/pob/load-build":
     try:
       let j = parseJson(reqBody)
-      let p = j{"buildPath"}.getStr("")
+      let p = j{"buildPath"}.getStr(j{"build_path"}.getStr(""))
       if p.len > 0 and fileExists(p):
         if st.pobStatus.installed and bootPobLuaHost(gPobLuaHost, st.pobStatus.pobDir, st.repoRoot):
-          let lr = gPobLuaHost.dispatchLuaRpc("load_build", $(%*{"path": p}))
+          let ctx = j{"context"}.getStr("MAP").toUpperAscii()
+          let lp = %*{"path": p, "context": (if ctx == "BOSS": "BOSS" else: "MAP")}
+          let lr = gPobLuaHost.dispatchLuaRpc("load_build", $lp)
           if lr.ok:
-            return (true, "200 OK", lr.rawJson)
+            if j.hasKey("loadout") and j["loadout"].getStr("").len > 0:
+              discard gPobLuaHost.dispatchLuaRpc("set_active_loadout", $(%*{"name": j["loadout"].getStr("")}))
+            if j.hasKey("itemSet") and j["itemSet"].getStr("").len > 0:
+              discard gPobLuaHost.dispatchLuaRpc("set_active_item_set", $(%*{"item_set_id": j["itemSet"].getStr("")}))
+            if j.hasKey("treeSet") and j["treeSet"].getStr("").len > 0:
+              discard gPobLuaHost.dispatchLuaRpc("set_active_tree_set", $(%*{"tree_set_id": j["treeSet"].getStr("")}))
+            return (true, "200 OK", unwrapLuaRpcResponse(lr.rawJson).normalizedJson)
         st.treePlan = if p.toLowerAscii().endsWith(".build"): loadPoe2BuildFile(p, max(1, st.progress.characterLevel))
                       else: importPobXml(readFile(p))
         return (true, "200 OK", $(%*{"ok": true, "data": {"title": st.treePlan.title}}))
@@ -717,21 +809,40 @@ proc handleIpcRequest*(meth, urlPath, reqBody: string, st: var OverlayState,
     return (true, "200 OK", """{"ok":false,"error":"not-found"}""")
   if meth == "GET" and urlPath == "/api/pob/list-presets":
     if gPobLuaHost.booted:
-      let lr = gPobLuaHost.dispatchLuaRpc("list_presets", "{}")
-      if lr.ok: return (true, "200 OK", lr.rawJson)
-    return (true, "200 OK", $(%*{"ok": true, "presets": gPobPresetsCache}))
+      let r1 = gPobLuaHost.dispatchLuaRpc("list_item_sets", "{}")
+      let r2 = gPobLuaHost.dispatchLuaRpc("list_tree_sets", "{}")
+      let r3 = gPobLuaHost.dispatchLuaRpc("list_loadouts", "{}")
+      let u1 = if r1.ok: unwrapLuaRpcResponse(r1.rawJson) else: (ok: false, data: newJArray(), errMsg: "", errCode: "", normalizedJson: "")
+      let u2 = if r2.ok: unwrapLuaRpcResponse(r2.rawJson) else: (ok: false, data: newJArray(), errMsg: "", errCode: "", normalizedJson: "")
+      let u3 = if r3.ok: unwrapLuaRpcResponse(r3.rawJson) else: (ok: false, data: newJArray(), errMsg: "", errCode: "", normalizedJson: "")
+      if u1.ok or u2.ok or u3.ok:
+        return (true, "200 OK", $(%*{"ok": true, "data": {"item_sets": u1.data, "tree_sets": u2.data, "loadouts": u3.data}}))
+    return (true, "200 OK", $(%*{"ok": true, "data": {"presets": gPobPresetsCache}}))
   if meth == "POST" and urlPath == "/api/pob/set-preset":
     if gPobLuaHost.booted:
-      let lr = gPobLuaHost.dispatchLuaRpc("set_preset", reqBody)
-      if lr.ok: return (true, "200 OK", lr.rawJson)
-    return (true, "200 OK", """{"ok":true}""")
+      let j = try: parseJson(reqBody) except CatchableError: newJObject()
+      if j.hasKey("context"):
+        discard gPobLuaHost.dispatchLuaRpc("set_context", $(%*{"context": j["context"].getStr("MAP").toUpperAscii()}))
+      if j.hasKey("loadout") and j["loadout"].getStr("").len > 0:
+        discard gPobLuaHost.dispatchLuaRpc("set_active_loadout", $(%*{"name": j["loadout"].getStr("")}))
+      if j.hasKey("itemSet") and j["itemSet"].getStr("").len > 0:
+        discard gPobLuaHost.dispatchLuaRpc("set_active_item_set", $(%*{"item_set_id": j["itemSet"].getStr("")}))
+      if j.hasKey("treeSet") and j["treeSet"].getStr("").len > 0:
+        discard gPobLuaHost.dispatchLuaRpc("set_active_tree_set", $(%*{"tree_set_id": j["treeSet"].getStr("")}))
+      let lr = gPobLuaHost.dispatchLuaRpc("get_build_info", "{}")
+      if lr.ok: return (true, "200 OK", unwrapLuaRpcResponse(lr.rawJson).normalizedJson)
+    return (true, "200 OK", """{"ok":true,"data":{}}""")
   if meth == "POST" and urlPath == "/api/pob/evaluate":
     try:
       let j = parseJson(reqBody)
-      let raw = j{"itemText"}.getStr("")
+      let raw = j{"itemRaw"}.getStr(j{"itemText"}.getStr(""))
       if st.pobStatus.installed and bootPobLuaHost(gPobLuaHost, st.pobStatus.pobDir, st.repoRoot):
-        let lr = gPobLuaHost.dispatchLuaRpc("evaluate_item", $(%*{"itemText": raw}))
-        if lr.ok and lr.rawJson.len > 2: return (true, "200 OK", lr.rawJson)
+        let slot = j{"slot"}.getStr(detectItemSlot(raw))
+        var ep = %*{"slot": slot, "item_raw": raw}
+        if j.hasKey("context"): ep["context"] = j["context"]
+        let lr = gPobLuaHost.dispatchLuaRpc("evaluate_candidate", $ep)
+        if lr.ok and lr.rawJson.len > 2:
+          return (true, "200 OK", unwrapLuaRpcResponse(lr.rawJson).normalizedJson)
       let pobEv = evaluateItemWithPob(st.pobStatus, st.repoRoot, raw)
       if pobEv.ok:
         return (true, "200 OK", $(%*{"ok": true, "data": {"verdict": pobEv.verdict.verdict, "delta": pobEv.verdict.scoreDelta, "reasons": pobEv.verdict.reasons}}))
@@ -750,59 +861,93 @@ proc handleIpcRequest*(meth, urlPath, reqBody: string, st: var OverlayState,
     except CatchableError: discard
     return (true, "200 OK", """{"ok":false}""")
   if meth == "GET" and urlPath.startsWith("/api/pob/build-data"):
+    let pid = queryParam(rawUrl, "profileId")
+    if pid.len > 0:
+      let cfgFp = appDataDir() / "config.json"
+      if fileExists(cfgFp):
+        try:
+          let cj = parseFile(cfgFp)
+          let profs = cj{"pob"}{"profiles"}
+          if profs != nil and profs.kind == JArray:
+            for p in profs:
+              if p{"id"}.getStr("") == pid:
+                let xp = p{"xmlPath"}.getStr("")
+                if xp.len > 0 and fileExists(xp):
+                  let xml = readFile(xp)
+                  if isPobXml(xml):
+                    var bd = parseBuildDataXml(xml)
+                    bd["profileId"] = %pid
+                    bd["name"] = %p{"name"}.getStr("")
+                    return (true, "200 OK", $(%*{"ok": true, "data": bd}))
+        except CatchableError: discard
+      let managedXp = appDataDir() / "pob-builds" / (pid & ".xml")
+      if fileExists(managedXp):
+        try:
+          let xml = readFile(managedXp)
+          if isPobXml(xml):
+            var bd = parseBuildDataXml(xml)
+            bd["profileId"] = %pid
+            return (true, "200 OK", $(%*{"ok": true, "data": bd}))
+        except CatchableError: discard
     var nodes = newJArray()
     for n in st.treePlan.nodes: nodes.add(%n.id)
     var skills = newJArray()
     for sk in st.treePlan.skills: skills.add(%*{"name": sk.name, "minLevel": sk.minLevel})
     return (true, "200 OK", $(%*{"ok": true, "data": {"name": st.treePlan.title, "ascendancy": st.treePlan.ascendancy, "nodes": nodes, "skills": skills}}))
-  if meth == "GET" and urlPath.startsWith("/api/pob2/tree"):
-    let pDir = st.pobStatus.pobDir
-    if pDir.len > 0 and dirExists(pDir / "TreeData"):
-      for kind, sub in walkDir(pDir / "TreeData"):
-        if kind == pcDir and fileExists(sub / "tree.json"):
-          try: return (true, "200 OK", """{"ok":true,"data":""" & readFile(sub / "tree.json") & "}")
-          except CatchableError: discard
+  if meth == "GET" and urlPath == "/api/pob2/tree":
+    let ver = queryParam(rawUrl, "version")
+    let tr = loadTrimmedPob2Tree(st.pobStatus.pobDir, ver)
+    if tr{"ok"}.getBool(false):
+      return (true, "200 OK", $tr)
     var nodes = newJArray()
     for n in st.treePlan.nodes: nodes.add(%*{"id": n.id, "x": n.x, "y": n.y, "name": n.name})
     return (true, "200 OK", $(%*{"ok": true, "data": {"nodes": nodes, "title": st.treePlan.title}}))
+  if meth == "GET" and urlPath == "/api/pob2/anoints":
+    let an = loadPob2Anoints(st.pobStatus.pobDir)
+    return (true, "200 OK", $an)
   if meth == "POST" and urlPath == "/api/pob-trader/meta":
     if gPobLuaHost.booted:
-      let lr = gPobLuaHost.dispatchLuaRpc("trader_get_meta", reqBody)
-      if lr.ok: return (true, "200 OK", lr.rawJson)
+      let j = try: parseJson(reqBody) except CatchableError: newJObject()
+      var mp = newJObject()
+      if j.hasKey("buildPath"): mp["build_path"] = j["buildPath"]
+      if j.hasKey("pobPath"): mp["pob_path"] = j["pobPath"]
+      if j.hasKey("context"): mp["context"] = j["context"]
+      if j.hasKey("itemSet"): mp["item_set"] = j["itemSet"]
+      if j.hasKey("treeSet"): mp["tree_set"] = j["treeSet"]
+      if j.hasKey("loadout"): mp["loadout"] = j["loadout"]
+      let lr = gPobLuaHost.dispatchTraderRpc("get_meta", $mp)
+      if lr.ok: return (true, "200 OK", unwrapLuaRpcResponse(lr.rawJson).normalizedJson)
     return (true, "200 OK", $(%*{"ok": true, "data": {"slots": ["Weapon 1", "Weapon 2", "Helmet", "Body Armour", "Gloves", "Boots", "Belt", "Amulet", "Ring 1", "Ring 2"], "installed": st.pobStatus.installed, "luaBooted": gPobLuaHost.booted}}))
   if meth == "POST" and urlPath == "/api/pob-trader/detect-slot":
     if gPobLuaHost.booted:
-      let lr = gPobLuaHost.dispatchLuaRpc("trader_detect_slot", reqBody)
-      if lr.ok: return (true, "200 OK", lr.rawJson)
+      let j = try: parseJson(reqBody) except CatchableError: newJObject()
+      let raw = j{"itemRaw"}.getStr(j{"itemText"}.getStr(""))
+      let lr = gPobLuaHost.dispatchTraderRpc("detect_slot_for_item", $(%*{"item_raw": raw}))
+      if lr.ok: return (true, "200 OK", unwrapLuaRpcResponse(lr.rawJson).normalizedJson)
     try:
       let j = parseJson(reqBody)
-      return (true, "200 OK", $(%*{"ok": true, "data": {"slotName": detectItemSlot(j{"itemText"}.getStr(""))}}))
+      return (true, "200 OK", $(%*{"ok": true, "data": {"slotName": detectItemSlot(j{"itemText"}.getStr(j{"itemRaw"}.getStr("")))}}))
     except CatchableError:
       return (true, "200 OK", """{"ok":true,"data":{"slotName":"Weapon 1"}}""")
   if meth == "POST" and urlPath == "/api/pob-trader/slot-mods":
     if gPobLuaHost.booted:
-      let lr = gPobLuaHost.dispatchLuaRpc("trader_list_slot_mods", reqBody)
-      if lr.ok: return (true, "200 OK", lr.rawJson)
+      let j = try: parseJson(reqBody) except CatchableError: newJObject()
+      var mp = %*{"slot_name": j{"slotName"}.getStr("Weapon 1"), "jewel_type": j{"jewelType"}.getStr("Base")}
+      if j.hasKey("buildPath"): mp["build_path"] = j["buildPath"]
+      if j.hasKey("pobPath"): mp["pob_path"] = j["pobPath"]
+      if j.hasKey("nodeId"): mp["node_id"] = j["nodeId"]
+      if j.hasKey("baselineItemRaw"): mp["baseline_item_raw"] = j["baselineItemRaw"]
+      let lr = gPobLuaHost.dispatchTraderRpc("list_slot_mods", $mp)
+      if lr.ok: return (true, "200 OK", unwrapLuaRpcResponse(lr.rawJson).normalizedJson)
     return (true, "200 OK", """{"ok":true,"data":{"mods":[]}}""")
   if meth == "POST" and urlPath == "/api/pob-trader/search-upgrades":
     try:
-      let j = parseJson(reqBody)
-      let baseIt = if j.hasKey("itemText") and j["itemText"].getStr("").len > 0: parseItemText(j["itemText"].getStr("")) else: st.equippedItem
-      let res = searchUpgrades(baseIt, j{"league"}.getStr(st.cfg.league), "en", activeTradeCookie(st.cfg.tradeCookie))
-      var items = newJArray()
-      for c in res.candidates:
-        items.add(%*{"name": c.name, "price": c.price, "account": c.account, "scoreDelta": c.scoreDelta, "whisper": c.whisper})
-      return (true, "200 OK", $(%*{"ok": res.ok, "error": res.error, "data": {"items": items, "total": res.candidates.len}}))
+      return (true, "200 OK", runPobTraderSearch(reqBody, st.cfg.league, activeTradeCookie(st.cfg.tradeCookie), st, emitTraderProgress))
     except CatchableError as e:
       return (true, "200 OK", $(%*{"ok": false, "error": e.msg}))
   if meth == "POST" and urlPath == "/api/pob-trader/evaluate-url":
     try:
-      let j = parseJson(reqBody)
-      let url = j{"url"}.getStr("")
-      let info = parseTradeLiveLink(url)
-      if not info.valid:
-        return (true, "200 OK", """{"ok":false,"error":"Link de busca inválido.","code":"INVALID_URL"}""")
-      return (true, "200 OK", $(%*{"ok": true, "data": {"league": info.league, "searchId": info.searchId, "items": []}}))
+      return (true, "200 OK", runPobTraderEvaluateUrl(reqBody, st.cfg.league, activeTradeCookie(st.cfg.tradeCookie), st, emitTraderProgress))
     except CatchableError as e:
       return (true, "200 OK", $(%*{"ok": false, "error": e.msg}))
 
@@ -812,13 +957,26 @@ proc handleIpcRequest*(meth, urlPath, reqBody: string, st: var OverlayState,
   if meth == "POST" and urlPath == "/api/live/add-link":
     try:
       let j = parseJson(reqBody)
-      let info = parseTradeLiveLink(j{"url"}.getStr(""))
+      var info = parseTradeLiveLink(j{"url"}.getStr(""))
       if not info.valid:
         return (true, "200 OK", """{"ok":false,"error":"invalid-url"}""")
       if st.liveEntries.len >= 10:
         return (true, "200 OK", """{"ok":false,"error":"limit"}""")
+      let ck = activeTradeCookie(st.cfg.tradeCookie)
+      if info.searchId.len == 0 and info.queryJson.len > 0:
+        if ck.len == 0:
+          return (true, "200 OK", $(%*{"ok": true, "unpacked": true, "needsLogin": true, "error": "login-required", "league": info.league, "query": info.queryJson}))
+        let hdrs = "Content-Type: application/json\r\nAccept: application/json\r\nCookie: " & ck & "\r\n"
+        let reg = httpRequest("POST", "www.pathofexile.com", "/api/trade2/search/poe2/" & urlEnc(info.league), hdrs, info.queryJson, 10000)
+        if reg.statusCode == 200:
+          try:
+            let rj = parseJson(reg.body)
+            info.searchId = rj{"id"}.getStr("")
+          except CatchableError: discard
+        else:
+          return (true, "200 OK", $(%*{"ok": false, "unpacked": true, "error": "Trade HTTP " & $reg.statusCode, "status": reg.statusCode}))
       var entry = LiveSearchEntry(info: info)
-      if connectLiveSocket(entry, activeTradeCookie(st.cfg.tradeCookie)):
+      if connectLiveSocket(entry, ck):
         st.liveEntries.add(entry)
         let idx = st.liveEntries.high
         startLiveReader(st.liveEntries[idx], idx)
@@ -977,5 +1135,85 @@ proc handleIpcRequest*(meth, urlPath, reqBody: string, st: var OverlayState,
   if meth == "POST" and urlPath == "/api/lootfilter/sound":
     try: return (true, "200 OK", $lfPlaySound(parseJson(reqBody)))
     except CatchableError: return (true, "200 OK", okTrue)
+
+  # ---- PoE 2 Tactical Kit API ----
+  if meth == "GET" and urlPath == "/api/poe2/state":
+    let nowMs = GetTickCount64()
+    let ninja = fetchNinjaOverview(st.cfg.league, "Currency")
+    let alva = if ninja.ok: computeAlvaSpread(ninja.data) else: newJArray()
+    let wsNode = try: parseJson(gLastWaystoneJson) except CatchableError: newJObject()
+    let baNode = try: parseJson(gLastBossAlertJson) except CatchableError: %*{"hasAlert": false}
+    let spCfg = try: parseJson(gSpiritBudgetJson) except CatchableError: newJObject()
+    let spCalc = calcSpiritBudget(spCfg)
+    let curBoss = if st.progress.currentAreaId.len > 0: bossAlertForArea(st.progress.currentAreaId) else: baNode
+    return (true, "200 OK", $(%*{
+      "ok": true,
+      "league": st.cfg.league,
+      "bossAlertsEnabled": gBossAlertsEnabled,
+      "waystoneProfile": gWaystoneProfile,
+      "lastWaystone": wsNode,
+      "currentBossAlert": curBoss,
+      "bossCatalog": allBossAlertsJson(),
+      "trials": getTrialsGuideJson(),
+      "spiritCatalog": getSpiritCatalogJson(),
+      "spiritBudget": spCfg,
+      "spiritCalc": spCalc,
+      "craft2": getCraft2GuideJson(),
+      "alvaSpread": alva,
+      "telemetry": gSessionTelemetry.toJson(nowMs),
+    }))
+  if meth == "POST" and urlPath == "/api/poe2/waystone":
+    try:
+      let j = if reqBody.strip().len > 0: parseJson(reqBody) else: newJObject()
+      var txt = j{"text"}.getStr("")
+      if txt.strip().len == 0:
+        txt = getClipboardUtf8()
+      let prof = j{"profile"}.getStr(gWaystoneProfile)
+      gWaystoneProfile = prof
+      let res = analyzeWaystoneText(txt, prof)
+      gLastWaystoneJson = $res
+      pushEvent("poe2:waystone", gLastWaystoneJson)
+      return (true, "200 OK", gLastWaystoneJson)
+    except CatchableError as e:
+      return (true, "200 OK", $(%*{"ok": false, "error": e.msg}))
+  if meth == "POST" and urlPath == "/api/poe2/spirit":
+    try:
+      let j = if reqBody.strip().len > 0: parseJson(reqBody) else: newJObject()
+      gSpiritBudgetJson = $j
+      savePoe2KitSettings()
+      let res = calcSpiritBudget(j)
+      return (true, "200 OK", $res)
+    except CatchableError as e:
+      return (true, "200 OK", $(%*{"ok": false, "error": e.msg}))
+  if meth == "POST" and urlPath == "/api/poe2/telemetry/reset":
+    gSessionTelemetry = initTelemetry(GetTickCount64())
+    return (true, "200 OK", $(%*{"ok": true, "telemetry": gSessionTelemetry.toJson(GetTickCount64())}))
+  if meth == "POST" and urlPath == "/api/poe2/settings":
+    try:
+      let j = if reqBody.strip().len > 0: parseJson(reqBody) else: newJObject()
+      if j.hasKey("bossAlertsEnabled"): gBossAlertsEnabled = j["bossAlertsEnabled"].getBool(true)
+      if j.hasKey("waystoneProfile"): gWaystoneProfile = j["waystoneProfile"].getStr("all")
+      savePoe2KitSettings()
+      return (true, "200 OK", $(%*{"ok": true, "bossAlertsEnabled": gBossAlertsEnabled, "waystoneProfile": gWaystoneProfile}))
+    except CatchableError as e:
+      return (true, "200 OK", $(%*{"ok": false, "error": e.msg}))
+  if meth == "POST" and urlPath == "/api/debug/scrape-local":
+    try:
+      let j = if reqBody.strip().len > 0: parseJson(reqBody) else: newJObject()
+      let u = j{"url"}.getStr("")
+      if not u.startsWith("http://127.0.0.1:"):
+        return (true, "200 OK", """{"ok":false,"error":"only-loopback-allowed"}""")
+      let sc = scrapePageHiddenWebView2(u, timeoutMs = 8000, allowLocalTest = true)
+      let tp = if sc.ok: extractBuildFromScrapedPage(u, sc.html, sc.nextData, sc.text) else: defaultTreePlan()
+      return (true, "200 OK", $(%*{
+        "ok": sc.ok,
+        "error": sc.error,
+        "title": sc.title,
+        "htmlLen": sc.html.len,
+        "nodeCount": tp.nodes.len,
+        "planTitle": tp.title,
+      }))
+    except CatchableError as e:
+      return (true, "200 OK", $(%*{"ok": false, "error": e.msg}))
 
   (false, "", "")

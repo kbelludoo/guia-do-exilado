@@ -37,6 +37,12 @@ type
     lpVtbl: pointer
     host: pointer
 
+  ScriptCallback* = proc(hr: HRESULT, jsonResult: string)
+
+  ScriptCompletedHandlerObj {.pure.} = object
+    lpVtbl: pointer
+    host: pointer
+
   WebView2Host* = object
     dllHandle*: HINSTANCE
     comInited*: bool
@@ -53,11 +59,14 @@ type
     ctrlHandler*: CtrlCompletedHandlerObj
     cookieHandler*: CookiesCompletedHandlerObj
     cookieCb*: CookieCallback
+    scriptHandler*: ScriptCompletedHandlerObj
+    scriptCb*: ScriptCallback
 
 var
   gEnvHandlerVtbl: array[4, pointer]
   gCtrlHandlerVtbl: array[4, pointer]
   gCookieHandlerVtbl: array[4, pointer]
+  gScriptHandlerVtbl: array[4, pointer]
   gVtblsInited = false
 
 const
@@ -88,6 +97,10 @@ const
     d1: 0x5a4f5069'u32, d2: 0x5c15'u16, d3: 0x47c3'u16,
     d4: [0x86'u8, 0x46'u8, 0xf4'u8, 0xde'u8, 0x1c'u8, 0x11'u8, 0x66'u8, 0x70'u8]
   )
+  IID_ExecuteScriptCompletedHandler = ComGuid(
+    d1: 0x49511172'u32, d2: 0xcc67'u16, d3: 0x4bca'u16,
+    d4: [0x99'u8, 0x23'u8, 0x13'u8, 0x71'u8, 0x12'u8, 0xf4'u8, 0xc4'u8, 0xcc'u8]
+  )
 
 template vtblCall(obj: pointer, idx: int, FnType: typedesc): untyped =
   cast[FnType](cast[ptr UncheckedArray[pointer]](cast[ptr ptr pointer](obj)[])[idx])
@@ -113,6 +126,25 @@ proc cookieQueryInterface(this: pointer, riid: ptr ComGuid, ppv: ptr pointer): H
     return S_OK
   ppv[] = nil
   E_NOINTERFACE
+
+proc scriptQueryInterface(this: pointer, riid: ptr ComGuid, ppv: ptr pointer): HRESULT {.stdcall.} =
+  if ppv == nil: return E_POINTER
+  if guidEq(riid, IID_IUnknown) or guidEq(riid, IID_ExecuteScriptCompletedHandler):
+    ppv[] = this
+    return S_OK
+  ppv[] = nil
+  E_NOINTERFACE
+
+proc onScriptCompleted(this: pointer, errCode: HRESULT, resultObjectAsJson: WideCString): HRESULT {.stdcall.} =
+  let hObj = cast[ptr ScriptCompletedHandlerObj](this)
+  if hObj == nil or hObj.host == nil: return S_OK
+  let host = cast[ptr WebView2Host](hObj.host)
+  let jsonRes = if resultObjectAsJson != nil: $resultObjectAsJson else: "null"
+  let cb = host.scriptCb
+  host.scriptCb = nil
+  if cb != nil:
+    cb(errCode, jsonRes)
+  S_OK
 
 proc onCookiesCompleted(this: pointer, errCode: HRESULT, list: pointer): HRESULT {.stdcall.} =
   let hObj = cast[ptr CookiesCompletedHandlerObj](this)
@@ -256,11 +288,13 @@ proc initWebView2*(host: var WebView2Host, hwnd: HWND, url, userDataDir: string,
     gEnvHandlerVtbl = [cast[pointer](comQueryInterface), cast[pointer](comAddRef), cast[pointer](comRelease), cast[pointer](onEnvironmentCreated)]
     gCtrlHandlerVtbl = [cast[pointer](comQueryInterface), cast[pointer](comAddRef), cast[pointer](comRelease), cast[pointer](onControllerCreated)]
     gCookieHandlerVtbl = [cast[pointer](cookieQueryInterface), cast[pointer](comAddRef), cast[pointer](comRelease), cast[pointer](onCookiesCompleted)]
+    gScriptHandlerVtbl = [cast[pointer](scriptQueryInterface), cast[pointer](comAddRef), cast[pointer](comRelease), cast[pointer](onScriptCompleted)]
     gVtblsInited = true
 
   host.envHandler = EnvCompletedHandlerObj(lpVtbl: addr gEnvHandlerVtbl[0], host: addr host)
   host.ctrlHandler = CtrlCompletedHandlerObj(lpVtbl: addr gCtrlHandlerVtbl[0], host: addr host)
   host.cookieHandler = CookiesCompletedHandlerObj(lpVtbl: addr gCookieHandlerVtbl[0], host: addr host)
+  host.scriptHandler = ScriptCompletedHandlerObj(lpVtbl: addr gScriptHandlerVtbl[0], host: addr host)
 
   createDir(userDataDir)
   let wUserData = newWideCString(userDataDir)
@@ -347,6 +381,13 @@ proc clearWebView2Cookies*(host: var WebView2Host): bool =
     return false
   defer: discard vtblCall(cm, 2, ReleaseFn)(cm)
   vtblCall(cm, 10, DelAllFn)(cm) == S_OK
+
+proc executeWebView2Script*(host: var WebView2Host, js: string, cb: ScriptCallback): bool =
+  ## Runs JS inside the WebView2 page via ICoreWebView2::ExecuteScript (vtable slot 29).
+  if not host.ready or host.webview == nil: return false
+  type ExecFn = proc(this: pointer, javaScript: WideCString, handler: pointer): HRESULT {.stdcall.}
+  host.scriptCb = cb
+  vtblCall(host.webview, 29, ExecFn)(host.webview, newWideCString(js), addr host.scriptHandler) == S_OK
 
 proc closeWebView2*(host: var WebView2Host) =
   type CloseFn = proc(this: pointer): HRESULT {.stdcall.}

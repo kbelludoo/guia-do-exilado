@@ -1,8 +1,9 @@
 ## Parity integration tests covering EventBus, Zoom, all 16 OverlayKinds,
 ## LootFilter editor, Follow stage updates, Files export, and IPC endpoints.
 
-import std/[unittest, json, os, strutils, net]
+import std/[unittest, json, os, strutils, net, base64]
 import ../src/[win32, overlay_windows, lootfilter, ipc_handlers, overlay_ui, config, tree_overlay, obs_server, pob_lua_host, live_search, trade_auth]
+import ../src/[inflate_pure, lua_table, pob_build_xml, poe2_tactical, page_scraper]
 
 suite "Proportional Zoom & Overlay Specs (16 secondary overlays)":
   test "overlayZoom matches main/src/windowing/zoom.cjs formula":
@@ -12,7 +13,7 @@ suite "Proportional Zoom & Overlay Specs (16 secondary overlays)":
     check hudBaseSize("panel") == (440'i32, 360'i32)
     check hudBaseSize("bar") == (940'i32, 300'i32)
 
-  test "all 16 OverlayKind hashes map cleanly":
+  test "all 18 OverlayKind hashes map cleanly (16 official + 2 PoE 2 Tactical)":
     var count = 0
     for k in OverlayKind:
       let sp = specFor(k)
@@ -21,7 +22,7 @@ suite "Proportional Zoom & Overlay Specs (16 secondary overlays)":
       let pk = parseOverlayKind($k)
       check pk.ok and pk.kind == k
       inc count
-    check count == 16
+    check count == 18
 
 suite "IPC EventBus":
   test "pushes and streams events monotonically":
@@ -186,3 +187,144 @@ suite "Final 4 Limitations (DPAPI, OBS rrweb/SSE, PoB Lua Host, Live Token)":
     let hit = LiveHitItem(id: "k1", name: "Item", hideoutToken: "secret-tok-123")
     check hit.hideoutToken == "secret-tok-123"
     check activeTradeCookie("POESESSID=fallback").len > 0
+
+suite "Block A (Inflate Pure, Lua Table, PoB XML, Idle Shutdown, RPC Unwrap)":
+  test "inflateZlib handles stored blocks and base64url errors cleanly":
+    # Stored zlib block for "hello" (cmf=0x78, flg=0x9c, bfinal=1/btype=0, len=5, nlen=0xFFFA, "hello", adler32)
+    let raw = "\x78\x01\x01\x05\x00\xFA\xFFhello\x06\x2C\x02\x15"
+    check inflateZlib(raw) == "hello"
+    let b64 = encode(raw).replace('+', '-').replace('/', '_').strip(leading = false, chars = {'='})
+    check decodePobExportCode(b64) == "hello"
+    expect ValueError:
+      discard inflateZlib("bad")
+
+  test "parseLuaTable parses nested tables, arrays, sparse keys, comments, and long strings":
+    let src = """
+-- header comment
+return {
+  name = "PoE2 Tree",
+  --[[ multi
+  line ]]
+  bounds = { minX = -10, maxX = 20 },
+  list = { "a", "b", "c" },
+  sparse = { [100] = { id = 100, note = [=[hello "world"]=] } },
+  flag = true,
+  empty = nil,
+}
+"""
+    let j = parseLuaTable(src)
+    check j["name"].getStr() == "PoE2 Tree"
+    check j["bounds"]["minX"].getInt() == -10
+    check j["list"].kind == JArray and j["list"].len == 3
+    check j["sparse"]["100"]["note"].getStr() == """hello "world""""
+    check j["flag"].getBool() == true
+
+  test "parseBuildDataXml extracts meta, skillSets, treeSpecs and WeaponSet1":
+    let xml = """<?xml version="1.0"?><PathOfBuilding2><Build className="Witch" ascendClassName="Infernalist" level="85" targetVersion="0_5"/><Skills activeSkillSet="1"><SkillSet id="1" title="Main"><Skill label="Minions" enabled="true"><Gem nameSpec="Skeletal Arsonist" gemId="SkillGemSkeletalArsonist" level="19" quality="20" enabled="true"/></Skill></SkillSet></Skills><Tree activeSpec="1"><Spec title="Lev" classId="3" ascendClassId="2" nodes="10,20,30"><WeaponSet1 nodes="20"/></Spec></Tree></PathOfBuilding2>"""
+    check isPobXml(xml)
+    let bd = parseBuildDataXml(xml)
+    check bd["meta"]["className"].getStr() == "Witch"
+    check bd["meta"]["level"].getInt() == 85
+    check bd["skillSets"].len == 1
+    check bd["skillSets"][0]["groups"][0]["gems"][0]["name"].getStr() == "Skeletal Arsonist"
+    check bd["treeSpecs"][0]["set1"][0].getInt() == 20
+
+  test "unwrapLuaRpcResponse and checkPobIdleShutdown work deterministically":
+    let okR = unwrapLuaRpcResponse("""{"id":3,"ok":true,"result":{"dps":1234}}""")
+    check okR.ok
+    check parseJson(okR.normalizedJson)["data"]["dps"].getInt() == 1234
+    let erR = unwrapLuaRpcResponse("""{"id":4,"ok":false,"error":{"code":"NO_BUILD_LOADED","message":"No build"}}""")
+    check not erR.ok
+    check parseJson(erR.normalizedJson)["code"].getStr() == "NO_BUILD_LOADED"
+    var h: PobLuaHost
+    h.booted = true
+    h.lastUsedMs = 1000'u64
+    check not checkPobIdleShutdown(h, 1000'u64 + PobIdleShutdownMs - 1)
+    check checkPobIdleShutdown(h, 1000'u64 + PobIdleShutdownMs)
+    check not h.booted
+
+suite "Block B (PoE 2 Tactical Kit)":
+  test "analyzes brick and safe Waystones":
+    let brickRaw = """Item Class: Waystones
+Rarity: Rare
+Painful Passage
+Waystone (Tier 15)
+--------
+Waystone Tier: 15
+Waystone Drop Chance: +120%
+Item Quantity: +35%
+Item Rarity: +45%
+Monster Pack Size: +25%
+--------
+Monsters reflect 18% of Physical Damage
+Players cannot regenerate Life, Mana or Energy Shield
+"""
+    let br = analyzeWaystoneText(brickRaw, "life")
+    check br["isWaystone"].getBool() == true
+    check br["tier"].getInt() == 15
+    check br["verdict"].getStr() == "BRICK"
+
+    let safeRaw = """Item Class: Waystones
+Rarity: Magic
+Juicy Map
+Waystone Tier: 10
+Monster Pack Size: +22%
+Item Rarity: +30%
+"""
+    let sf = analyzeWaystoneText(safeRaw, "all")
+    check sf["verdict"].getStr() == "SAFE"
+
+  test "spirit budget, trials guide, boss alerts, craft2 & telemetry":
+    let spOk = calcSpiritBudget(%*{"questSpirit": 100, "gearSpirit": 60, "efficiencyPct": 0, "items": [{"cost": 30, "count": 2}, {"cost": 39, "count": 2}]})
+    check spOk["totalSpirit"].getInt() == 160
+    check spOk["usedSpirit"].getInt() == 138
+    check spOk["overBudget"].getBool() == false
+
+    let spOver = calcSpiritBudget(%*{"questSpirit": 100, "gearSpirit": 0, "items": [{"cost": 60, "count": 2}]})
+    check spOver["overBudget"].getBool() == true
+
+    check getTrialsGuideJson()["sekhemas"]["honourResCap"].getInt() == 75
+    check bossAlertForArea("g1_15")["hasAlert"].getBool() == true
+    check bossAlertForArea("g2_12")["hasAlert"].getBool() == true
+    check bossAlertForArea("g3_14")["hasAlert"].getBool() == true
+    check bossAlertForArea("g3_17")["hasAlert"].getBool() == true
+    check bossAlertForArea("g1_town")["hasAlert"].getBool() == false
+    check getCraft2GuideJson()["omens"].len >= 6
+
+    var tel = initTelemetry(1000'u64)
+    tel.onArea("g1_2", "Clearfell", 2, false, 1000'u64)
+    tel.onLevel(5)
+    tel.onLevel(7)
+    tel.onDeath()
+    tel.onArea("g1_town", "Clearfell Encampment", 1, true, 11000'u64)
+    let tj = tel.toJson(15000'u64)
+    check tj["zonesEntered"].getInt() == 2
+    check tj["mapsCompleted"].getInt() == 1
+    check tj["levelsGained"].getInt() == 2
+    check tj["deaths"].getInt() == 1
+
+suite "Hidden WebView2 Page Scraper (URL guard & DOM extraction)":
+  test "enforces allowed build domains and extracts JS-rendered node lists":
+    check isAllowedBuildScrapeUrl("https://maxroll.gg/poe2/planner/abc")
+    check isAllowedBuildScrapeUrl("https://mobalytics.gg/poe-2/builds/x")
+    check isAllowedBuildScrapeUrl("https://poe.ninja/poe2/builds/abc")
+    check isAllowedBuildScrapeUrl("https://www.poe-vault.com/poe2/guides/x")
+    check not isAllowedBuildScrapeUrl("https://evil.example.com/build")
+    check not isAllowedBuildScrapeUrl("http://mobalytics.gg/poe-2/builds/x")
+    check isAllowedBuildScrapeUrl("http://127.0.0.1:12345/__scrape-test", allowLocalTest = true)
+    check not isAllowedBuildScrapeUrl("http://127.0.0.1:12345/__scrape-test", allowLocalTest = false)
+
+    let mob = extractBuildFromScrapedPage("https://mobalytics.gg/poe-2/builds/t",
+      """<div class="node-101 node-202 node-303 node-404 node-505"></div>""", "", "")
+    check mob.sourceKind == "Mobalytics"
+    check mob.nodes.len == 5
+
+    let ninja = extractBuildFromScrapedPage("https://poe.ninja/poe2/builds/t",
+      "", """{"hashes":[11,22,33,44,55,66]}""", "")
+    check ninja.sourceKind == "poe.ninja"
+    check ninja.nodes.len == 6
+
+    let vault = extractBuildFromScrapedPage("https://www.poe-vault.com/poe2/t",
+      """<script>window.DATA={"nodes":[1001,1002,1003,1004,1005]};</script>""", "", "")
+    check vault.sourceKind == "PoE-Vault"
+    check vault.nodes.len == 5

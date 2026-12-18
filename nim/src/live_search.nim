@@ -1,8 +1,8 @@
 ## Trade Site Live Search URL parser and WinHTTP WebSocket client.
 ## Supports both www.pathofexile.com and br.pathofexile.com search links (up to 10 active).
 
-import std/[strutils, json]
-import win32
+import std/[strutils, json, times]
+import win32, inflate_pure
 
 type
   LiveLinkInfo* = object
@@ -14,8 +14,18 @@ type
 
   LiveHitItem* = object
     id*: string
+    searchUid*: int
+    searchName*: string
     name*: string
+    typeLine*: string
+    rarity*: string
+    icon*: string
+    ilvl*: int
     price*: string
+    priceAmount*: float
+    priceCurrency*: string
+    online*: bool
+    foundAtMs*: int64
     account*: string
     whisper*: string
     hideoutToken*: string ## kept only in Nim memory, never sent to renderer
@@ -72,9 +82,20 @@ proc parseTradeLiveLink*(rawUrl: string): LiveLinkInfo =
   let parts = sub.strip(chars = {'/'}).split('/')
   if parts.len == 0 or parts[0].len == 0: return
   result.host = host
-  result.league = parts[0]
+  result.league = parts[0].replace("%20", " ")
   if parts.len >= 2 and parts[1].toLowerAscii() != "live":
-    result.searchId = parts[1]
+    if parts[1].startsWith("H4sI"):
+      try:
+        let unpacked = inflateGzip(base64UrlDecode(parts[1]), 50_000)
+        let j = parseJson(unpacked)
+        if j.kind == JObject:
+          let body = if j.hasKey("query") and j["query"].kind == JObject: j
+                     else: %*{"query": j, "sort": {"price": "asc"}}
+          result.queryJson = $body
+      except CatchableError:
+        return
+    else:
+      result.searchId = parts[1]
   elif queryPart.startsWith("q="):
     result.queryJson = queryPart[2 .. ^1]
 
@@ -201,13 +222,28 @@ proc fetchLiveItems*(host, league, searchId: string, ids: seq[string], tradeCook
         let acc = if lst{"account"} != nil and lst{"account"}.hasKey("name"): lst["account"]["name"].getStr("") else: ""
         let wh = if lst != nil and lst.hasKey("whisper"): lst["whisper"].getStr("") else: ""
         let hTok = if lst != nil and lst.hasKey("hideout_token"): lst["hideout_token"].getStr("") else: ""
-        let nm = if it != nil and it.hasKey("name") and it["name"].getStr("").len > 0: it["name"].getStr("")
-                 elif it != nil and it.hasKey("typeLine"): it["typeLine"].getStr("")
-                 else: "Item"
+        let nm = if it != nil and it.hasKey("name"): it["name"].getStr("") else: ""
+        let tl = if it != nil and it.hasKey("typeLine"): it["typeLine"].getStr("")
+                 elif it != nil and it.hasKey("baseType"): it["baseType"].getStr("")
+                 else: ""
+        let dispName = if nm.len > 0: nm elif tl.len > 0: tl else: "Item"
+        let iconUrl = if it != nil and it.hasKey("icon"): it["icon"].getStr("") else: ""
+        let safeIcon = if iconUrl.startsWith("https://web.poecdn.com/"): iconUrl else: ""
+        let isOnline = lst != nil and lst{"account"} != nil and lst{"account"}{"online"}.kind != JNull and lst{"account"}.hasKey("online")
+        let nowMs = int64(epochTime() * 1000.0)
         result.add(LiveHitItem(
           id: rid,
-          name: nm,
+          searchName: if searchId.len > 12: searchId[0 ..< 12] else: searchId,
+          name: dispName,
+          typeLine: tl,
+          rarity: if it != nil and it.hasKey("rarity"): it["rarity"].getStr("Rare") else: "Rare",
+          icon: safeIcon,
+          ilvl: if it != nil and it.hasKey("ilvl"): it["ilvl"].getInt(0) else: 0,
           price: if cur.len > 0: formatFloat(amt, ffDecimal, 1) & " " & cur else: "s/ preço",
+          priceAmount: amt,
+          priceCurrency: cur,
+          online: isOnline,
+          foundAtMs: nowMs,
           account: acc,
           whisper: wh,
           hideoutToken: hTok,
@@ -230,13 +266,13 @@ proc parseLiveMessage*(entry: var LiveSearchEntry, jsonText: string): seq[string
   except CatchableError:
     discard
 
-proc pollLiveChannel*(entries: var seq[LiveSearchEntry], tradeCookie = ""): bool =
-  if not gLiveChanReady: return false
+proc pollLiveChannel*(entries: var seq[LiveSearchEntry], tradeCookie = ""): tuple[changed: bool, newHits: int] =
+  if not gLiveChanReady: return (false, 0)
   while true:
     let got = gLiveChan.tryRecv()
     if not got.dataAvailable: break
     let msg = got.msg
-    result = true
+    result.changed = true
     for i in 0 ..< entries.len:
       if entries[i].uid == msg.uid:
         if msg.closed:
@@ -248,10 +284,63 @@ proc pollLiveChannel*(entries: var seq[LiveSearchEntry], tradeCookie = ""): bool
             let fetched = fetchLiveItems(entries[i].info.host, entries[i].info.league,
                                          entries[i].info.searchId, newIds, tradeCookie)
             for hit in fetched:
-              entries[i].recentHits.insert(hit, 0)
+              var h = hit
+              h.searchUid = entries[i].uid
+              h.searchName = if entries[i].info.searchId.len > 0: entries[i].info.searchId else: entries[i].info.league
+              entries[i].recentHits.insert(h, 0)
+              inc result.newHits
             if entries[i].recentHits.len > 12:
               entries[i].recentHits.setLen(12)
         break
+
+proc buildLiveCardPayloadJson*(entries: seq[LiveSearchEntry], dismissed: seq[string],
+                               sound = true, volume = 0.6): string =
+  var searches = newJArray()
+  var allRows: seq[JsonNode] = @[]
+  for e in entries:
+    searches.add(%*{
+      "id": $e.uid,
+      "name": if e.info.searchId.len > 0: e.info.searchId else: e.info.league,
+      "league": e.info.league,
+      "searchId": e.info.searchId,
+      "status": if e.active: "live" else: "paused",
+      "found": e.hitsReceived,
+      "expiresAt": 0,
+      "maxPrice": newJNull(),
+    })
+    for h in e.recentHits:
+      if h.id in dismissed: continue
+      let pObj = if h.priceCurrency.len > 0:
+        %*{"amount": h.priceAmount, "currency": h.priceCurrency, "text": h.priceCurrency, "image": ""}
+      else: newJNull()
+      allRows.add(%*{
+        "key": h.id,
+        "searchId": $h.searchUid,
+        "searchName": h.searchName,
+        "at": h.foundAtMs,
+        "name": h.name,
+        "typeLine": if h.typeLine.len > 0: h.typeLine else: h.name,
+        "rarity": h.rarity,
+        "icon": h.icon,
+        "ilvl": h.ilvl,
+        "price": pObj,
+        "online": h.online,
+        "canTravel": h.hideoutToken.len > 0,
+        "canWhisper": h.whisper.len > 0,
+      })
+  var topRows = newJArray()
+  let maxCard = min(3, allRows.len)
+  for i in 0 ..< maxCard:
+    topRows.add(allRows[i])
+  let moreCount = max(0, allRows.len - maxCard)
+  $(%*{
+    "searches": searches,
+    "rows": topRows,
+    "more": moreCount,
+    "warnings": newJArray(),
+    "sound": sound,
+    "volume": clamp(volume, 0.0, 1.0),
+  })
 
 proc closeLiveSocket*(entry: var LiveSearchEntry) =
   if entry.wsHandle != nil:

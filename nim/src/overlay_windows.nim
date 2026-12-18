@@ -22,6 +22,8 @@ type
     ovLive = "live"
     ovWidgetAlarm = "widget-alarm"
     ovWidgetNote = "widget-note"
+    ovPoe2Kit = "poe2-kit"
+    ovBossAlert = "boss-alert"
 
   OverlayPlacement* = enum
     plTopRight
@@ -143,6 +145,14 @@ proc specFor*(k: OverlayKind): OverlaySpec =
     OverlaySpec(hash: "widget/note", title: "Guia do Exilado - Nota", className: "GuiaDoExiladoNimNote",
       defaultW: 330, defaultH: 140, minW: 220, minH: 64, maxW: 640, maxH: 500,
       placement: plTopLeft, exclusive: false)
+  of ovPoe2Kit:
+    OverlaySpec(hash: "poe2-kit", title: "Guia do Exilado - Kit PoE 2", className: "GuiaDoExiladoNimPoe2Kit",
+      defaultW: 640, defaultH: 660, minW: 480, minH: 420, maxW: 1100, maxH: 980,
+      placement: plCenter, exclusive: false, focusable: true)
+  of ovBossAlert:
+    OverlaySpec(hash: "boss-alert", title: "Guia do Exilado - Alerta de Boss", className: "GuiaDoExiladoNimBossAlert",
+      defaultW: 400, defaultH: 185, minW: 300, minH: 120, maxW: 560, maxH: 320,
+      placement: plTopRight, exclusive: false, focusable: false, anchorRight: true)
 
 proc parseOverlayKind*(name: string): tuple[ok: bool, kind: OverlayKind] =
   let low = name.strip().toLowerAscii()
@@ -155,6 +165,8 @@ proc parseOverlayKind*(name: string): tuple[ok: bool, kind: OverlayKind] =
   of "live-card": (true, ovLive)
   of "widget/alarm", "alarm": (true, ovWidgetAlarm)
   of "widget/note", "note": (true, ovWidgetNote)
+  of "poe2-kit", "poe2kit", "kit": (true, ovPoe2Kit)
+  of "boss-alert", "boss": (true, ovBossAlert)
   else: (false, ovLayouts)
 
 var
@@ -329,7 +341,10 @@ proc ensureOverlay*(k: OverlayKind): HWND =
   if hwnd != nil:
     discard SetLayeredWindowAttributes(hwnd, 0, gOverlayOpacity, LWA_ALPHA)
     if gOverlayPort > 0:
-      let url = "http://127.0.0.1:" & $gOverlayPort & "/#/" & sp.hash
+      let url = if k in [ovPoe2Kit, ovBossAlert]:
+                  "http://127.0.0.1:" & $gOverlayPort & "/" & sp.hash
+                else:
+                  "http://127.0.0.1:" & $gOverlayPort & "/#/" & sp.hash
       let wvDir = if gOverlayWvDir.len > 0: gOverlayWvDir else: getAppDir() / "webview2_data"
       discard initWebView2(gOverlays[k].wv, hwnd, url, wvDir, transparentBg = false)
   hwnd
