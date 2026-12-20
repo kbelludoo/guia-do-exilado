@@ -1,6 +1,7 @@
 import std/[unittest, os, json, strutils, tables, random, nativesockets, net]
 import ../src/[client_log, campaign, item_parser, regex_engine, trade_client]
-import ../src/[craft_engine, economy_stash, lootfilter, obs_server, tree_overlay, pob_bridge, svg_renderer, instill, live_search]
+import ../src/[craft_engine, economy_stash, lootfilter, obs_server, tree_overlay, pob_bridge, svg_renderer, instill, live_search, follow_trade]
+import ../src/[overlay_ui, ipc_handlers]
 
 const
   RepoRoot = r"e:\SteamLibrary\guia-do-exilado"
@@ -139,6 +140,53 @@ suite "Regex & Trade Query / RateGate":
     gate.recordHit(2000)
     check gate.waitMs(3000) > 0
 
+suite "Follow Item Trade Search":
+  test "builds unique, rare, magic and normal queries with the right filters":
+    let qUnique = buildFollowItemTradeQuery(%*{"name": "Headhunter", "base": "Heavy Belt", "rarity": "unique"})
+    check qUnique["query"]["name"].getStr() == "Headhunter"
+    check qUnique["query"]["type"].getStr() == "Heavy Belt"
+    check qUnique["query"]["status"]["option"].getStr() == "securable"
+    check qUnique["sort"]["price"].getStr() == "asc"
+
+    let qRare = buildFollowItemTradeQuery(%*{"name": "Phoenix Dome", "base": "Goliath Greathelm", "rarity": "Rare"})
+    check not qRare["query"].hasKey("name")
+    check qRare["query"]["type"].getStr() == "Goliath Greathelm"
+    check qRare["query"]["filters"]["type_filters"]["filters"]["rarity"]["option"].getStr() == "rare"
+
+    let flask = "Seething Transcendent Life Flask of the Copious"
+    let qMagic = buildFollowItemTradeQuery(%*{"name": flask, "base": flask, "rarity": "magic"})
+    check qMagic["query"]["term"].getStr() == flask
+    check not qMagic["query"].hasKey("type")
+
+    let qNormal = buildFollowItemTradeQuery(%*{"name": "Topaz Ring", "base": "Topaz Ring", "rarity": "normal"})
+    check qNormal["query"]["type"].getStr() == "Topaz Ring"
+    check qNormal["query"]["filters"]["type_filters"]["filters"]["rarity"]["option"].getStr() == "normal"
+
+  test "builds the official trade URL for the configured league and language":
+    let item = %*{"name": "Headhunter", "base": "Heavy Belt", "rarity": "unique"}
+    let urlPt = followItemTradeUrl(item, "Dawn of the Hunt", "pt")
+    check urlPt.startsWith("https://pathofexile2.com/br/trade/search/poe2/Dawn%20of%20the%20Hunt?q=")
+    check "Headhunter" in urlPt
+    let urlEn = followItemTradeUrl(item, "Standard", "en")
+    check urlEn.startsWith("https://pathofexile2.com/trade/search/poe2/Standard?q=")
+    let urlDefault = followItemTradeUrl(item, "", "en")
+    check "/trade/search/poe2/Standard?q=" in urlDefault
+
+  test "serves /api/follow/item-trade through the IPC router":
+    var st = OverlayState()
+    st.cfg.lang = "pt"
+    st.cfg.league = "Dawn of the Hunt"
+    let item = %*{"name": "Headhunter", "base": "Heavy Belt", "rarity": "unique"}
+    let res = handleIpcRequest("POST", "/api/follow/item-trade", $(%*{"item": item}), st, nil)
+    check res.handled
+    check res.status == "200 OK"
+    let rj = parseJson(res.body)
+    check rj["ok"].getBool()
+    check rj["data"]["url"].getStr() == followItemTradeUrl(item, "Dawn of the Hunt", "pt")
+    check "https://pathofexile2.com/br/trade/search/poe2/" in rj["data"]["url"].getStr()
+    let emptyRes = handleIpcRequest("POST", "/api/follow/item-trade", $(%*{"item": {"name": " ", "base": ""}}), st, nil)
+    check parseJson(emptyRes.body)["ok"].getBool() == false
+
 suite "Craft 1.0 Simulator":
   test "loads Boots_dex pool and executes Transmute -> Regal -> Exalt -> Fracture -> Scour -> Alchemy":
     let cats = listCraftCategories(DataRoot, "pt")
@@ -228,16 +276,27 @@ suite "1:1 Parity Modules (SVG, Instill, Live Search, PoB XML, Upgrader)":
     let filtered = cat.filterRecipes("gelo")
     check filtered.len >= 1
 
-  test "parses Live Search links for br.pathofexile.com and www.pathofexile.com":
+  test "parses Live Search links for pathofexile2.com and old pathofexile.com/trade2":
     let br = parseTradeLiveLink("https://br.pathofexile.com/trade2/search/poe2/Standard/abc12345/live")
     check br.valid
-    check br.host == "br.pathofexile.com"
+    check br.host == "pathofexile2.com"
     check br.league == "Standard"
     check br.searchId == "abc12345"
 
     let en = parseTradeLiveLink("https://www.pathofexile.com/trade2/search/poe2/Hardcore/xyz98765")
     check en.valid
-    check en.host == "www.pathofexile.com"
+    check en.host == "pathofexile2.com"
+
+    let newPt = parseTradeLiveLink("https://pathofexile2.com/br/trade/search/poe2/Dawn%20of%20the%20Hunt/abc12345/live")
+    check newPt.valid
+    check newPt.host == "pathofexile2.com"
+    check newPt.league == "Dawn of the Hunt"
+    check newPt.searchId == "abc12345"
+
+    let newEn = parseTradeLiveLink("https://pathofexile2.com/trade/search/poe2/Standard/abd1234")
+    check newEn.valid
+    check newEn.league == "Standard"
+    check newEn.searchId == "abd1234"
 
   test "imports PoB2 XML tree and builds JSON-RPC & Upgrade query":
     let xml = """<PathOfBuilding2><Build className="Monk" ascendClassName="Invoker"/><Tree><Spec nodes="101,102,103,104,105,106"/></Tree></PathOfBuilding2>"""
@@ -313,7 +372,7 @@ suite "1:1 Parity Modules (SVG, Instill, Live Search, PoB XML, Upgrader)":
     let mobIds = parseMobalyticsNodeSlugs("""{"selectedSlugs":["node-10","node-205","node-10","node-330"]}""")
     check mobIds == @[10, 205, 330]
 
-    var le = LiveSearchEntry(info: parseTradeLiveLink("https://br.pathofexile.com/trade2/search/poe2/Standard/abc12345/live"))
+    var le = LiveSearchEntry(info: parseTradeLiveLink("https://pathofexile2.com/br/trade/search/poe2/Standard/abc12345/live"))
     let newIds = le.parseLiveMessage("""{"new":["abcdef0123456789","fedcba9876543210"]}""")
     check newIds.len == 2
     check le.hitsReceived == 2

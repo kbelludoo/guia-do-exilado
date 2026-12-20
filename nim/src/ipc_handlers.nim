@@ -2,7 +2,7 @@
 ## of main/src/preload.cjs for Guia do Exilado Nim + WebView2.
 
 import std/[os, strutils, json, times, tables]
-import win32, config, campaign, item_parser, trade_client, pob_bridge, pob_lua_host, trade_auth
+import win32, config, campaign, item_parser, trade_client, pob_bridge, pob_lua_host, trade_auth, follow_trade, trade_site
 import lootfilter, live_search, tree_overlay, overlay_ui, overlay_windows
 import lua_table, pob_build_xml, pob_trader_pipeline, poe2_tactical, page_scraper, pob_evaluator, updater
 
@@ -109,7 +109,7 @@ proc urlEnc(s: string): string =
 
 proc tradeHost(lang: string): string =
   discard lang
-  "www.pathofexile.com"
+  TradeSiteHost
 
 proc loadLiveStateJson*(st: OverlayState): string =
   var sArr = newJArray()
@@ -117,13 +117,14 @@ proc loadLiveStateJson*(st: OverlayState): string =
   for e in st.liveEntries:
     sArr.add(%*{
       "id": $e.uid,
-      "name": if e.info.searchId.len > 0: e.info.searchId else: e.info.league,
+      "name": if e.info.league.len > 0: e.info.league else: e.info.searchId,
       "league": e.info.league,
       "searchId": e.info.searchId,
-      "status": if e.active: "active" else: (if e.status.len > 0: e.status else: "paused"),
+      "url": TradeSiteOrigin & "/trade/search/poe2/" & urlEnc(e.info.league) & "/" & e.info.searchId,
+      "status": liveStatus(e),
       "reason": e.pausedReason,
-      "hits": e.hitsReceived,
       "expiresAt": e.expiresAtMs,
+      "found": e.hitsReceived,
       "maxPrice": newJNull(),
     })
     for h in e.recentHits:
@@ -131,18 +132,20 @@ proc loadLiveStateJson*(st: OverlayState): string =
       fArr.add(%*{
         "key": h.id,
         "searchId": $e.uid,
-        "searchName": e.info.searchId,
+        "searchName": if h.searchName.len > 0: h.searchName else: e.info.searchId,
+        "at": h.foundAtMs,
         "name": h.name,
-        "typeLine": h.name,
-        "rarity": "Rare",
-        "icon": "",
-        "ilvl": 0,
-        "price": if h.price.len > 0: %*{"amount": 1, "currency": h.price, "text": h.price, "image": ""} else: newJNull(),
-        "online": true,
-        "canTravel": false,
+        "typeLine": if h.typeLine.len > 0: h.typeLine else: h.name,
+        "rarity": h.rarity,
+        "icon": h.icon,
+        "ilvl": h.ilvl,
+        "price": if h.priceCurrency.len > 0: %*{"amount": h.priceAmount, "currency": h.priceCurrency, "text": h.priceCurrency, "image": ""} else: newJNull(),
+        "online": h.online,
+        "tokenExp": h.tokenExpMs,
+        "canTravel": h.hideoutToken.len > 0,
         "canWhisper": h.whisper.len > 0,
       })
-  $(%*{"searches": sArr, "found": fArr, "max": 10, "runMs": LiveRunMs, "warnMs": LiveWarnMs})
+  $(%*{"searches": sArr, "found": fArr, "max": 10, "maxSaved": 30, "runMs": LiveRunMs, "warnMs": LiveWarnMs})
 
 proc findActiveFollowFile*(): string =
   let fDir = appDataDir() / "follow"
@@ -601,10 +604,26 @@ proc handleIpcRequest*(meth, rawUrl, reqBody: string, st: var OverlayState,
   if meth == "POST" and urlPath == "/api/follow/viewed":
     pushEvent("follow:viewed", if reqBody.len > 1: reqBody else: "null")
     return (true, "200 OK", okTrue)
+  if meth == "POST" and urlPath == "/api/follow/item-trade":
+    try:
+      let j = parseJson(reqBody)
+      let item = j{"item"}
+      if item == nil or item.kind != JObject:
+        return (true, "200 OK", """{"ok":false,"code":"empty","error":"item"}""")
+      let nm = item{"name"}.getStr("").strip()
+      let bs = item{"base"}.getStr("").strip()
+      if nm.len == 0 and bs.len == 0:
+        return (true, "200 OK", """{"ok":false,"code":"empty","error":"item"}""")
+      let league = j{"league"}.getStr("").strip()
+      let lg = if league.len > 0: league else: st.cfg.league
+      let url = followItemTradeUrl(item, lg, st.cfg.lang)
+      return (true, "200 OK", $(%*{"ok": true, "data": {"url": url}}))
+    except CatchableError:
+      return (true, "200 OK", """{"ok":false,"code":"invalid","error":"item"}""")
 
   # ---- Trade / Price complete API ----
   if meth == "GET" and urlPath == "/api/price/leagues":
-    let resp = httpRequest("GET", tradeHost(st.cfg.lang), "/api/trade2/data/leagues", "Accept: application/json\r\n", "", 8000)
+    let resp = httpRequest("GET", TradeLegacyHost, TradeLeaguesPath, "Accept: application/json\r\n" & TradeEnHeaders, "", 8000)
     if resp.statusCode == 200:
       try:
         let j = parseJson(resp.body)
@@ -623,11 +642,11 @@ proc handleIpcRequest*(meth, rawUrl, reqBody: string, st: var OverlayState,
       let q = $j{"query"}
       if tradeGate.waitMs() > 1500:
         return (true, "200 OK", """{"ok":false,"error":"Rate limit ativo","retry":2,"status":429}""")
-      var hdrs = "Content-Type: application/json\r\nAccept: application/json\r\n"
+      var hdrs = "Content-Type: application/json\r\nAccept: application/json\r\n" & TradeEnHeaders
       let ck = activeTradeCookie(st.cfg.tradeCookie)
       if ck.len > 0: hdrs &= "Cookie: " & ck & "\r\n"
       tradeGate.recordHit()
-      let resp = httpRequest("POST", tradeHost(st.cfg.lang), "/api/trade2/search/poe2/" & urlEnc(league), hdrs, q, 10000)
+      let resp = httpRequest("POST", TradeSiteHost, TradeApiPrefix & "/search/poe2/" & urlEnc(league), hdrs, q, 10000)
       tradeGate.syncFromHeaders(resp.headersRaw)
       if resp.statusCode == 200:
         return (true, "200 OK", """{"ok":true,"data":""" & resp.body & "}")
@@ -641,11 +660,11 @@ proc handleIpcRequest*(meth, rawUrl, reqBody: string, st: var OverlayState,
       if j.hasKey("ids") and j["ids"].kind == JArray:
         for el in j["ids"]: ids.add(el.getStr(""))
       let qid = j{"queryId"}.getStr("")
-      var hdrs = "Accept: application/json\r\n"
+      var hdrs = "Accept: application/json\r\n" & TradeEnHeaders
       let ck = activeTradeCookie(st.cfg.tradeCookie)
       if ck.len > 0: hdrs &= "Cookie: " & ck & "\r\n"
       tradeGate.recordHit()
-      let resp = httpRequest("GET", tradeHost(st.cfg.lang), "/api/trade2/fetch/" & ids.join(",") & "?query=" & urlEnc(qid), hdrs, "", 10000)
+      let resp = httpRequest("GET", TradeSiteHost, TradeApiPrefix & "/fetch/" & ids.join(",") & "?query=" & urlEnc(qid) & "&realm=poe2", hdrs, "", 10000)
       tradeGate.syncFromHeaders(resp.headersRaw)
       if resp.statusCode == 200:
         return (true, "200 OK", """{"ok":true,"data":""" & resp.body & "}")
@@ -657,11 +676,11 @@ proc handleIpcRequest*(meth, rawUrl, reqBody: string, st: var OverlayState,
       let j = parseJson(reqBody)
       let league = j{"league"}.getStr(st.cfg.league)
       let q = $j{"query"}
-      var hdrs = "Content-Type: application/json\r\nAccept: application/json\r\n"
+      var hdrs = "Content-Type: application/json\r\nAccept: application/json\r\n" & TradeEnHeaders
       let ck = activeTradeCookie(st.cfg.tradeCookie)
       if ck.len > 0: hdrs &= "Cookie: " & ck & "\r\n"
       tradeGate.recordHit()
-      let resp = httpRequest("POST", tradeHost(st.cfg.lang), "/api/trade2/exchange/poe2/" & urlEnc(league), hdrs, q, 10000)
+      let resp = httpRequest("POST", TradeSiteHost, TradeApiPrefix & "/exchange/poe2/" & urlEnc(league), hdrs, q, 10000)
       tradeGate.syncFromHeaders(resp.headersRaw)
       if resp.statusCode == 200:
         return (true, "200 OK", """{"ok":true,"data":""" & resp.body & "}")
@@ -675,8 +694,8 @@ proc handleIpcRequest*(meth, rawUrl, reqBody: string, st: var OverlayState,
       let ck = activeTradeCookie(st.cfg.tradeCookie)
       if ck.len == 0:
         return (true, "200 OK", """{"ok":false,"error":"Login necessário para teleportar ao hideout.","status":401}""")
-      let hdrs = "Content-Type: application/json\r\nCookie: " & ck & "\r\n"
-      let resp = httpRequest("POST", "www.pathofexile.com", "/api/trade2/whisper", hdrs, $(%*{"token": token}), 10000)
+      let hdrs = "Content-Type: application/json\r\n" & TradeEnHeaders & "Cookie: " & ck & "\r\n"
+      let resp = httpRequest("POST", TradeSiteHost, TradeApiPrefix & "/whisper", hdrs, $(%*{"token": token}), 10000)
       if resp.statusCode == 200:
         return (true, "200 OK", """{"ok":true,"data":true}""")
       return (true, "200 OK", $(%*{"ok": false, "error": "Travel HTTP " & $resp.statusCode, "status": resp.statusCode}))
@@ -967,8 +986,7 @@ proc handleIpcRequest*(meth, rawUrl, reqBody: string, st: var OverlayState,
       if info.searchId.len == 0 and info.queryJson.len > 0:
         if ck.len == 0:
           return (true, "200 OK", $(%*{"ok": true, "unpacked": true, "needsLogin": true, "error": "login-required", "league": info.league, "query": info.queryJson}))
-        let hdrs = "Content-Type: application/json\r\nAccept: application/json\r\nCookie: " & ck & "\r\n"
-        let reg = httpRequest("POST", "www.pathofexile.com", "/api/trade2/search/poe2/" & urlEnc(info.league), hdrs, info.queryJson, 10000)
+        let reg = httpRequest("POST", TradeSiteHost, TradeApiPrefix & "/search/poe2/" & urlEnc(info.league), "Content-Type: application/json\r\nAccept: application/json\r\n" & TradeEnHeaders & "Cookie: " & ck & "\r\n", info.queryJson, 10000)
         if reg.statusCode == 200:
           try:
             let rj = parseJson(reg.body)
@@ -999,13 +1017,13 @@ proc handleIpcRequest*(meth, rawUrl, reqBody: string, st: var OverlayState,
       let qJson = if j.hasKey("query"): $j["query"] else: "{}"
       if st.liveEntries.len >= 10:
         return (true, "200 OK", """{"ok":false,"error":"limit"}""")
-      let hdrs = "Content-Type: application/json\r\nAccept: application/json\r\nCookie: " & ck & "\r\n"
-      let resp = httpRequest("POST", "www.pathofexile.com", "/api/trade2/search/poe2/" & urlEnc(league), hdrs, qJson, 10000)
+      let hdrs = "Content-Type: application/json\r\nAccept: application/json\r\n" & TradeEnHeaders & "Cookie: " & ck & "\r\n"
+      let resp = httpRequest("POST", TradeSiteHost, TradeApiPrefix & "/search/poe2/" & urlEnc(league), hdrs, qJson, 10000)
       if resp.statusCode == 200:
         let rj = parseJson(resp.body)
         let sid = rj{"id"}.getStr("")
         if sid.len >= 4:
-          var entry = LiveSearchEntry(info: LiveLinkInfo(valid: true, host: "www.pathofexile.com", league: league, searchId: sid, queryJson: qJson))
+          var entry = LiveSearchEntry(info: LiveLinkInfo(valid: true, host: TradeSiteHost, league: league, searchId: sid, queryJson: qJson))
           if connectLiveSocket(entry, ck):
             st.liveEntries.add(entry)
             let idx = st.liveEntries.high
@@ -1068,8 +1086,8 @@ proc handleIpcRequest*(meth, rawUrl, reqBody: string, st: var OverlayState,
             break
       if hTok.len == 0:
         return (true, "200 OK", """{"ok":false,"error":"no-token"}""")
-      let hdrs = "Content-Type: application/json\r\nCookie: " & ck & "\r\n"
-      let resp = httpRequest("POST", "www.pathofexile.com", "/api/trade2/whisper", hdrs, $(%*{"token": hTok}), 10000)
+      let hdrs = "Content-Type: application/json\r\n" & TradeEnHeaders & "Cookie: " & ck & "\r\n"
+      let resp = httpRequest("POST", TradeSiteHost, TradeApiPrefix & "/whisper", hdrs, $(%*{"token": hTok}), 10000)
       if resp.statusCode == 200:
         return (true, "200 OK", """{"ok":true,"data":true}""")
       return (true, "200 OK", $(%*{"ok": false, "error": "Travel HTTP " & $resp.statusCode, "status": resp.statusCode}))
@@ -1096,6 +1114,78 @@ proc handleIpcRequest*(meth, rawUrl, reqBody: string, st: var OverlayState,
   if meth == "POST" and urlPath == "/api/live/open-tab":
     if gOnOpenMainRequested != nil: gOnOpenMainRequested()
     return (true, "200 OK", okTrue)
+  if meth == "POST" and urlPath == "/api/live/start":
+    try:
+      let j = parseJson(reqBody)
+      let sid = j{"id"}.getStr("")
+      let ck = activeTradeCookie(st.cfg.tradeCookie)
+      if ck.len == 0:
+        return (true, "200 OK", """{"ok":false,"error":"login-required"}""")
+      var exists = false
+      for i in 0 ..< st.liveEntries.len:
+        if $st.liveEntries[i].uid == sid:
+          exists = true
+          discard renewLiveEntry(st.liveEntries[i], i, ck)
+          break
+      if not exists:
+        return (true, "200 OK", """{"ok":false,"error":"missing"}""")
+      let ls = loadLiveStateJson(st)
+      pushEvent("live:state", ls)
+      return (true, "200 OK", """{"ok":true,"data":""" & ls & "}")
+    except CatchableError as e:
+      return (true, "200 OK", $(%*{"ok": false, "error": e.msg}))
+  if meth == "POST" and urlPath == "/api/live/start-all":
+    try:
+      let ck = activeTradeCookie(st.cfg.tradeCookie)
+      if ck.len == 0:
+        return (true, "200 OK", """{"ok":false,"error":"login-required"}""")
+      var activeCount = 0
+      for e in st.liveEntries:
+        if e.active: inc activeCount
+      for i in 0 ..< st.liveEntries.len:
+        if activeCount >= 10: break
+        if not st.liveEntries[i].active:
+          if renewLiveEntry(st.liveEntries[i], i, ck): inc activeCount
+      let ls = loadLiveStateJson(st)
+      pushEvent("live:state", ls)
+      return (true, "200 OK", """{"ok":true,"data":""" & ls & "}")
+    except CatchableError as e:
+      return (true, "200 OK", $(%*{"ok": false, "error": e.msg}))
+
+  # ---- Upstream v0.12.0 tabs: graceful Nim-mode slots (no network backend yet) ----
+  if meth == "POST" and urlPath == "/api/character/import":
+    try:
+      let j = parseJson(reqBody)
+      if j{"input"}.getStr("").strip().len == 0:
+        return (true, "200 OK", """{"ok":false,"code":"empty"}""")
+      return (true, "200 OK", """{"ok":false,"code":"fetch"}""")
+    except CatchableError:
+      return (true, "200 OK", """{"ok":false,"code":"empty"}""")
+  if meth == "GET" and urlPath == "/api/castles/state":
+    return (true, "200 OK", """{"status":"idle","league":"","leagues":[],"updatedAt":"","fetchedAt":0,"nextAt":0,"castles":[],"events":[],"dayStart":null,"account":""}""")
+  if meth == "POST" and urlPath == "/api/castles/refresh":
+    return (true, "200 OK", """{"status":"idle","league":"","leagues":[],"updatedAt":"","fetchedAt":0,"nextAt":0,"castles":[],"events":[],"dayStart":null,"account":""}""")
+  if meth == "POST" and urlPath == "/api/castles/set-league":
+    try:
+      let j = parseJson(reqBody)
+      let lg = j{"league"}.getStr("")
+      return (true, "200 OK", $(%*{"status": "idle", "league": lg, "leagues": newJArray(), "updatedAt": "", "fetchedAt": 0, "nextAt": 0, "castles": newJArray(), "events": newJArray(), "dayStart": newJNull(), "account": ""}))
+    except CatchableError:
+      return (true, "200 OK", """{"status":"idle","league":"","leagues":[],"updatedAt":"","fetchedAt":0,"nextAt":0,"castles":[],"events":[],"dayStart":null,"account":""}""")
+  if meth == "GET" and urlPath == "/api/services/me":
+    return (true, "200 OK", """{"ok":true,"data":{"loggedIn":false,"user":null,"links":[],"services":[],"rep":null,"verifyUrl":null}}""")
+  if urlPath.startsWith("/api/services/"):
+    return (true, "200 OK", """{"ok":false,"code":"offline","error":"Servicos offline no modo Nim."}""")
+  if meth == "GET" and urlPath == "/api/patrimony/state":
+    return (true, "200 OK", """{"account":"","league":"","reading":false,"progress":null,"saved":null,"readyAt":0}""")
+  if meth == "POST" and urlPath == "/api/patrimony/refresh":
+    return (true, "200 OK", """{"ok":false,"code":"offline","error":"Patrimonio offline no modo Nim.","data":{"account":"","league":"","reading":false,"progress":null,"saved":null,"readyAt":0}}""")
+  if meth == "POST" and urlPath == "/api/patrimony/set-tabs":
+    return (true, "200 OK", """{"account":"","league":"","reading":false,"progress":null,"saved":null,"readyAt":0}""")
+  if meth == "POST" and urlPath == "/api/patrimony/cancel":
+    return (true, "200 OK", okTrue)
+  if urlPath.startsWith("/api/lootfilter/author-"):
+    return (true, "200 OK", """{"ok":false,"code":"offline","error":"Filtros de autor indisponiveis no modo Nim."}""")
 
   # ---- LootFilter complete API ----
   if meth == "GET" and urlPath == "/api/lootfilter/status":

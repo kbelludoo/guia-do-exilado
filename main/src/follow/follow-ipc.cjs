@@ -10,6 +10,7 @@ const { tr } = require('../app/lang.cjs');
 const { isPobXml } = require('../pob/pob-build-data.cjs');
 const { pobXmlOf, withPobXml } = require('./pob-follow.cjs');
 const followPob = require('./follow-pob.cjs');
+const followTrade = require('./follow-trade.cjs');
 // Loaded on use: it needs a running Electron app, and this module also loads in plain Node checks.
 const overlays = () => require('../windowing/overlays.cjs');
 const store = require('./follow-store.cjs');
@@ -328,6 +329,16 @@ function stop() {
   changed(null);
 }
 
+// Minha build tab and Alt+B card: the renderer opens the official Trade search URL for a suggested item.
+function searchItem(item) {
+  const name = typeof item?.name === 'string' ? item.name.trim() : '';
+  const base = typeof item?.base === 'string' ? item.base.trim() : '';
+  if (!name && !base) fail('empty');
+  const league = String(shared.config?.price?.league || '').trim() || 'Standard';
+  const lang = shared.config?.ui?.gameNames === 'pt' ? 'pt' : 'en';
+  return { url: followTrade.followItemTradeUrl(item, league, lang) };
+}
+
 function registerFollowIpc() {
   store.initFollowStore(path.join(app.getPath('userData'), 'follow'));
   pobDir = path.join(app.getPath('userData'), 'pob-builds');
@@ -336,6 +347,8 @@ function registerFollowIpc() {
     fromMain(e) ? reply(() => importAndFollow(input)) : reply(() => fail('invalid')),
   );
   ipcMain.handle('follow:refresh', (e) => (fromMain(e) ? reply(refreshActive) : reply(() => fail('invalid'))));
+  // Read-only link built from the item itself; also called from the Alt+B card (not the main window).
+  ipcMain.handle('follow:search-item', (_e, item) => reply(async () => searchItem(item)));
   ipcMain.handle('follow:active', () => reply(async () => activeBuild()));
   ipcMain.handle('follow:stage-skip', (e, stageId, skipped) =>
     fromMain(e) ? reply(async () => setStageSkip(stageId, skipped)) : reply(() => fail('invalid')),

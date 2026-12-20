@@ -3,7 +3,7 @@
 ## Mirrors main/src/trade/trade.cjs:490-762 and main/src/pob/pob-ipc.cjs:65-217.
 
 import std/[json, strutils, tables, times, algorithm]
-import win32, pob_lua_host, pob_bridge, item_parser, overlay_ui, inflate_pure
+import win32, pob_lua_host, pob_bridge, item_parser, overlay_ui, inflate_pure, trade_site
 
 const
   NinjaCacheTtlMs = 30'i64 * 60'i64 * 1000'i64
@@ -304,10 +304,10 @@ proc withMin(body: JsonNode, minVal: float): JsonNode =
     result["query"]["stats"][0]["value"] = v
 
 proc tradePostSearch(league: string, body: JsonNode, tradeCookie: string): tuple[ok: bool, status: int, data: JsonNode, err: string] =
-  var hdrs = "Content-Type: application/json\r\nAccept: application/json\r\n"
+  var hdrs = "Content-Type: application/json\r\nAccept: application/json\r\n" & TradeEnHeaders
   if tradeCookie.len > 0:
     hdrs &= "Cookie: " & tradeCookie & "\r\n"
-  let resp = httpRequest("POST", "www.pathofexile.com", "/api/trade2/search/poe2/" & encUri(league), hdrs, $body, 12000)
+  let resp = httpRequest("POST", TradeSiteHost, TradeApiPrefix & "/search/poe2/" & encUri(league), hdrs, $body, 12000)
   if resp.statusCode == 200:
     try:
       return (true, 200, parseJson(resp.body), "")
@@ -324,11 +324,11 @@ proc tradePostSearch(league: string, body: JsonNode, tradeCookie: string): tuple
 proc tradeFetchIds(ids: seq[string], queryId, tradeCookie: string): JsonNode =
   result = newJArray()
   if ids.len == 0: return
-  var hdrs = "Accept: application/json\r\n"
+  var hdrs = "Accept: application/json\r\n" & TradeEnHeaders
   if tradeCookie.len > 0:
     hdrs &= "Cookie: " & tradeCookie & "\r\n"
-  let path = "/api/trade2/fetch/" & ids.join(",") & "?query=" & encUri(queryId)
-  let resp = httpRequest("GET", "www.pathofexile.com", path, hdrs, "", 12000)
+  let path = TradeApiPrefix & "/fetch/" & ids.join(",") & "?query=" & encUri(queryId) & "&realm=poe2"
+  let resp = httpRequest("GET", TradeSiteHost, path, hdrs, "", 12000)
   if resp.statusCode == 200:
     try:
       let j = parseJson(resp.body)
@@ -632,7 +632,8 @@ proc runPobTraderSearch*(reqBody, defaultLeague, tradeCookie: string,
 
 proc unpackPackedTradeQuery(url: string): tuple[ok: bool, league: string, body: JsonNode] =
   let u = url.strip()
-  let marker = "/trade2/search/poe2/"
+  var marker = "/trade2/search/poe2/"
+  if u.find(marker) < 0: marker = "/trade/search/poe2/"
   let idx = u.find(marker)
   if idx < 0: return
   var sub = u[idx + marker.len .. ^1]
@@ -669,7 +670,10 @@ proc runPobTraderEvaluateUrl*(reqBody, defaultLeague, tradeCookie: string,
   let o = try: parseJson(reqBody) except CatchableError: newJObject()
   let url = o{"url"}.getStr("").strip()
   let low = url.toLowerAscii()
-  if not (low.startsWith("https://www.pathofexile.com/trade2/search/") or
+  var rest = if low.startsWith("https://pathofexile2.com/"): low[26 .. ^1] else: ""
+  if rest.len > 3 and rest[2] == '/': rest = rest[3 .. ^1] # /br/trade/...
+  if not (rest.startsWith("trade/search/") or
+          low.startsWith("https://www.pathofexile.com/trade2/search/") or
           low.startsWith("https://br.pathofexile.com/trade2/search/") or
           low.startsWith("https://pathofexile.com/trade2/search/")):
     return """{"ok":false,"error":"Link de busca inválido.","code":"INVALID_URL"}"""

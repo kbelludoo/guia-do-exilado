@@ -147,7 +147,7 @@
             <div class="mini">
               <div class="lbl">{{ 'followCard.items' | t }}</div>
               @for (it of items(); track $index) {
-                <div class="item" tabindex="0" (mouseenter)="showTip(it, $event)" (mouseleave)="hideTip()" (focus)="showTip(it, $event)" (blur)="hideTip()">
+                <div class="item" tabindex="0" role="button" (mouseenter)="showTip(it, $event)" (mouseleave)="hideTip()" (focus)="showTip(it, $event)" (blur)="hideTip()" (click)="searchItem(it)" (keydown.enter)="searchItem(it)" (keydown.space)="searchItem(it); $event.preventDefault()">
                   <span class="sl">{{ slotKey(it) | t }}</span>
                   <span class="in" [class]="rarityClass(it)">{{ itemName(it) }}</span>
                 </div>
@@ -202,6 +202,8 @@
   <div class="hint">
     @if (copied()) {
       {{ copied() }}
+    } @else if (searchFail()) {
+      {{ 'follow.items.searchFail' | t }}
     } @else if (stage()) {
       <kbd class="k">{{ keys().open }}</kbd> {{ 'followCard.hintOpen' | t }} · <kbd class="k">Q</kbd> <kbd class="k">E</kbd>
       {{ 'followCard.hintStages' | t }} · {{ 'followCard.hintCopy' | t }}

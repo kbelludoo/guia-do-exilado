@@ -663,7 +663,7 @@ proc renderInstillContent(st: var OverlayState, hdc: HDC, topY: int32) =
 proc renderLiveContent(st: var OverlayState, hdc: HDC, topY: int32) =
   var y = topY
   let w = st.width
-  drawText(hdc, "Live Search Trade (máx 10 · br.pathofexile.com / www)",
+  drawText(hdc, "Live Search Trade (máx 10 · pathofexile2.com / links antigos)",
            RECT(left: 14, top: y, right: w - 130, bottom: y + 22), TextGold, st.fontBody)
   st.addButton(hdc, w - 124, y, 112, 22, "+ Colar URL Trade", "live_add", false)
   y += 28

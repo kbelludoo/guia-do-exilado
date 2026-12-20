@@ -278,7 +278,11 @@ if (!trade) {
   if (!translate) note('Sem trade-data-pt.json: itens em português pulados.');
   const plans = new Map();
   for (const f of usable) for (const range of [EXACT, BROAD]) for (const preset of ['pseudo', 'base']) plans.set(`${f.name}|${range}|${preset}`, buildPlan(read(f.name), data, range, preset));
-  const plan = (n, range = BROAD, preset = 'pseudo') => plans.get(`${n}|${range}|${preset}`);
+  const plan = (n, range = BROAD, preset = 'pseudo') => {
+    const key = `${n}|${range}|${preset}`;
+    if (!plans.has(key)) fixtureText(fixtures, n); // throws SkipLocal when the local fixture is missing
+    return plans.get(key);
+  };
 
   for (const f of usable) {
     test(`${f.name}: filtros criados nos 4 modos (exato/amplo x pseudo/base) com faixas válidas`, () => {

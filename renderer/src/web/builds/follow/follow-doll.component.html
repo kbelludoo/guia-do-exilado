@@ -28,6 +28,7 @@
       (focus)="showTip(d.view, $event)"
       (blur)="hideTip()"
       (keydown.escape)="hideTip()"
+      (click)="searchItem(d.view)"
     >
       @if (d.view.icon) {
         <img [src]="d.view.icon" alt="" loading="lazy" />
@@ -58,7 +59,18 @@
   <div class="side">
     <ul class="list">
       @for (v of list(); track v.slot) {
-        <li [class.on]="tip()?.slot === v.slot" (mouseenter)="showTip(v, $event)" (mouseleave)="hideTip()">
+        <li
+          [class.on]="tip()?.slot === v.slot"
+          tabindex="0"
+          role="button"
+          (mouseenter)="showTip(v, $event)"
+          (mouseleave)="hideTip()"
+          (focus)="showTip(v, $event)"
+          (blur)="hideTip()"
+          (keydown.enter)="searchItem(v)"
+          (keydown.space)="searchItem(v); $event.preventDefault()"
+          (click)="searchItem(v)"
+        >
           <span class="k">
             {{ v.label | t }}
             @if (v.isNew) {
@@ -69,7 +81,7 @@
         </li>
       }
     </ul>
-    <p class="hint">{{ 'follow.items.hint' | t }}</p>
+    <p class="hint" [class.err]="searchFail()">{{ (searchFail() ? 'follow.items.searchFail' : 'follow.items.hint') | t }}</p>
   </div>
 </div>
 

@@ -2,6 +2,7 @@ import type {
   AppConfig,
   EnvInfo,
   FollowBuild,
+  FollowItem,
   HudSnapshot,
   LayoutArea,
   LogEvent,
@@ -1073,6 +1074,8 @@ export interface ExiladoFollowApi {
   active(): Promise<FollowReply<FollowBuild | null>>;
   // Main window, Update button: a poe.ninja character read again (30 s between clicks). changed = the site had a newer build.
   refresh(): Promise<FollowReply<{ build: FollowBuild; changed: boolean }>>;
+  // Minha build tab and Alt+B card: official Trade search URL for a suggested item (sorted by price).
+  searchItem(item: FollowItem): Promise<FollowReply<{ url: string }>>;
   setStageLevel(stageId: string, level: number | null): Promise<FollowReply<FollowBuild>>;
   // Main window: skip a stage (a branch the player does not take) or bring it back.
   setStageSkip(stageId: string, skipped: boolean): Promise<FollowReply<FollowBuild>>;

@@ -520,7 +520,8 @@ export const EN: Record<string, string> = {
   'follow.items.new.one': '1 change in this stage',
 
   'follow.items.swap': 'swap',
-  'follow.items.hint': 'Hover over an item to see what it has.',
+  'follow.items.hint': 'Hover over an item to see what it has. Click to search the market.',
+  'follow.items.searchFail': 'Could not open the market search.',
   'follow.items.noMods': 'The author did not list this item\'s stats.',
   'follow.items.unnamed.normal': 'Normal item',
   'follow.items.unnamed.magic': 'Magic item',

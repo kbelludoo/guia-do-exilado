@@ -1,8 +1,8 @@
 ## Trade Site Live Search URL parser and WinHTTP WebSocket client.
-## Supports both www.pathofexile.com and br.pathofexile.com search links (up to 10 active).
+## Supports pathofexile2.com links and old pathofexile.com/trade2 links (up to 10 active).
 
 import std/[strutils, json, times]
-import win32, inflate_pure
+import win32, inflate_pure, trade_site
 
 const
   LiveRunMs* = 60'i64 * 60'i64 * 1000'i64
@@ -77,11 +77,21 @@ proc parseTradeLiveLink*(rawUrl: string): LiveLinkInfo =
   let slash = rest.find('/')
   if slash < 0: return
   let host = rest[0 ..< slash].toLowerAscii()
-  if host notin ["www.pathofexile.com", "br.pathofexile.com"]: return
+  ## Old trade2 links (www/br) still work; both domains use the new pathofexile2.com API/socket.
+  let oldHost = host in ["www.pathofexile.com", "br.pathofexile.com", "pathofexile.com"]
+  let newHost = host == TradeSiteHost
+  if not (oldHost or newHost): return
 
-  let path = rest[slash .. ^1]
-  const prefix = "/trade2/search/poe2/"
-  if not path.startsWith(prefix): return
+  var path = rest[slash .. ^1]
+  if newHost and path.len >= 4 and path[0] == '/' and path[1] in {'a'..'z'} and path[2] in {'a'..'z'} and path[3] == '/':
+    path = path[3 .. ^1] # /br/trade/search/...
+  var prefix = ""
+  if oldHost and path.startsWith("/trade2/search/poe2/"):
+    prefix = "/trade2/search/poe2/"
+  elif path.startsWith("/trade/search/poe2/"):
+    prefix = "/trade/search/poe2/"
+  else:
+    return
 
   var sub = path[prefix.len .. ^1]
   let hashPos = sub.find('#')
@@ -94,7 +104,7 @@ proc parseTradeLiveLink*(rawUrl: string): LiveLinkInfo =
 
   let parts = sub.strip(chars = {'/'}).split('/')
   if parts.len == 0 or parts[0].len == 0: return
-  result.host = host
+  result.host = TradeSiteHost
   result.league = parts[0].replace("%20", " ")
   if parts.len >= 2 and parts[1].toLowerAscii() != "live":
     if parts[1].startsWith("H4sI"):
@@ -142,7 +152,7 @@ proc connectLiveSocket*(entry: var LiveSearchEntry, tradeCookie = ""): bool =
     entry.status = "WinHttpConnect falhou"
     return false
 
-  let wsPath = "/api/trade2/live/poe2/" & encLeague(entry.info.league) & "/" & entry.info.searchId
+  let wsPath = TradeApiPrefix & "/live/poe2/" & encLeague(entry.info.league) & "/" & entry.info.searchId
   let hReq = WinHttpOpenRequest(hConn, newWideCString("GET"), newWideCString(wsPath),
                                 nil, nil, nil, WINHTTP_FLAG_SECURE)
   if hReq == nil:
@@ -223,10 +233,11 @@ proc startLiveReader*(entry: var LiveSearchEntry, slotIdx: int) =
 proc fetchLiveItems*(host, league, searchId: string, ids: seq[string], tradeCookie = ""): seq[LiveHitItem] =
   if ids.len == 0: return
   let batch = if ids.len > 10: ids[0 ..< 10] else: ids
-  var hdrs = "Accept: application/json\r\n"
+  var hdrs = "Accept: application/json\r\n" & TradeEnHeaders
   if tradeCookie.len > 0: hdrs &= "Cookie: " & tradeCookie & "\r\n"
-  let path = "/api/trade2/fetch/" & batch.join(",") & "?query=" & searchId
-  let resp = httpRequest("GET", host, path, hdrs, "", 7000)
+  let fetchHost = if host.len > 0: host else: TradeSiteHost
+  let path = TradeApiPrefix & "/fetch/" & batch.join(",") & "?query=" & searchId & "&realm=poe2"
+  let resp = httpRequest("GET", fetchHost, path, hdrs, "", 7000)
   if resp.statusCode != 200: return
   try:
     let fj = parseJson(resp.body)
@@ -324,8 +335,14 @@ proc pollLiveChannel*(entries: var seq[LiveSearchEntry], tradeCookie = ""): tupl
               entries[i].recentHits.setLen(12)
         break
 
+proc liveStatus*(e: LiveSearchEntry): string =
+  if e.active: "live"
+  elif e.pausedReason.len > 0: "paused"
+  elif e.nextRetryAtMs > 0 or e.status.contains("Reconect"): "retrying"
+  else: "connecting"
+
 proc buildLiveCardPayloadJson*(entries: seq[LiveSearchEntry], dismissed: seq[string],
-                               sound = true, volume = 0.6): string =
+                               sound = true, volume = 0.6, ding = false): string =
   var searches = newJArray()
   var warnings = newJArray()
   var allRows: seq[JsonNode] = @[]
@@ -337,7 +354,7 @@ proc buildLiveCardPayloadJson*(entries: seq[LiveSearchEntry], dismissed: seq[str
       "name": nm,
       "league": e.info.league,
       "searchId": e.info.searchId,
-      "status": if e.active: "live" else: "paused",
+      "status": liveStatus(e),
       "reason": e.pausedReason,
       "found": e.hitsReceived,
       "expiresAt": e.expiresAtMs,
@@ -363,6 +380,7 @@ proc buildLiveCardPayloadJson*(entries: seq[LiveSearchEntry], dismissed: seq[str
         "ilvl": h.ilvl,
         "price": pObj,
         "online": h.online,
+        "tokenExp": h.tokenExpMs,
         "canTravel": h.hideoutToken.len > 0,
         "canWhisper": h.whisper.len > 0,
       })
@@ -378,6 +396,7 @@ proc buildLiveCardPayloadJson*(entries: seq[LiveSearchEntry], dismissed: seq[str
     "warnings": warnings,
     "sound": sound,
     "volume": clamp(volume, 0.0, 1.0),
+    "ding": ding,
   })
 
 proc closeLiveSocket*(entry: var LiveSearchEntry) =

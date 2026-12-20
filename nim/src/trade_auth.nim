@@ -2,13 +2,13 @@
 ## Never sees passwords; persists only POESESSID / cf_clearance encrypted with CryptProtectData.
 
 import std/[os, strutils, json]
-import win32, webview2_host
+import win32, webview2_host, trade_site
 
 const
   TradeAuthClassName = "GuiaDoExiladoNimTradeAuth"
-  TradeSiteUrl = "https://www.pathofexile.com"
-  TradeLoginUrl = "https://www.pathofexile.com/login"
-  TradeCheckUrl = "https://www.pathofexile.com/trade2"
+  TradeSiteUrl = TradeSiteOrigin
+  TradeLoginUrl = TradeSiteOrigin & "/login"
+  TradeCheckUrl = TradeSiteOrigin & "/api/trade/data/static"
 
 var
   gAuthHwnd*: HWND = nil
@@ -44,10 +44,13 @@ proc extractAccountFromHtml(html: string): string =
 proc verifySessionWithGgg*(cookieHdr: string): tuple[valid: bool, status: int, account: string] =
   if cookieHdr.len == 0 or "POESESSID=" notin cookieHdr:
     return (false, 401, "")
-  let resp = httpRequest("GET", "www.pathofexile.com", "/my-account",
-                         "Accept: text/html\r\nCookie: " & cookieHdr & "\r\n", "", 8000)
-  if resp.statusCode == 200 and "/account/view-profile/" in resp.body:
-    return (true, 200, extractAccountFromHtml(resp.body))
+  # The new trade site checks the session through the ignore list: 200 = signed in, 401 = refused.
+  let resp = httpRequest("GET", TradeSiteHost, TradeApiPrefix & "/ignore",
+                         "Accept: application/json\r\nX-Requested-With: XMLHttpRequest\r\nAccept-Language: en-US,en;q=0.9\r\nCookie: " & cookieHdr & "\r\n", "", 8000)
+  if resp.statusCode == 200:
+    return (true, 200, "")
+  if resp.statusCode == 401 or (resp.statusCode >= 300 and resp.statusCode < 400):
+    return (false, 401, "")
   (false, resp.statusCode, "")
 
 proc loadTradeAuthFromDisk*() =

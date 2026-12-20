@@ -1,7 +1,7 @@
 ## Trade API and poe.ninja WinHTTP client with GGG RateGate compliance.
 
 import std/[json, strutils, times, tables]
-import win32, item_parser
+import win32, item_parser, trade_site
 
 type
   RateRule* = object
@@ -172,10 +172,10 @@ proc checkItemPrice*(item: ParsedItem, league: string, lang: string, tradeCookie
     result.error = "Limite do trade ativo — aguarde " & $((w + 999) div 1000) & "s."
     return
 
-  let host = if lang == "pt": "br.pathofexile.com" else: "www.pathofexile.com"
+  let host = TradeSiteHost
   let payload = $buildTradeQuery(item)
-  let path = "/api/trade2/search/poe2/" & encodeUrlComponent(league)
-  var hdrs = "Content-Type: application/json\r\nAccept: application/json\r\n"
+  let path = TradeApiPrefix & "/search/poe2/" & encodeUrlComponent(league)
+  var hdrs = "Content-Type: application/json\r\nAccept: application/json\r\n" & TradeEnHeaders
   if tradeCookie.len > 0:
     hdrs &= "Cookie: " & tradeCookie & "\r\n"
 
@@ -218,8 +218,8 @@ proc checkItemPrice*(item: ParsedItem, league: string, lang: string, tradeCookie
       return
 
     tradeGate.recordHit()
-    let fetchPath = "/api/trade2/fetch/" & ids.join(",") & "?query=" & searchId
-    var fHdrs = "Accept: application/json\r\n"
+    let fetchPath = TradeApiPrefix & "/fetch/" & ids.join(",") & "?query=" & searchId & "&realm=poe2"
+    var fHdrs = "Accept: application/json\r\n" & TradeEnHeaders
     if tradeCookie.len > 0:
       fHdrs &= "Cookie: " & tradeCookie & "\r\n"
     let fResp = httpRequest("GET", host, fetchPath, fHdrs, "", 10000)

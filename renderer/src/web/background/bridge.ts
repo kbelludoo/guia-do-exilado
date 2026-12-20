@@ -1,7 +1,8 @@
 // Access to window.exilado, with a fallback for running in a plain browser. Types: ipc/types.ts.
 import type { ExiladoBridge, PatrimonyProgress } from '../../../../ipc/types';
 import type { AppConfig } from './models';
-import type { FollowBuild } from '../../../../ipc/models';
+import type { FollowBuild, FollowItem } from '../../../../ipc/models';
+import { followItemTradeUrl } from '../builds/follow/follow-item-trade-url';
 import { demoFollowBuild } from '../builds/follow/follow-demo';
 import { demoLiveCard, demoLiveState } from '../live-search/live-demo';
 import { demoCastlesCard, demoCastlesState } from '../castles/castles-demo';
@@ -230,6 +231,12 @@ function browserFallback(): ExiladoBridge {
           await new Promise((r) => setTimeout(r, IMPORT_DELAY_MS));
           if (!build) return { ok: false as const, code: 'not-found' as const, error: 'browser' };
           return { ok: true as const, data: { build, changed: false } };
+        },
+        searchItem: async (item: FollowItem) => {
+          const cfg = read<AppConfig>('gde-config');
+          const league = String(cfg?.price?.league ?? '').trim() || 'Standard';
+          const lang = cfg?.ui?.gameNames === 'pt' ? 'pt' : 'en';
+          return { ok: true as const, data: { url: followItemTradeUrl(item, league, lang) } };
         },
         setStageLevel: async (stageId, level) => {
           if (!build) return { ok: false as const, code: 'unsupported' as const, error: 'browser' };

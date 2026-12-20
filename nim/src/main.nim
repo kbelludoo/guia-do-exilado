@@ -239,7 +239,7 @@ proc processLogEvents() =
   if liveRes.changed or liveTick.changed:
     pushEvent("live:state", loadLiveStateJson(gState))
     if liveRes.newHits > 0 or liveTick.warnFired:
-      let cardJson = buildLiveCardPayloadJson(gState.liveEntries, gLiveDismissed)
+      let cardJson = buildLiveCardPayloadJson(gState.liveEntries, gLiveDismissed, ding = liveRes.newHits > 0)
       if isPoe2Focused():
         showOverlay(ovLive, closeOthers = false)
       pushEvent("live:card", cardJson)
@@ -920,7 +920,7 @@ proc runSmokeTest(buildFileOverride: string) =
   let item2 = parseItemText("Item Class: Boots\nRarity: Rare\nGale Stride\nWrapped Sandals\n--------\nItem Level: 40\n--------\n25% increased Movement Speed\n+40 to maximum Life")
   let cmpRes = compareItems(item1, item2)
   let upgQ = buildUpgradeQuery(item1)
-  let liveInfo = parseTradeLiveLink("https://br.pathofexile.com/trade2/search/poe2/Standard/abcd1234/live")
+  let liveInfo = parseTradeLiveLink("https://pathofexile2.com/br/trade/search/poe2/Standard/abcd1234/live")
   let pobTree = importPobXml("""<PathOfBuilding2><Build className="Monk" ascendClassName="Invoker"/><Tree><Spec nodes="10,20,30,40,50"/></Tree></PathOfBuilding2>""")
 
   var testObs = startObsServer(0)
@@ -1148,7 +1148,7 @@ proc main() =
         var target: ptr WebView2Host = addr gWebView
         if gAuthOpen and gAuthWv.ready: target = addr gAuthWv
         if target[].ready:
-          discard requestWebView2Cookies(target[], "https://www.pathofexile.com", proc(hr: HRESULT, cookies: seq[CookiePair]) =
+          discard requestWebView2Cookies(target[], "https://pathofexile2.com", proc(hr: HRESULT, cookies: seq[CookiePair]) =
             gAuthLastHr = hr
             gAuthLastCookieCount = cookies.len
           )

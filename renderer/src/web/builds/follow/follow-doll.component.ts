@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, ElementRef, afterRenderEffect, computed, inject, input, linkedSignal, viewChild } from '@angular/core';
+import { ChangeDetectionStrategy, Component, ElementRef, OnDestroy, afterRenderEffect, computed, inject, input, linkedSignal, signal, viewChild } from '@angular/core';
 import type { FollowItem, FollowStage } from '../../../../../ipc/models';
 import { NgTemplateOutlet } from '@angular/common';
 import { TPipe } from '../../i18n/i18n';
@@ -7,6 +7,7 @@ import { FollowArtService } from './follow-art.service';
 import { FollowItemTips, followRarity } from './follow-item-tip.service';
 import { ItemBoxComponent } from '../../price-check/trade/item-box.component';
 import { changedSlots, DOLL_AREA, FLASK_SLOTS, fallbackIcon, labelOf, slotKind } from './follow-doll-layout';
+import { openFollowItemTrade } from './follow-item-trade';
 
 interface SlotView {
   slot: string;
@@ -49,7 +50,7 @@ type DollSlot = { empty: false; view: SlotView } | ({ empty: true } & EmptySlot)
   templateUrl: './follow-doll.component.html',
   styleUrls: ['./follow-box.scss', './follow-doll.component.scss'],
 })
-export class FollowDollComponent {
+export class FollowDollComponent implements OnDestroy {
   private readonly art = inject(FollowArtService);
   private readonly tips = inject(FollowItemTips);
   private readonly tipEl = viewChild<ElementRef<HTMLElement>>('tipEl');
@@ -62,6 +63,8 @@ export class FollowDollComponent {
     source: this.stage,
     computation: (stage, prev) => (prev?.value && stage.items.some((i) => i.slot === prev.value?.slot) ? prev.value : null),
   });
+  protected readonly searchFail = signal(false);
+  private searchTimer: ReturnType<typeof setTimeout> | null = null;
   // Drawn by the same box as the price check eye.
   protected readonly tipItem = computed(() => {
     // Looked up in the current stage, so a stage change under the mouse never shows the old item.
@@ -134,6 +137,10 @@ export class FollowDollComponent {
     });
   }
 
+  ngOnDestroy(): void {
+    if (this.searchTimer) clearTimeout(this.searchTimer);
+  }
+
   protected showTip(view: SlotView, ev: Event): void {
     const r = (ev.currentTarget as HTMLElement).getBoundingClientRect();
     const anchor = { left: r.left, right: r.right, top: r.top };
@@ -142,5 +149,15 @@ export class FollowDollComponent {
 
   protected hideTip(): void {
     this.tip.set(null);
+  }
+
+  // Click on a slot or list item: opens the official Trade search for the suggested item in the default browser.
+  protected searchItem(view: SlotView): void {
+    this.hideTip();
+    void openFollowItemTrade(view.item).then((ok) => {
+      if (this.searchTimer) clearTimeout(this.searchTimer);
+      this.searchFail.set(!ok);
+      if (!ok) this.searchTimer = setTimeout(() => this.searchFail.set(false), 4000);
+    });
   }
 }

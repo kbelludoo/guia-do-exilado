@@ -253,6 +253,35 @@ same([view.gemColor('red'), view.gemColor('purple'), view.gemColor(undefined)], 
 
 // --- what the main window sends to the card and the notice ---
 const payloads = require('../main/src/follow/follow-payloads.cjs');
+const followTrade = require('../main/src/follow/follow-trade.cjs');
+const followTradeUrl = await import('../renderer/src/web/builds/follow/follow-item-trade-url.ts');
+const uniqueBelt = { name: 'Headhunter', base: 'Heavy Belt', rarity: 'unique' };
+for (const [item, label] of [
+  [uniqueBelt, 'único'],
+  [{ name: 'Phoenix Dome', base: 'Goliath Greathelm', rarity: 'rare' }, 'raro'],
+  [{ name: 'Topaz Ring', base: 'Topaz Ring', rarity: 'normal' }, 'comum'],
+  [{ name: 'Seething Transcendent Life Flask of the Copious', base: 'Seething Transcendent Life Flask of the Copious', rarity: 'magic' }, 'mágico sem base'],
+]) {
+  same(followTrade.followItemTradeUrl(item, 'Standard', 'en'), followTradeUrl.followItemTradeUrl(item, 'Standard', 'en'), `busca no mercado (${label}): JS do app = TS do navegador`);
+}
+same(
+  followTrade.followItemTradeUrl(uniqueBelt, 'Dawn of the Hunt', 'pt'),
+  followTradeUrl.followItemTradeUrl(uniqueBelt, 'Dawn of the Hunt', 'pt'),
+  'busca no mercado: liga e idioma iguais nas duas pontes',
+);
+same(
+  followTrade.followItemTradeUrl(uniqueBelt, 'Dawn of the Hunt', 'pt'),
+  'https://pathofexile2.com/br/trade/search/poe2/Dawn%20of%20the%20Hunt?q=%7B%22query%22%3A%7B%22status%22%3A%7B%22option%22%3A%22securable%22%7D%2C%22stats%22%3A%5B%7B%22type%22%3A%22and%22%2C%22filters%22%3A%5B%5D%7D%5D%2C%22name%22%3A%22Headhunter%22%2C%22type%22%3A%22Heavy%20Belt%22%7D%2C%22sort%22%3A%7B%22price%22%3A%22asc%22%7D%7D',
+  'busca no mercado: endereço novo do site de trade (pathofexile2.com) em português',
+);
+same(
+  [followTrade.buildFollowItemTradeQuery({ name: 'Phoenix Dome', base: 'Goliath Greathelm', rarity: 'rare' }), followTrade.buildFollowItemTradeQuery(uniqueBelt)],
+  [
+    { query: { status: { option: 'securable' }, stats: [{ type: 'and', filters: [] }], type: 'Goliath Greathelm', filters: { type_filters: { filters: { rarity: { option: 'rare' } } } } }, sort: { price: 'asc' } },
+    { query: { status: { option: 'securable' }, stats: [{ type: 'and', filters: [] }], name: 'Headhunter', type: 'Heavy Belt' }, sort: { price: 'asc' } },
+  ],
+  'busca no mercado: consulta Trade2 de raro (por base) e único (por nome)',
+);
 const clean = payloads.cleanFollowNotice({ level: '22', fromLevel: null, toLevel: '', addedNodes: -3, addedGems: ['A', 5], groups: [null, { skill: 'X', isNew: 'yes', supports: 'no' }], buildName: 'x'.repeat(500) });
 same([clean.level, clean.fromLevel, clean.toLevel, clean.addedNodes, clean.addedGems, clean.groups, clean.buildName.length], [22, 22, null, 0, ['A', '5'], [{ skill: 'X', isNew: false, supports: [] }], 200], 'aviso: dados limpos');
 same([payloads.cleanFollowNotice(null), payloads.cleanFollowNotice({ level: null }), payloads.cleanFollowNotice({ level: 'abc' })], [null, null, null], 'aviso: sem nível é recusado');

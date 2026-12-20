@@ -707,7 +707,7 @@ const NimBridgeJs = """(function(){
     return saved ? Object.assign({}, base, saved, { ui: Object.assign({}, base.ui, saved.ui || {}, { welcomed: true }) }) : base;
   };
 
-  const isOverlayPopup = /^#\/(hud|layouts|regex-quick|macros|price|price-tip|compare|item|gems|tree|stash-prices|runes|follow|notice|live-card|widget\/)/.test(location.hash);
+  const isOverlayPopup = /^#\/(hud|layouts|regex-quick|macros|price|price-tip|compare|item|gems|tree|stash-prices|runes|follow|notice|live-card|castles-card|widget\/)/.test(location.hash);
   const calcOverlayZoom = (cfg) => {
     const user = Number(cfg?.hud?.scale) || 1;
     return Math.max(0.4, Math.min(3, (screen.height / 1080) * 0.69696 * user));
@@ -911,6 +911,14 @@ const NimBridgeJs = """(function(){
       focus: async () => { await postJson('/api/overlay/focus', { kind: 'runes' }); return true; },
       blur: () => { void postJson('/api/overlay/blur', { kind: 'runes' }); },
     },
+    character: {
+      import: async (input) => {
+        const s = String(input ?? '');
+        if (!s.trim()) return { ok: false, code: 'empty' };
+        const j = await postJson('/api/character/import', { input: s });
+        return j && typeof j.ok === 'boolean' && (j.ok || j.code) ? j : { ok: false, code: 'fetch' };
+      },
+    },
     follow: {
       import: async (inp) => {
         const j = await postJson('/api/follow/import', { input: String(inp ?? '') });
@@ -923,6 +931,7 @@ const NimBridgeJs = """(function(){
         return { ok: true, data: lsGet('gde.nim.follow', null) };
       },
       refresh: async () => postJson('/api/follow/refresh', {}),
+      searchItem: async (item) => postJson('/api/follow/item-trade', { item: item || {} }),
       setStageSkip: async (stageId, skipped) => postJson('/api/follow/stage-skip', { stageId: String(stageId ?? ''), skipped: skipped === true }),
       setStageLevel: async (stageId, level) => postJson('/api/follow/stage-level', { stageId: String(stageId ?? ''), level: level == null ? null : Number(level) }),
       fromProfile: async (profileId) => postJson('/api/follow/from-profile', { profileId: String(profileId ?? '') }),
@@ -947,10 +956,18 @@ const NimBridgeJs = """(function(){
       noticeSize: (w, h) => ovSize('notice', w, h),
     },
     live: {
-      state: async () => getJson('/api/live/state', { searches: [], found: [], max: 10 }),
+      state: async () => {
+        const none = { searches: [], found: [], max: 10, maxSaved: 30, runMs: 3600000, warnMs: 120000 };
+        const s = await getJson('/api/live/state', none);
+        if (s && Array.isArray(s.searches)) return { ok: true, data: s };
+        if (s && typeof s.ok === 'boolean') return s;
+        return { ok: true, data: none };
+      },
       addLink: async (url, name) => postJson('/api/live/add-link', { url: String(url ?? ''), name: String(name ?? '') }),
       addQuery: async (league, query, name, maxPrice) => postJson('/api/live/add-query', { league: String(league ?? ''), query, name: String(name ?? ''), maxPrice }),
       renew: async (id) => postJson('/api/live/renew', { id: String(id ?? '') }),
+      start: async (id) => postJson('/api/live/start', { id: String(id ?? '') }),
+      startAll: async () => postJson('/api/live/start-all', {}),
       remove: async (id) => postJson('/api/live/remove', { id: String(id ?? '') }),
       clearFound: async () => postJson('/api/live/clear-found', {}),
       travel: async (key) => postJson('/api/live/travel', { key: String(key ?? '') }),
@@ -964,6 +981,74 @@ const NimBridgeJs = """(function(){
       dragStart: () => { void postJson('/api/overlay/drag-start', { kind: 'live' }); },
       dragEnd: () => { void postJson('/api/overlay/drag-end', {}); },
       pin: (pinned) => { void postJson('/api/overlay/pin', { kind: 'live', pinned: !!pinned }); },
+      tip: (item, rowTop) => { void postJson('/api/price/tip', { item: item ?? null, rowTop: Number(rowTop) || 0 }); },
+    },
+    castles: {
+      state: async () => {
+        const none = { status: 'idle', league: '', leagues: [], updatedAt: '', fetchedAt: 0, nextAt: 0, castles: [], events: [], dayStart: null, account: '' };
+        const s = await getJson('/api/castles/state', none);
+        return s && typeof s.status === 'string' ? s : none;
+      },
+      refresh: async () => {
+        const none = { status: 'idle', league: '', leagues: [], updatedAt: '', fetchedAt: 0, nextAt: 0, castles: [], events: [], dayStart: null, account: '' };
+        const s = await postJson('/api/castles/refresh', {});
+        return s && typeof s.status === 'string' ? s : none;
+      },
+      setLeague: async (league) => {
+        const none = { status: 'idle', league: String(league ?? ''), leagues: [], updatedAt: '', fetchedAt: 0, nextAt: 0, castles: [], events: [], dayStart: null, account: '' };
+        const s = await postJson('/api/castles/set-league', { league: String(league ?? '') });
+        return s && typeof s.status === 'string' ? s : none;
+      },
+      watch: () => {},
+      onState: on('castles:state'),
+      onCard: on('castles:card'),
+      size: (w, h) => ovSize('castles', w, h),
+      close: () => { void postJson('/api/overlay/close', { kind: 'castles' }); },
+      dragStart: () => { void postJson('/api/overlay/drag-start', { kind: 'castles' }); },
+      dragEnd: () => { void postJson('/api/overlay/drag-end', {}); },
+      pin: (pinned) => { void postJson('/api/overlay/pin', { kind: 'castles', pinned: !!pinned }); },
+      openTab: () => { void postJson('/api/live/open-tab', {}); },
+    },
+    services: {
+      list: async (league, kind, force) => {
+        const j = await postJson('/api/services/list', { league: String(league ?? ''), kind: String(kind ?? ''), force: force === true });
+        return j && typeof j.ok === 'boolean' ? j : { ok: false, code: 'offline', error: 'Servicos offline no modo Nim.' };
+      },
+      me: async () => {
+        const j = await getJson('/api/services/me', null);
+        return j && typeof j.ok === 'boolean' ? j : { ok: false, code: 'offline', error: 'Servicos offline no modo Nim.' };
+      },
+      login: async () => postJson('/api/services/login', {}).then(j => j && j.ok ? j : { ok: false, code: 'offline', error: 'Servicos offline no modo Nim.' }),
+      logout: async () => postJson('/api/services/logout', {}).then(j => j && j.ok ? j : { ok: false, code: 'offline', error: 'Servicos offline no modo Nim.' }),
+      addLink: async (character, account, league) => postJson('/api/services/add-link', { character: String(character ?? ''), account: String(account ?? ''), league: String(league ?? '') }).then(j => j && j.ok ? j : { ok: false, code: 'offline', error: 'Servicos offline no modo Nim.' }),
+      removeLink: async (id) => postJson('/api/services/remove-link', { id: Number(id) }).then(j => j && j.ok ? j : { ok: false, code: 'offline', error: 'Servicos offline no modo Nim.' }),
+      create: async (draft) => postJson('/api/services/create', draft || {}).then(j => j && j.ok ? j : { ok: false, code: 'offline', error: 'Servicos offline no modo Nim.' }),
+      remove: async (id) => postJson('/api/services/remove', { id: Number(id) }).then(j => j && j.ok ? j : { ok: false, code: 'offline', error: 'Servicos offline no modo Nim.' }),
+      renew: async (id) => postJson('/api/services/renew', { id: Number(id) }).then(j => j && j.ok ? j : { ok: false, code: 'offline', error: 'Servicos offline no modo Nim.' }),
+      request: async (serviceId, mode, qty) => postJson('/api/services/request', { serviceId: Number(serviceId), mode: mode === 'copy' ? 'copy' : 'whisper', qty: qty == null ? null : Number(qty) }).then(j => j && j.ok ? j : { ok: false, code: 'offline', error: 'Servicos offline no modo Nim.' }),
+      requests: async () => postJson('/api/services/requests', {}).then(j => j && j.ok ? j : { ok: false, code: 'offline', error: 'Servicos offline no modo Nim.' }),
+      vouch: async (requestId, stars, text) => postJson('/api/services/vouch', { requestId: Number(requestId), stars: Number(stars), text: String(text ?? '') }).then(j => j && j.ok ? j : { ok: false, code: 'offline', error: 'Servicos offline no modo Nim.' }),
+    },
+    patrimony: {
+      state: async () => {
+        const none = { account: '', league: '', reading: false, progress: null, saved: null, readyAt: 0 };
+        const s = await getJson('/api/patrimony/state', none);
+        return s && typeof s === 'object' && !('ok' in s) ? s : none;
+      },
+      refresh: async () => {
+        const none = { account: '', league: '', reading: false, progress: null, saved: null, readyAt: 0 };
+        const s = await getJson('/api/patrimony/state', none);
+        const st = s && typeof s === 'object' && !('ok' in s) ? s : none;
+        const j = await postJson('/api/patrimony/refresh', {});
+        return j && typeof j.ok === 'boolean' ? j : { ok: false, code: 'offline', error: 'Patrimonio offline no modo Nim.', data: st };
+      },
+      cancel: () => { void postJson('/api/patrimony/cancel', {}); },
+      setTabs: async (off) => {
+        const none = { account: '', league: '', reading: false, progress: null, saved: null, readyAt: 0 };
+        const s = await postJson('/api/patrimony/set-tabs', { off: Array.isArray(off) ? off.slice(0, 300).map(t => String(t ?? '').slice(0, 40)) : [] });
+        return s && typeof s === 'object' && !('ok' in s) ? s : none;
+      },
+      onProgress: on('patrimony:progress'),
     },
     lootfilter: {
       status: async () => getJson('/api/lootfilter/status', { gameDir: '', online: [], active: null, changes: 0 }),
@@ -978,6 +1063,18 @@ const NimBridgeJs = """(function(){
       fetchUpdate: async () => postJson('/api/lootfilter/fetch-update', {}),
       sounds: async () => getJson('/api/lootfilter/sounds', { builtin: [], custom: [] }),
       sound: async (pick) => postJson('/api/lootfilter/sound', pick),
+      authorList: async (mode) => {
+        const j = await postJson('/api/lootfilter/author-list', { mode: String(mode ?? 'cache') });
+        return j && typeof j.ok === 'boolean' ? j : { ok: false, code: 'offline', error: 'Filtros de autor indisponiveis no modo Nim.' };
+      },
+      authorCheck: async () => {
+        const j = await postJson('/api/lootfilter/author-check', {});
+        return j && typeof j.ok === 'boolean' ? j : { ok: false, code: 'offline', error: 'Filtros de autor indisponiveis no modo Nim.' };
+      },
+      authorOpen: async (id) => {
+        const j = await postJson('/api/lootfilter/author-open', { id: String(id ?? '') });
+        return j && typeof j.ok === 'boolean' ? j : { ok: false, code: 'offline', error: 'Filtros de autor indisponiveis no modo Nim.' };
+      },
       onUpdate: on('lootfilter:update'),
     },
     pobTrader: {

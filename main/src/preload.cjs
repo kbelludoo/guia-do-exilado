@@ -170,6 +170,7 @@ contextBridge.exposeInMainWorld('exilado', {
     import: (input) => ipcRenderer.invoke('follow:import', String(input ?? '')),
     active: () => ipcRenderer.invoke('follow:active'),
     refresh: () => ipcRenderer.invoke('follow:refresh'),
+    searchItem: (item) => ipcRenderer.invoke('follow:search-item', item),
     setStageSkip: (stageId, skipped) => ipcRenderer.invoke('follow:stage-skip', String(stageId ?? ''), skipped === true),
     setStageLevel: (stageId, level) => ipcRenderer.invoke('follow:stage-level', String(stageId ?? ''), level == null ? null : Number(level)),
     fromProfile: (profileId) => ipcRenderer.invoke('follow:from-profile', String(profileId ?? '')),

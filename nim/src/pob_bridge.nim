@@ -2,7 +2,7 @@
 ## and native item upgrade comparator (Ctrl+Shift+C).
 
 import std/[os, osproc, streams, json, strutils, algorithm]
-import win32, item_parser, trade_client
+import win32, item_parser, trade_client, trade_site
 
 type
   PobStatus* = object
@@ -218,10 +218,10 @@ proc searchUpgrades*(equipped: ParsedItem, league, lang: string, tradeCookie = "
     result.error = "Rate limit do trade ativo — tente em alguns segundos."
     return
 
-  let host = if lang == "pt": "br.pathofexile.com" else: "www.pathofexile.com"
+  let host = TradeSiteHost
   let payload = $buildUpgradeQuery(equipped)
-  let path = "/api/trade2/search/poe2/" & encodeComp(league)
-  var hdrs = "Content-Type: application/json\r\nAccept: application/json\r\n"
+  let path = TradeApiPrefix & "/search/poe2/" & encodeComp(league)
+  var hdrs = "Content-Type: application/json\r\nAccept: application/json\r\n" & TradeEnHeaders
   if tradeCookie.len > 0: hdrs &= "Cookie: " & tradeCookie & "\r\n"
 
   tradeGate.recordHit()
@@ -244,9 +244,9 @@ proc searchUpgrades*(equipped: ParsedItem, league, lang: string, tradeCookie = "
       return
 
     tradeGate.recordHit()
-    var fHdrs = "Accept: application/json\r\n"
+    var fHdrs = "Accept: application/json\r\n" & TradeEnHeaders
     if tradeCookie.len > 0: fHdrs &= "Cookie: " & tradeCookie & "\r\n"
-    let fResp = httpRequest("GET", host, "/api/trade2/fetch/" & ids.join(",") & "?query=" & searchId, fHdrs, "", 10000)
+    let fResp = httpRequest("GET", host, TradeApiPrefix & "/fetch/" & ids.join(",") & "?query=" & searchId & "&realm=poe2", fHdrs, "", 10000)
     tradeGate.syncFromHeaders(fResp.headersRaw)
     if fResp.statusCode != 200:
       result.error = "Fetch Upgrader HTTP " & $fResp.statusCode

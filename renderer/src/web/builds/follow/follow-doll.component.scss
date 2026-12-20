@@ -155,6 +155,10 @@
     border-bottom: 1px solid rgba(255, 255, 255, 0.04);
     border-radius: 4px;
     font-size: var(--fs-xs);
+    cursor: pointer;
+    outline: none;
+    &:hover,
+    &:focus-visible,
     &.on {
       background: rgba(201, 138, 82, 0.1);
     }
@@ -208,4 +212,7 @@
   margin: var(--space-sm) 0 0;
   color: var(--muted);
   font-size: var(--fs-xs);
+  &.err {
+    color: #e07a5f;
+  }
 }

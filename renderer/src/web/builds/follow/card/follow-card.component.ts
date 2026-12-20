@@ -11,6 +11,7 @@ import { demoFollowCardState } from '../follow-demo';
 import { levelStageIndex, nextStart, nextSummary, stageChange, stageProgress, type GemColor } from './follow-card-view';
 import { FollowGemData } from './follow-gem-data';
 import { FollowItemTips } from '../follow-item-tip.service';
+import { openFollowItemTrade } from '../follow-item-trade';
 import { ItemBoxComponent } from '../../../price-check/trade/item-box.component';
 import type { TipItem } from '../../../price-check/trade/price-tip';
 
@@ -74,7 +75,9 @@ export class FollowCardComponent implements AfterViewInit, OnDestroy {
   protected readonly pinned = linkedSignal(() => this.cfg.config().follow?.pinned === true);
   protected readonly state = signal<FollowCardState | null>(null);
   protected readonly copied = signal('');
+  protected readonly searchFail = signal(false);
   private copiedTimer: ReturnType<typeof setTimeout> | null = null;
+  private searchTimer: ReturnType<typeof setTimeout> | null = null;
 
   protected readonly keys = computed(() => {
     const hk = this.cfg.config().hotkeys;
@@ -170,6 +173,7 @@ export class FollowCardComponent implements AfterViewInit, OnDestroy {
     this.subs.forEach((u) => u());
     this.ro?.disconnect();
     if (this.copiedTimer) clearTimeout(this.copiedTimer);
+    if (this.searchTimer) clearTimeout(this.searchTimer);
   }
 
   // Taller than the window: the body scrolls, and the hidden part still counts so the window can grow.
@@ -217,6 +221,16 @@ export class FollowCardComponent implements AfterViewInit, OnDestroy {
 
   protected hideTip(): void {
     this.tip.set(null);
+  }
+
+  // Click on a suggested item: opens the official Trade search for it in the default browser.
+  protected searchItem(it: FollowItem): void {
+    this.hideTip();
+    void openFollowItemTrade(it).then((ok) => {
+      if (this.searchTimer) clearTimeout(this.searchTimer);
+      this.searchFail.set(!ok);
+      if (!ok) this.searchTimer = setTimeout(() => this.searchFail.set(false), 4000);
+    });
   }
 
   // One click = one copy (nothing is sent to the game).

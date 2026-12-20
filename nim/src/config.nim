@@ -14,7 +14,7 @@ type
     restoreClipboard*: bool
     opacity*: uint8            ## 140..255
     selectedBuildId*: string
-    tradeCookie*: string       ## Optional POESESSID=... (stored locally, sent only to pathofexile.com)
+    tradeCookie*: string       ## Optional POESESSID=... (stored locally, sent only to pathofexile2.com)
 
 const
   DefaultConfigFile* = "guia-nim-config.json"
