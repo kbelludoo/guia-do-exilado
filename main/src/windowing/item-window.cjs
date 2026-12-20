@@ -118,7 +118,12 @@ function hideItem() {
 }
 
 function registerItemIpc() {
-  ipcMain.on('item:size', (_e, height) => {
+  ipcMain.on('item:size', (_e, height, isMap) => {
+    const map = isMap === true;
+    if (map !== !!shared.itemMap) {
+      shared.itemMap = map;
+      applyZoom(shared.itemWin);
+    }
     itemState.height = Math.max(60, Math.min(1600, Math.round((Number(height) || 300) * itemZoom())));
     if (itemState.visible) placeItemWindow();
   });

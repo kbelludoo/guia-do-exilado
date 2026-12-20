@@ -76,6 +76,7 @@ class HostState {
   ensureHost(pobPath = '') {
     let candidate = String(pobPath || this.pobPath || '').trim();
     if (!candidate) {
+      // Without a trust gate (tests, CLI); the app pins pob_path in PobWorker.request first.
       candidate = detectCommonPobInstallation();
       if (!candidate) {
         throw new PobError(
@@ -132,6 +133,9 @@ class HostState {
     const revToken = fileRevisionToken(resolvedBuild);
     const host = this.ensureHost(pob_path);
     const prevIdentity = `${this.buildPath}|${this.buildRevision}|${this.context}|${this.itemSet}|${this.treeSet}|${this.loadout}`;
+    // Lua keeps the last active set when it reuses a build, so going back to the default needs a fresh parse.
+    const selectionCleared = (this.itemSet && !item_set) || (this.treeSet && !tree_set) || (this.loadout && !loadout);
+    if (selectionCleared) host.dispatchBridge('unload_build', {});
 
     let info = host.dispatchBridge('load_build', {
       path: resolvedBuild,
@@ -314,7 +318,8 @@ function attachPobLines(host, result, itemRaw) {
       const reply = host.dispatchTrader('compare_lines', { slot_name: entry.pob_slot, item_raw: itemRaw });
       pres.pob_lines = Array.isArray(reply?.lines) ? reply.lines : [];
     } catch {
-      pres.pob_lines = [];
+      // Left unset so the cached result retries next time instead of keeping an empty list.
+      delete pres.pob_lines;
     }
   }
 }

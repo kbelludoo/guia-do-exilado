@@ -43,8 +43,12 @@ function stripTestEnv(env) {
 
 // --- IPC senders ---------------------------------------------------------------------------------
 
-// Channels only the main window uses: sign-in to the trade site and folder pickers.
-const MAIN_WINDOW_ONLY = new Set(['trade:auth-login', 'trade:auth-logout', 'pob:pick-folder', 'pob:pick-xml', 'shell:openExports']);
+// Channels only the main window uses: sign-in to the trade site, folder pickers and the ones that type into the game.
+const MAIN_WINDOW_ONLY = new Set([
+  'trade:auth-login', 'trade:auth-logout', 'pob:pick-folder', 'pob:pick-xml', 'shell:openExports',
+  'lootfilter:apply', 'lootfilter:fetch-update', 'anoints:search',
+  'services:login', 'services:logout', 'services:request',
+]);
 
 // IPC only from the top frame of an app page (same rule as navigation); a few channels only from the main window.
 function isTrustedSender({ channel, frameUrl, isTopFrame, isMainWindow }, rules) {
@@ -64,6 +68,15 @@ const OBS_KEY = /^[A-Za-z0-9_-]{16,128}$/;
 // A network path (\\server\share) makes Windows send the player's login hash to that server.
 const isNetworkPath = (p) => /^[\\/]{2}/.test(p);
 
+// Any window whose title contains this counts as the game (hotkeys type into it): too short matches everything.
+const GAME_TITLE_MIN = 4;
+const GAME_TITLE_MAX = 100;
+function isValidGameTitle(text) {
+  if (typeof text !== 'string') return false;
+  const t = text.trim();
+  return t.length >= GAME_TITLE_MIN && t.length <= GAME_TITLE_MAX && !/[\u0000-\u001f\u007f-\u009f]/.test(t);
+}
+
 // Fields the main process acts on: a bad one falls back to the previous value; null refuses the whole config.
 function sanitizeConfig(next, prev) {
   if (!isObj(next)) return null;
@@ -74,9 +87,15 @@ function sanitizeConfig(next, prev) {
     return null;
   }
   if (size > MAX_CONFIG_BYTES) return null;
-  const out = { ...next };
-  const before = isObj(prev) ? prev : {};
+  return cleanFields({ ...next }, isObj(prev) ? prev : {});
+}
 
+// config.json from disk gets the same field rules; a file that is not an object starts empty.
+function sanitizeStoredConfig(raw) {
+  return isObj(raw) ? cleanFields({ ...raw }, {}) : {};
+}
+
+function cleanFields(out, before) {
   // Log file: only a Client.txt (the picker and the auto-detection only find those).
   if (out.log !== undefined) {
     if (!isObj(out.log)) out.log = before.log;
@@ -109,6 +128,12 @@ function sanitizeConfig(next, prev) {
     };
     out.pob = { ...out.pob, profiles: out.pob.profiles.flatMap(keep) };
   }
+
+  // Empty means automatic detection.
+  if (isObj(out.window) && out.window.gameTitle !== undefined && out.window.gameTitle !== '' && !isValidGameTitle(out.window.gameTitle)) {
+    const old = before.window?.gameTitle;
+    out.window = { ...out.window, gameTitle: isValidGameTitle(old) ? old : '' };
+  }
   return out;
 }
 
@@ -123,7 +148,7 @@ const REDACTIONS = [
   // Raw headers.
   [/\b((?:set-)?cookie|authorization)(\s*:\s*)[^\r\n"]+/gi, '$1$2[redacted]'],
   // Signed one-shot tokens in trade URLs (live fetch batches, hideout travel).
-  [/(\/api\/trade2\/(?:fetch|whisper)\/)[A-Za-z0-9._~+/=-]{40,}/gi, '$1[redacted]'],
+  [/(\/api\/trade2?\/(?:fetch|whisper)\/)[A-Za-z0-9._~+/=-]{40,}/gi, '$1[redacted]'],
 ];
 
 // Players send the log for support: it must never carry the session.
@@ -135,8 +160,7 @@ function redactSecrets(line) {
 
 // --- live search socket -------------------------------------------------------------------------
 
-const LIVE_ORIGIN = 'wss://www.pathofexile.com';
-const LIVE_PATH = '/api/trade2/live/';
+const { LIVE_ORIGIN, LIVE_PATH } = require('../trade/trade-site.cjs');
 // Only what the site needs on the socket: the session and Cloudflare's cookies.
 const isLiveCookie = (name) => name === 'POESESSID' || /^(cf_|__cf|_cf)/i.test(name);
 
@@ -161,10 +185,12 @@ function liveCookieHeader(cookies, now = Date.now()) {
 module.exports = {
   isAllowedNavigation,
   isTrustedSender,
-  MAIN_WINDOW_ONLY,
   sanitizeConfig,
+  sanitizeStoredConfig,
+  isValidGameTitle,
+  GAME_TITLE_MIN,
+  GAME_TITLE_MAX,
   stripTestEnv,
-  TEST_ENV,
   redactSecrets,
   assertLiveSocketUrl,
   liveCookieHeader,

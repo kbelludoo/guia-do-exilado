@@ -2,6 +2,8 @@
 // Reads only class/title of the foreground window (exe name as a last resort); no memory reads or injection.
 // Keys are sent only from ONE player action and only with PoE2 focused.
 
+const { isValidGameTitle } = require('./security.cjs');
+
 let api = null;
 
 function load() {
@@ -105,7 +107,18 @@ function readWide(fn, hwnd) {
 
 let extraTitle = '';
 function setExtraTitle(text) {
-  extraTitle = String(text || '').trim().toLowerCase();
+  extraTitle = isValidGameTitle(text) ? text.trim().toLowerCase() : '';
+}
+
+// The Guide's own windows never count as the game, whatever title the player typed.
+function ownWindow(a, hwnd) {
+  try {
+    const pid = [0];
+    a.GetWindowThreadProcessId(hwnd, pid);
+    return pid[0] === process.pid;
+  } catch {
+    return false;
+  }
 }
 
 // Browser and chat windows whose title may name the game.
@@ -114,12 +127,12 @@ const BROWSER_TITLE = /(google chrome|microsoft.{0,2}edge|mozilla firefox|brave|
 // Explorer opened on the game folder (also named "Path of Exile 2") and text editors are never the game.
 const NOT_GAME_CLASS = /^(CabinetWClass|ExploreWClass|Notepad|Notepad\+\+|#32770)$/;
 
-function matchGame(className, title) {
+function matchGame(className, title, isOwn = () => false) {
   const t = String(title || '');
   const isPoeClass = className === 'POEWindowClass';
   if (isPoeClass && /path of exile 2/i.test(t)) return 'classe+título';
   if (NOT_GAME_CLASS.test(String(className || ''))) return '';
-  if (extraTitle && t.toLowerCase().includes(extraTitle) && !BROWSER_TITLE.test(t)) return 'título do jogador';
+  if (extraTitle && t.toLowerCase().includes(extraTitle) && !BROWSER_TITLE.test(t) && !isOwn()) return 'título do jogador';
   // A browser tab with the game name in its title is not the game (the real title is short, no browser brand).
   if (/^path of exile 2\b/i.test(t.trim()) && t.length <= 60 && !BROWSER_TITLE.test(t)) return 'só título';
   // PoE class with an unexpected title (e.g. translated or empty). PoE1 is called just "Path of Exile".
@@ -286,7 +299,7 @@ function gameClientRect() {
     const fg = a.GetForegroundWindow();
     const fgClass = fg ? readWide(a.GetClassNameW, fg) : '';
     const fgTitle = fg ? readWide(a.GetWindowTextW, fg) : '';
-    const fgIsGame = !!fg && !!(matchGame(fgClass, fgTitle) || matchByExe(a, fg, fgClass, fgTitle));
+    const fgIsGame = !!fg && !!(matchGame(fgClass, fgTitle, () => ownWindow(a, fg)) || matchByExe(a, fg, fgClass, fgTitle));
     const hwnd = fgIsGame ? fg : a.FindWindowW('POEWindowClass', null);
     if (!hwnd || a.IsIconic(hwnd)) return null;
     const rect = {};
@@ -310,7 +323,7 @@ function foregroundInfo() {
     if (!hwnd) return { available: true, poeFocused: false, title: '', className: '' };
     const className = readWide(a.GetClassNameW, hwnd);
     const title = readWide(a.GetWindowTextW, hwnd);
-    const via = matchGame(className, title) || matchByExe(a, hwnd, className, title);
+    const via = matchGame(className, title, () => ownWindow(a, hwnd)) || matchByExe(a, hwnd, className, title);
     return { available: true, poeFocused: !!via, via: via || '', title, className };
   } catch {
     return { available: true, poeFocused: false, title: '', className: '' };
@@ -707,4 +720,4 @@ function gameWindowBelow(handle) {
 
 module.exports = { runningGameFolder, copyItemAfterRelease, cancelCopyAfterRelease, sameWindow, gameWindowBelow, gameClientRect, windowZOrder, watchForeground, setExtraTitle, foregroundHandle, restoreForeground, focusGameWindow, copyItemForPrice, copyDeadline, COPY_WAIT_MS, modifiersOf, foregroundInfo, foregroundGameElevated, gameWindowExists, sendItemCopy, clipboardSequence,
   clipboardHasFiles,
-  disableWindowTransitions, sendChatPaste, isKeyDown, keyRepeatDelayMs, vkOf, sendKeyTap, sendCtrlTap };
+  disableWindowTransitions, sendChatPaste, isKeyDown, keyRepeatDelayMs, vkOf, sendKeyTap, sendCtrlTap, matchGame };

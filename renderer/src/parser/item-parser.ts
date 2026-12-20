@@ -140,7 +140,8 @@ function dropReminders(lines: string[]): string[] {
   });
 }
 
-const LEGACY_RANGE = /\s*\((?:[^\d()\s]+)-(?:[^\d()\s]+)\)/;
+// Like EE2: textual ranges "(Amethyst-Topaz)", "(...)" and an empty "()" are not part of the mod text.
+const LEGACY_RANGE = /\s*\((?:\.\.\.|[^\d()\s]+-[^\d()\s]+)?\)/;
 
 function cleanSuffix(line: string): { text: string; kind?: ModKind } {
   const m = /\s\((implicit|rune|enchant|desecrated|crafted|fractured)\)$/i.exec(line);
@@ -342,7 +343,7 @@ function magicBase(item: ParsedItem): string {
 }
 
 const DEFENCE_CLASSES = /^(Body Armours|Helmets|Gloves|Boots|Shields|Tower Shields|Crest Shields|Targes)$/;
-// 1.0 shield classes still live on PoE2DB's Shields_<attr> pages.
+// 1.0 shield classes have their own PoE2DB pages (Tower_Shields_<attr>, Targes_<attr>...).
 const SHIELD_CLASSES = /^(Tower Shields|Crest Shields|Targes)$/;
 
 const BASE_PAGES: [RegExp, RegExp][] = [
@@ -365,6 +366,6 @@ export function modifiersPage(item: ParsedItem): string {
     has(/^Evasion/i) ? 'dex' : '',
     has(/^Energy Shield/i) ? 'int' : '',
   ].filter(Boolean);
-  const page = SHIELD_CLASSES.test(cls) ? 'Shields' : cls;
+  const page = SHIELD_CLASSES.test(cls) ? cls.replace(/ /g, '_') : cls;
   return attrs.length ? page + '_' + attrs.join('_') : page;
 }

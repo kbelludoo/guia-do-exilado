@@ -6,7 +6,9 @@ import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
 const { PobTrust, READ_ONLY_METHODS } = require('../main/src/pob/pob-trust.cjs');
-const { isAllowedNavigation, isTrustedSender, sanitizeConfig, stripTestEnv, redactSecrets, assertLiveSocketUrl, liveCookieHeader} = require('../main/src/app/security.cjs');
+const { PobWorker } = require('../main/src/pob/pob-worker.cjs');
+const { isAllowedNavigation, isTrustedSender, sanitizeConfig, sanitizeStoredConfig, isValidGameTitle, stripTestEnv, redactSecrets, assertLiveSocketUrl, liveCookieHeader} = require('../main/src/app/security.cjs');
+const { matchGame, setExtraTitle } = require('../main/src/app/win32.cjs');
 
 let checked = 0;
 let errors = 0;
@@ -80,6 +82,7 @@ test('signed tokens are removed', () => {
   const token = 'eyJhbGciOiJIUzI1NiJ9.' + 'x'.repeat(60);
   assert.ok(!redactSecrets(`{"hideout_token":"${token}"}`).includes(token));
   assert.ok(!redactSecrets(`GET /api/trade2/fetch/${token}?query=abc`).includes(token));
+  assert.ok(!redactSecrets(`GET /api/trade/fetch/${token}?query=abc`).includes(token));
 });
 test('ordinary log lines are untouched', () => {
   const line = '{"path":"/api/trade2/search/poe2","ms":120,"status":200,"signed":true}';
@@ -89,8 +92,8 @@ test('ordinary log lines are untouched', () => {
 
 // --- live search socket ---
 test('the socket only opens to the official live search', () => {
-  assert.equal(assertLiveSocketUrl('wss://www.pathofexile.com/api/trade2/live/poe2/Standard/abc'), 'wss://www.pathofexile.com/api/trade2/live/poe2/Standard/abc');
-  for (const url of ['wss://evil.example/api/trade2/live/', 'ws://www.pathofexile.com/api/trade2/live/x', 'wss://www.pathofexile.com.evil.io/api/trade2/live/x', 'wss://www.pathofexile.com/other']) {
+  assert.equal(assertLiveSocketUrl('wss://pathofexile2.com/api/trade/live/poe2/Standard/abc'), 'wss://pathofexile2.com/api/trade/live/poe2/Standard/abc');
+  for (const url of ['wss://evil.example/api/trade/live/', 'ws://pathofexile2.com/api/trade/live/x', 'wss://pathofexile2.com.evil.io/api/trade/live/x', 'wss://pathofexile2.com/other', 'wss://www.pathofexile.com/api/trade2/live/x']) {
     assert.throws(() => assertLiveSocketUrl(url), url);
   }
 });
@@ -154,6 +157,31 @@ test('config: PoB folder on a network share is refused', () => {
   assert.equal(sanitizeConfig({ pob: { pobPath: '\\\\evil\\PoB' } }, { pob: { pobPath: 'C:\\PoB' } }).pob.pobPath, 'C:\\PoB');
   assert.equal(sanitizeConfig({ pob: { pobPath: 'D:\\PoB2' } }, {}).pob.pobPath, 'D:\\PoB2');
 });
+test('config: game window title needs 4 to 100 plain characters', () => {
+  const prev = { window: { gameTitle: 'GeForce NOW' } };
+  for (const bad of ['e', '   ab  ', 'x'.repeat(101), 'Path\u0000of', 'Path\nExile', 42, null]) {
+    assert.equal(sanitizeConfig({ window: { gameTitle: bad } }, prev).window.gameTitle, 'GeForce NOW', JSON.stringify(bad));
+    assert.equal(sanitizeConfig({ window: { gameTitle: bad } }, {}).window.gameTitle, '', JSON.stringify(bad));
+  }
+  assert.equal(sanitizeConfig({ window: { gameTitle: 'Path of Exile 2 - GeForce NOW' } }, prev).window.gameTitle, 'Path of Exile 2 - GeForce NOW');
+  assert.equal(sanitizeConfig({ window: { gameTitle: '' } }, prev).window.gameTitle, '', 'empty = automatic');
+  assert.equal(isValidGameTitle('x'.repeat(100)), true);
+});
+test('game focus: a short or invalid extra title never turns other windows into the game', () => {
+  setExtraTitle('e');
+  assert.equal(matchGame('ConsoleWindowClass', 'Windows PowerShell'), '');
+  setExtraTitle('GeForce NOW');
+  assert.equal(matchGame('CEFCLIENT', 'Path of Exile 2 on GeForce NOW'), 'título do jogador');
+  assert.equal(matchGame('Chrome_WidgetWin_1', 'GeForce NOW', () => true), '', "the Guide's own window");
+  setExtraTitle('');
+});
+test('config from disk: same rules, never anything but an object', () => {
+  for (const raw of [null, 1, 'x', true, []]) assert.deepEqual(sanitizeStoredConfig(raw), {}, JSON.stringify(raw));
+  const legit = { lang: 'en', log: { file: 'D:\\Steam\\Path of Exile 2\\logs\\Client.txt', character: 'Abc' }, obs: { enabled: true, key: '0123456789abcdef0123456789abcdef' }, pob: { pobPath: 'C:\\PoB2', profiles: [{ id: 'a', xmlPath: 'C:\\PoB2\\Builds\\a.xml' }] }, window: { gameTitle: 'GeForce NOW' }, hud: { enabled: true }, hotkeys: { omnikey: 'CapsLock' } };
+  assert.deepEqual(sanitizeStoredConfig(structuredClone(legit)), legit, 'a normal config stays the same');
+  const bad = sanitizeStoredConfig({ log: { file: 'C:\\x\\Cookies' }, obs: { enabled: true, key: 'a' }, pob: { pobPath: '\\\\evil\\PoB' }, window: { gameTitle: 'e' } });
+  assert.deepEqual([bad.log.file, bad.obs.enabled, bad.pob.pobPath, bad.window.gameTitle], [null, false, '', '']);
+});
 test('config: other sections pass untouched', () => {
   const cfg = { hud: { enabled: true, scale: 1 }, price: { enabled: true } };
   assert.deepEqual(sanitizeConfig(cfg, {}), cfg);
@@ -161,11 +189,41 @@ test('config: other sections pass untouched', () => {
 
 // --- PoB folders ---
 const memStore = (data = null) => ({ data, read() { return this.data; }, write(d) { this.data = d; return true; } });
-test('PoB: found folders are trusted, the page-sent one is not', () => {
+test('PoB: only the verified discovery pick is trusted', () => {
   const t = new PobTrust(memStore(), async () => false);
-  t.trustDiscovery({ selected: { path: 'C:\\PoB2', source: 'registry' }, candidates: [{ path: 'D:\\Evil', source: 'saved' }, { path: 'C:\\PoB2', source: 'registry' }] });
+  const fake = 'C:\\Users\\x\\Downloads\\Path of Building';
+  t.trustDiscovery({
+    selected: { path: 'C:\\PoB2', source: 'registry', identity_status: 'verified' },
+    candidates: [{ path: 'D:\\Evil', source: 'saved' }, { path: fake, source: 'scan', identity_status: 'unverified' }, { path: 'E:\\Std', source: 'standard', identity_status: 'verified' }],
+    ambiguous: [{ path: fake, source: 'scan', identity_status: 'unverified' }],
+  });
   assert.equal(t.isTrusted('c:\\pob2'), true);
-  assert.equal(t.isTrusted('D:\\Evil'), false);
+  for (const p of ['D:\\Evil', fake, 'E:\\Std']) assert.equal(t.isTrusted(p), false, p);
+  const u = new PobTrust(memStore(), async () => false);
+  u.trustDiscovery({ selected: { path: fake, source: 'scan', identity_status: 'unverified' } });
+  u.trustDiscovery({ selected: { path: 'D:\\Saved', source: 'saved', identity_status: 'verified' } });
+  assert.equal(u.isTrusted(fake), false, 'unverified pick');
+  assert.equal(u.isTrusted('D:\\Saved'), false, 'page-sent pick');
+});
+test('PoB: an empty folder is not a free pass', async () => {
+  assert.equal(await new PobTrust(memStore(), async () => true).allow(''), false);
+  const asked = [];
+  const sent = [];
+  const w = new PobWorker('', () => {});
+  w.trust = new PobTrust(memStore(), async (f) => (asked.push(f), false));
+  w._enqueue = async (method, params) => {
+    sent.push([method, params.pob_path]);
+    return method === 'discover_pob' ? { ok: true, data: { selected: { path: 'D:\\Found' } } } : { ok: true, data: {} };
+  };
+  const res = await w.request('load_build', { build_path: 'x.xml' });
+  assert.equal(res.code, 'POB_PATH_UNTRUSTED');
+  assert.deepEqual(sent, [['discover_pob', undefined]], 'Lua never booted');
+  assert.equal(asked.length, 1);
+  w.trust = new PobTrust(memStore(), async () => true);
+  await w.request('load_build', { build_path: 'x.xml' });
+  assert.deepEqual(sent.at(-1), ['load_build', 'D:\\Found'], 'host gets the confirmed folder, not its own detection');
+  w._enqueue = async (method) => (method === 'discover_pob' ? { ok: true, data: { selected: null } } : assert.fail('booted'));
+  assert.equal((await w.request('evaluate_item', {})).code, 'POB_PATH_INVALID');
 });
 test('PoB: an unknown folder needs the player to confirm, once', async () => {
   let asked = 0;
