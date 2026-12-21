@@ -213,6 +213,15 @@ proc parseBuildDataXml*(xml: string): JsonNode =
       if ws2.len > 0:
         let s2 = parseNodeIds(ws2[0].attrs.getOrDefault("nodes", ""))
         if s2.len > 0: specObj["set2"] = s2
+      let attrOv = findTags(sp.body, "AttributeOverride")
+      if attrOv.len > 0:
+        let oa = attrOv[0].attrs
+        let strN = parseNodeIds(oa.getOrDefault("strNodes", ""))
+        let dexN = parseNodeIds(oa.getOrDefault("dexNodes", ""))
+        let intN = parseNodeIds(oa.getOrDefault("intNodes", ""))
+        if strN.len > 0: specObj["str"] = strN
+        if dexN.len > 0: specObj["dex"] = dexN
+        if intN.len > 0: specObj["int"] = intN
       treeSpecs.add(specObj)
 
   %*{"meta": meta, "skillSets": skillSets, "treeSpecs": treeSpecs}

@@ -1,10 +1,10 @@
 ## Complete IPC EventBus and backend handlers matching all 28 namespaces (209 methods/channels)
 ## of main/src/preload.cjs for Guia do Exilado Nim + WebView2.
 
-import std/[os, strutils, json, times, tables]
+import std/[os, strutils, json, times, tables, locks]
 import win32, config, campaign, item_parser, trade_client, pob_bridge, pob_lua_host, trade_auth, follow_trade, trade_site
 import lootfilter, live_search, tree_overlay, overlay_ui, overlay_windows
-import lua_table, pob_build_xml, pob_trader_pipeline, poe2_tactical, page_scraper, pob_evaluator, updater
+import lua_table, pob_build_xml, pob_trader_pipeline, poe2_tactical, page_scraper, pob_evaluator, updater, character_import
 
 type
   BusEvent* = object
@@ -31,6 +31,13 @@ var
   gBossAlertsEnabled*: bool = true
   gWaystoneProfile*: string = "all"
   gSpiritBudgetJson*: string = """{"questSpirit":100,"gearSpirit":0,"efficiencyPct":0,"items":[]}"""
+  gLeaguesCacheMs*: int64 = 0
+  gLeaguesCacheJson*: JsonNode = nil
+  gLeaguesCacheBuf: array[8192, char]
+  gLeaguesCacheLen: int = 0
+  gLeaguesLock: Lock
+  gWarmLeaguesThread: Thread[void]
+  gWarmLeaguesStarted = false
   gOnOpenMainRequested*: proc() = nil
   gOnHudCommandRequested*: proc(cmdJson: string) = nil
   gOnObsAppEvent*: proc(layerName, payloadJson: string) = nil
@@ -246,6 +253,245 @@ proc savePoe2KitSettings*() =
     writeFile(fp, $(%*{"bossAlertsEnabled": gBossAlertsEnabled, "waystoneProfile": gWaystoneProfile, "spiritBudget": sp}))
   except CatchableError: discard
 
+initLock(gLeaguesLock)
+
+proc fetchPoE2LeaguesNetwork(): JsonNode {.gcsafe.} =
+  var listArr = newJArray()
+  var listIds: seq[string] = @[]
+  var tradeOk = false
+  let tResp = httpRequest("GET", TradeLegacyHost, TradeLeaguesPath, "Accept: application/json\r\n" & TradeEnHeaders, "", 4500)
+  if tResp.statusCode == 200:
+    try:
+      let tj = parseJson(tResp.body)
+      if tj.kind == JObject and tj.hasKey("result") and tj["result"].kind == JArray:
+        for el in tj["result"]:
+          let id = el{"id"}.getStr("").strip()
+          let txt = el{"text"}.getStr(id).strip()
+          if id.len > 0 and id notin listIds:
+            listIds.add(id)
+            listArr.add(%*{"id": id, "text": (if txt.len > 0: txt else: id)})
+        tradeOk = listArr.len > 0
+    except CatchableError:
+      discard
+
+  var econLeagues: JsonNode = nil
+  let nResp = httpRequest("GET", "poe.ninja", "/poe2/api/data/index-state", "Accept: application/json\r\n", "", 4500)
+  if nResp.statusCode == 200:
+    try:
+      let nj = parseJson(nResp.body)
+      if nj.kind == JObject and nj.hasKey("economyLeagues") and nj["economyLeagues"].kind == JArray:
+        econLeagues = nj["economyLeagues"]
+    except CatchableError:
+      discard
+
+  if not tradeOk and econLeagues != nil:
+    for el in econLeagues:
+      let nm = el{"name"}.getStr("").strip()
+      if nm.len > 0 and nm notin listIds:
+        listIds.add(nm)
+        listArr.add(%*{"id": nm, "text": nm})
+
+  var suggested = ""
+  if econLeagues != nil:
+    for el in econLeagues:
+      let indexed = el{"indexed"}.getBool(false)
+      let hc = el{"hardcore"}.getBool(false)
+      let nm = el{"name"}.getStr("").strip()
+      if indexed and not hc and nm.len > 0 and nm != "Standard" and nm in listIds:
+        suggested = nm
+        break
+
+  if suggested.len == 0:
+    for id in listIds:
+      let low = id.toLowerAscii()
+      if not (low.startsWith("hc ") or low.startsWith("hardcore") or low.startsWith("standard") or low.startsWith("ssf")):
+        suggested = id
+        break
+
+  if suggested.len == 0 and listIds.len > 0:
+    suggested = listIds[0]
+
+  if listArr.len == 0:
+    listArr.add(%*{"id": "Standard", "text": "Standard"})
+    listArr.add(%*{"id": "Hardcore", "text": "Hardcore"})
+    suggested = "Standard"
+  %*{"list": listArr, "suggested": suggested}
+
+proc storeLeaguesCacheRaw(raw: string, atMs: int64) {.gcsafe.} =
+  if raw.len == 0 or raw.len > gLeaguesCacheBuf.len: return
+  {.cast(gcsafe).}:
+    acquire(gLeaguesLock)
+    for i in 0 ..< raw.len:
+      gLeaguesCacheBuf[i] = raw[i]
+    gLeaguesCacheLen = raw.len
+    gLeaguesCacheMs = atMs
+    release(gLeaguesLock)
+
+proc loadLeaguesCacheRaw(): tuple[raw: string, atMs: int64] {.gcsafe.} =
+  {.cast(gcsafe).}:
+    acquire(gLeaguesLock)
+    let n = gLeaguesCacheLen
+    let atMs = gLeaguesCacheMs
+    if n > 0 and n <= gLeaguesCacheBuf.len:
+      result.raw = newString(n)
+      for i in 0 ..< n:
+        result.raw[i] = gLeaguesCacheBuf[i]
+    result.atMs = atMs
+    release(gLeaguesLock)
+
+proc warmLeaguesWorker() {.thread, gcsafe.} =
+  let res = fetchPoE2LeaguesNetwork()
+  storeLeaguesCacheRaw($res, int64(epochTime() * 1000.0))
+
+proc startWarmLeaguesAsync*() =
+  if gWarmLeaguesStarted: return
+  gWarmLeaguesStarted = true
+  createThread(gWarmLeaguesThread, warmLeaguesWorker)
+
+proc cachedSuggestedLeague*(): string =
+  if gLeaguesCacheJson != nil and gLeaguesCacheJson.kind == JObject:
+    let s = gLeaguesCacheJson{"suggested"}.getStr("").strip()
+    if s.len > 0: return s
+  let (raw, _) = loadLeaguesCacheRaw()
+  if raw.len > 2:
+    try:
+      let j = parseJson(raw)
+      return j{"suggested"}.getStr("").strip()
+    except CatchableError:
+      discard
+  ""
+
+proc fetchPoE2Leagues*(force = false): JsonNode =
+  let nowMs = int64(epochTime() * 1000.0)
+  if not force and gLeaguesCacheJson != nil and (nowMs - gLeaguesCacheMs) < 30'i64 * 60'i64 * 1000'i64:
+    return gLeaguesCacheJson
+  if not force:
+    let (raw, atMs) = loadLeaguesCacheRaw()
+    if raw.len > 2 and (nowMs - atMs) < 30'i64 * 60'i64 * 1000'i64:
+      try:
+        return parseJson(raw)
+      except CatchableError:
+        discard
+  let res = fetchPoE2LeaguesNetwork()
+  let listNode = res{"list"}
+  if listNode != nil and listNode.kind == JArray and listNode.len > 0 and
+     not (listNode.len == 2 and res{"suggested"}.getStr("") == "Standard" and listNode[0]{"id"}.getStr("") == "Standard"):
+    gLeaguesCacheJson = res
+    storeLeaguesCacheRaw($res, nowMs)
+  res
+
+proc resolveEffectiveLeague*(explicitLeague: string, cfgNode: JsonNode, st: OverlayState): string =
+  # Zero blocking network I/O on the GUI thread: uses explicit -> config -> warmed cache -> st.cfg -> Standard.
+  let ex = explicitLeague.strip()
+  if ex.len > 0: return ex
+  if cfgNode != nil and cfgNode.kind == JObject:
+    let pObj = cfgNode{"price"}
+    if pObj != nil and pObj.kind == JObject:
+      let lg = pObj{"league"}.getStr("").strip()
+      if lg.len > 0: return lg
+  let cachedSug = cachedSuggestedLeague()
+  if cachedSug.len > 0: return cachedSug
+  let stLg = st.cfg.league.strip()
+  if stLg.len > 0: return stLg
+  "Standard"
+
+proc readAppConfigNode(): JsonNode =
+  let cfgFp = appDataDir() / "config.json"
+  if fileExists(cfgFp):
+    try: return parseFile(cfgFp)
+    except CatchableError: discard
+  nil
+
+proc loadTradeSiteDataEnvelope*(pt: bool): string =
+  let name = if pt: "trade-data-pt.json" else: "trade-data-en.json"
+  let fp = appDataDir() / "price-data" / name
+  if fileExists(fp):
+    try:
+      let raw = readFile(fp)
+      let stripped = raw.strip()
+      if stripped.len > 20 and stripped.startsWith("{") and "\"stats\"" in stripped:
+        return """{"ok":true,"data":""" & raw & "}"
+    except CatchableError:
+      discard
+  let langHdr = if pt: TradePtHeaders else: TradeEnHeaders
+  var statsRes, itemsRes, staticRes: JsonNode
+  try:
+    for part in ["stats", "items", "static"]:
+      let resp = httpRequest("GET", TradeSiteHost, TradeApiPrefix & "/data/" & part,
+                             "Accept: application/json\r\n" & langHdr, "", 12000)
+      if resp.statusCode != 200 or not resp.body.strip().startsWith("{"):
+        if resp.statusCode == 403:
+          return """{"ok":false,"error":"O site de trade pediu uma verificação. Abra a verificação, passe por ela e tente de novo.","status":403,"code":"blocked"}"""
+        return $(%*{"ok": false, "error": "Falha ao baixar dados do trade (" & part & ": HTTP " & $resp.statusCode & ").", "status": resp.statusCode})
+      let pj = parseJson(resp.body)
+      if pj.kind != JObject or not pj.hasKey("result"):
+        return $(%*{"ok": false, "error": "Resposta inválida ao baixar dados do trade (" & part & ").", "status": resp.statusCode})
+      if part == "stats": statsRes = pj["result"]
+      elif part == "items": itemsRes = pj["result"]
+      else: staticRes = pj["result"]
+    let assembled = %*{"stats": statsRes, "items": itemsRes, "static": staticRes, "at": int64(epochTime() * 1000.0)}
+    let jsonStr = $assembled
+    try:
+      createDir(parentDir(fp))
+      writeFile(fp, jsonStr)
+    except CatchableError:
+      discard
+    return """{"ok":true,"data":""" & jsonStr & "}"
+  except CatchableError as e:
+    return $(%*{"ok": false, "error": "Erro ao carregar dados do trade: " & e.msg, "status": 0})
+
+proc tradeHttpWithAnonFallback(httpMethod, pathAndQuery, body, baseHdrs, fallbackCookie: string,
+                               timeoutMs = 12000'i32): tuple[resp: HttpResponse, usedCookie: bool] =
+  let ck = activeTradeCookie(fallbackCookie)
+  var hdrs = baseHdrs & "X-Requested-With: XMLHttpRequest\r\n"
+  let usedCk = ck.len > 0
+  if usedCk:
+    hdrs &= "Cookie: " & ck & "\r\n"
+  tradeGate.recordHit()
+  let r1 = httpRequest(httpMethod, TradeSiteHost, pathAndQuery, hdrs, body, timeoutMs)
+  tradeGate.syncFromHeaders(r1.headersRaw)
+  let r1IsJson = r1.body.strip().startsWith("{")
+  if usedCk and (r1.statusCode == 401 or (r1.statusCode == 403 and r1IsJson)):
+    markTradeAuthExpired()
+    let anonWait = tradeGate.waitMs()
+    if anonWait <= 1500:
+      tradeGate.recordHit()
+      let r2 = httpRequest(httpMethod, TradeSiteHost, pathAndQuery, baseHdrs & "X-Requested-With: XMLHttpRequest\r\n", body, timeoutMs)
+      tradeGate.syncFromHeaders(r2.headersRaw)
+      return (r2, false)
+  (r1, usedCk)
+
+proc formatTradeErrorJson(resp: HttpResponse, usedCookie: bool, prefix: string): string =
+  if resp.statusCode == 429:
+    let rw = max(1, int((tradeGate.waitMs() + 999) div 1000))
+    return $(%*{"ok": false, "error": "Limite de pesquisas atingido. Aguarde " & $rw & " s.", "retry": rw, "status": 429})
+  var apiMsg = ""
+  var apiCode = ""
+  var isJson = false
+  let trimmed = resp.body.strip()
+  if trimmed.startsWith("{"):
+    try:
+      let ej = parseJson(trimmed)
+      isJson = true
+      let errObj = ej{"error"}
+      if errObj != nil and errObj.kind == JObject:
+        apiMsg = errObj{"message"}.getStr("")
+        let codeNode = errObj{"code"}
+        if codeNode != nil:
+          apiCode = if codeNode.kind == JString: codeNode.getStr("") else: $codeNode
+    except CatchableError:
+      discard
+  if resp.statusCode == 403 and not isJson and not usedCookie:
+    return """{"ok":false,"error":"O site de trade pediu uma verificação. Abra a verificação, passe por ela e tente de novo.","status":403,"code":"blocked"}"""
+  if resp.statusCode == 0:
+    let msg = if resp.error.len > 0: resp.error else: "Sem conexão com o site de trade."
+    return $(%*{"ok": false, "error": msg, "status": 0})
+  let msg = if apiMsg.len > 0: apiMsg else: prefix & " HTTP " & $resp.statusCode
+  if apiCode.len > 0:
+    $(%*{"ok": false, "error": msg, "status": resp.statusCode, "code": apiCode})
+  else:
+    $(%*{"ok": false, "error": msg, "status": resp.statusCode})
+
 proc emitTraderProgress(p: JsonNode) =
   pushEvent("pob-trader:progress", $p)
 
@@ -257,9 +503,9 @@ proc handleIpcRequest*(meth, rawUrl, reqBody: string, st: var OverlayState,
   # ---- EventBus ----
   if meth == "GET" and urlPath.startsWith("/api/events"):
     var sinceId = 0'i64
-    let qPos = urlPath.find("since=")
-    if qPos >= 0:
-      try: sinceId = parseBiggestInt(urlPath[qPos + 6 .. ^1].split('&')[0])
+    let sinceStr = queryParam(rawUrl, "since")
+    if sinceStr.len > 0:
+      try: sinceId = parseBiggestInt(sinceStr)
       except CatchableError: discard
     return (true, "200 OK", eventsSinceJson(sinceId))
 
@@ -592,6 +838,8 @@ proc handleIpcRequest*(meth, rawUrl, reqBody: string, st: var OverlayState,
       pushEvent("follow:changed", $fj)
       return (true, "200 OK", """{"ok":true,"data":""" & $fj & "}")
     return (true, "200 OK", """{"ok":false,"error":"not-found"}""")
+  if meth == "GET" and urlPath == "/api/follow/state":
+    return (true, "200 OK", if gLastFollowStateJson.len > 1: gLastFollowStateJson else: "null")
   if meth == "POST" and urlPath == "/api/follow/publish":
     gLastFollowStateJson = reqBody
     pushEvent("follow:state", if reqBody.len > 1: reqBody else: "null")
@@ -612,45 +860,86 @@ proc handleIpcRequest*(meth, rawUrl, reqBody: string, st: var OverlayState,
         return (true, "200 OK", """{"ok":false,"code":"empty","error":"item"}""")
       let nm = item{"name"}.getStr("").strip()
       let bs = item{"base"}.getStr("").strip()
-      if nm.len == 0 and bs.len == 0:
+      let sl = item{"slot"}.getStr("").strip()
+      if nm.len == 0 and bs.len == 0 and sl.len == 0:
         return (true, "200 OK", """{"ok":false,"code":"empty","error":"item"}""")
-      let league = j{"league"}.getStr("").strip()
-      let lg = if league.len > 0: league else: st.cfg.league
-      let url = followItemTradeUrl(item, lg, st.cfg.lang)
+
+      var cfgNode: JsonNode = nil
+      let cfgFp = appDataDir() / "config.json"
+      if fileExists(cfgFp):
+        try: cfgNode = parseFile(cfgFp)
+        except CatchableError: cfgNode = nil
+
+      let lg = resolveEffectiveLeague(j{"league"}.getStr(""), cfgNode, st)
+
+      var lang = ""
+      if cfgNode != nil:
+        let gn = cfgNode{"ui"}{"gameNames"}.getStr("").strip().toLowerAscii()
+        if gn == "pt" or gn == "en":
+          lang = gn
+      if lang.len == 0:
+        lang = st.cfg.lang
+
+      var followState: JsonNode = nil
+      if gLastFollowStateJson.len > 1:
+        try: followState = parseJson(gLastFollowStateJson)
+        except CatchableError: followState = nil
+
+      var charLevel = st.progress.characterLevel
+      if charLevel <= 0 and followState != nil and followState.kind == JObject:
+        let lvN = followState{"level"}
+        if lvN != nil and lvN.kind == JInt:
+          charLevel = lvN.getInt(0)
+      if charLevel <= 0 and cfgNode != nil and cfgNode.kind == JObject:
+        let chObj = cfgNode{"character"}
+        if chObj != nil and chObj.kind == JObject:
+          let lvN = chObj{"level"}
+          if lvN != nil and lvN.kind == JInt:
+            charLevel = lvN.getInt(0)
+
+      var maxLevel = charLevel
+      if charLevel > 0 and followState != nil and followState.kind == JObject:
+        let curNode = followState{"current"}
+        let hereNode = followState{"here"}
+        let startsNode = followState{"starts"}
+        if curNode != nil and curNode.kind == JInt and hereNode != nil and hereNode.kind == JInt:
+          let curIdx = curNode.getInt(-1)
+          let hereIdx = hereNode.getInt(-1)
+          if curIdx >= 0 and hereIdx >= 0 and curIdx != hereIdx and startsNode != nil and startsNode.kind == JArray and curIdx < startsNode.len:
+            let stVal = startsNode[curIdx]
+            if stVal.kind == JInt and stVal.getInt(0) > charLevel:
+              maxLevel = 0
+
+      let tradeDataFp = appDataDir() / "price-data" / "trade-data-en.json"
+      # Always emit neutral EN trade URL (no /br/) so opening links never switches the browser's site language to pt-BR.
+      let url = followItemTradeUrl(item, lg, "en", maxLevel, tradeDataFp)
       return (true, "200 OK", $(%*{"ok": true, "data": {"url": url}}))
     except CatchableError:
       return (true, "200 OK", """{"ok":false,"code":"invalid","error":"item"}""")
 
   # ---- Trade / Price complete API ----
+  if meth == "GET" and urlPath == "/api/price/data":
+    return (true, "200 OK", loadTradeSiteDataEnvelope(pt = false))
+  if meth == "GET" and urlPath == "/api/price/stats-pt":
+    return (true, "200 OK", loadTradeSiteDataEnvelope(pt = true))
   if meth == "GET" and urlPath == "/api/price/leagues":
-    let resp = httpRequest("GET", TradeLegacyHost, TradeLeaguesPath, "Accept: application/json\r\n" & TradeEnHeaders, "", 8000)
-    if resp.statusCode == 200:
-      try:
-        let j = parseJson(resp.body)
-        if j.hasKey("result") and j["result"].kind == JArray:
-          var names = newJArray()
-          for el in j["result"]:
-            let nm = el{"id"}.getStr(el{"text"}.getStr(""))
-            if nm.len > 0: names.add(%nm)
-          return (true, "200 OK", $(%*{"ok": true, "data": names}))
-      except CatchableError: discard
-    return (true, "200 OK", """{"ok":true,"data":["Standard","Hardcore","Dawn of the Hunt"]}""")
+    let force = queryParam(rawUrl, "force") == "1" or queryParam(rawUrl, "force") == "true"
+    return (true, "200 OK", $(%*{"ok": true, "data": fetchPoE2Leagues(force)}))
   if meth == "POST" and urlPath == "/api/price/search":
     try:
       let j = parseJson(reqBody)
-      let league = j{"league"}.getStr(st.cfg.league)
+      let cfgNode = readAppConfigNode()
+      let league = resolveEffectiveLeague(j{"league"}.getStr(""), cfgNode, st)
       let q = $j{"query"}
-      if tradeGate.waitMs() > 1500:
-        return (true, "200 OK", """{"ok":false,"error":"Rate limit ativo","retry":2,"status":429}""")
-      var hdrs = "Content-Type: application/json\r\nAccept: application/json\r\n" & TradeEnHeaders
-      let ck = activeTradeCookie(st.cfg.tradeCookie)
-      if ck.len > 0: hdrs &= "Cookie: " & ck & "\r\n"
-      tradeGate.recordHit()
-      let resp = httpRequest("POST", TradeSiteHost, TradeApiPrefix & "/search/poe2/" & urlEnc(league), hdrs, q, 10000)
-      tradeGate.syncFromHeaders(resp.headersRaw)
-      if resp.statusCode == 200:
+      let waitMs = tradeGate.waitMs()
+      if waitMs > 1500:
+        let retrySec = max(1, int((waitMs + 999) div 1000))
+        return (true, "200 OK", $(%*{"ok": false, "error": "Limite de pesquisas atingido. Aguarde " & $retrySec & " s.", "retry": retrySec, "status": 429}))
+      let hdrs = "Content-Type: application/json\r\nAccept: application/json\r\n" & TradeEnHeaders
+      let (resp, usedCookie) = tradeHttpWithAnonFallback("POST", TradeApiPrefix & "/search/poe2/" & urlEnc(league), q, hdrs, st.cfg.tradeCookie, 12000)
+      if resp.statusCode == 200 and resp.body.strip().startsWith("{"):
         return (true, "200 OK", """{"ok":true,"data":""" & resp.body & "}")
-      return (true, "200 OK", $(%*{"ok": false, "error": "Trade HTTP " & $resp.statusCode, "status": resp.statusCode}))
+      return (true, "200 OK", formatTradeErrorJson(resp, usedCookie, "Trade"))
     except CatchableError as e:
       return (true, "200 OK", $(%*{"ok": false, "error": e.msg, "status": 0}))
   if meth == "POST" and urlPath == "/api/price/fetch":
@@ -660,31 +949,38 @@ proc handleIpcRequest*(meth, rawUrl, reqBody: string, st: var OverlayState,
       if j.hasKey("ids") and j["ids"].kind == JArray:
         for el in j["ids"]: ids.add(el.getStr(""))
       let qid = j{"queryId"}.getStr("")
-      var hdrs = "Accept: application/json\r\n" & TradeEnHeaders
-      let ck = activeTradeCookie(st.cfg.tradeCookie)
-      if ck.len > 0: hdrs &= "Cookie: " & ck & "\r\n"
-      tradeGate.recordHit()
-      let resp = httpRequest("GET", TradeSiteHost, TradeApiPrefix & "/fetch/" & ids.join(",") & "?query=" & urlEnc(qid) & "&realm=poe2", hdrs, "", 10000)
-      tradeGate.syncFromHeaders(resp.headersRaw)
+      let waitMs = tradeGate.waitMs()
+      if waitMs > 1500:
+        let retrySec = max(1, int((waitMs + 999) div 1000))
+        return (true, "200 OK", $(%*{"ok": false, "error": "Limite de pesquisas atingido. Aguarde " & $retrySec & " s.", "retry": retrySec, "status": 429}))
+      let hdrs = "Accept: application/json\r\n" & TradeEnHeaders
+      let (resp, usedCookie) = tradeHttpWithAnonFallback("GET", TradeApiPrefix & "/fetch/" & ids.join(",") & "?query=" & urlEnc(qid) & "&realm=poe2", "", hdrs, st.cfg.tradeCookie, 12000)
       if resp.statusCode == 200:
+        try:
+          let rj = parseJson(resp.body)
+          if rj.kind == JObject and rj.hasKey("result") and rj["result"].kind == JArray:
+            return (true, "200 OK", """{"ok":true,"data":""" & $rj["result"] & "}")
+        except CatchableError:
+          discard
         return (true, "200 OK", """{"ok":true,"data":""" & resp.body & "}")
-      return (true, "200 OK", $(%*{"ok": false, "error": "Fetch HTTP " & $resp.statusCode, "status": resp.statusCode}))
+      return (true, "200 OK", formatTradeErrorJson(resp, usedCookie, "Fetch"))
     except CatchableError as e:
       return (true, "200 OK", $(%*{"ok": false, "error": e.msg, "status": 0}))
   if meth == "POST" and urlPath == "/api/price/exchange":
     try:
       let j = parseJson(reqBody)
-      let league = j{"league"}.getStr(st.cfg.league)
+      let cfgNode = readAppConfigNode()
+      let league = resolveEffectiveLeague(j{"league"}.getStr(""), cfgNode, st)
       let q = $j{"query"}
-      var hdrs = "Content-Type: application/json\r\nAccept: application/json\r\n" & TradeEnHeaders
-      let ck = activeTradeCookie(st.cfg.tradeCookie)
-      if ck.len > 0: hdrs &= "Cookie: " & ck & "\r\n"
-      tradeGate.recordHit()
-      let resp = httpRequest("POST", TradeSiteHost, TradeApiPrefix & "/exchange/poe2/" & urlEnc(league), hdrs, q, 10000)
-      tradeGate.syncFromHeaders(resp.headersRaw)
-      if resp.statusCode == 200:
+      let waitMs = tradeGate.waitMs()
+      if waitMs > 1500:
+        let retrySec = max(1, int((waitMs + 999) div 1000))
+        return (true, "200 OK", $(%*{"ok": false, "error": "Limite de pesquisas atingido. Aguarde " & $retrySec & " s.", "retry": retrySec, "status": 429}))
+      let hdrs = "Content-Type: application/json\r\nAccept: application/json\r\n" & TradeEnHeaders
+      let (resp, usedCookie) = tradeHttpWithAnonFallback("POST", TradeApiPrefix & "/exchange/poe2/" & urlEnc(league), q, hdrs, st.cfg.tradeCookie, 12000)
+      if resp.statusCode == 200 and resp.body.strip().startsWith("{"):
         return (true, "200 OK", """{"ok":true,"data":""" & resp.body & "}")
-      return (true, "200 OK", $(%*{"ok": false, "error": "Exchange HTTP " & $resp.statusCode, "status": resp.statusCode}))
+      return (true, "200 OK", formatTradeErrorJson(resp, usedCookie, "Exchange"))
     except CatchableError as e:
       return (true, "200 OK", $(%*{"ok": false, "error": e.msg, "status": 0}))
   if meth == "POST" and urlPath == "/api/price/travel":
@@ -704,7 +1000,8 @@ proc handleIpcRequest*(meth, rawUrl, reqBody: string, st: var OverlayState,
   if meth == "POST" and urlPath == "/api/price/ninja":
     try:
       let j = if reqBody.strip().len > 0: parseJson(reqBody) else: newJObject()
-      let lg = j{"league"}.getStr(st.cfg.league)
+      let cfgNode = readAppConfigNode()
+      let lg = resolveEffectiveLeague(j{"league"}.getStr(""), cfgNode, st)
       let cat = j{"type"}.getStr(j{"category"}.getStr("Currency"))
       let res = fetchNinjaOverview(lg, cat)
       if res.ok:
@@ -1152,13 +1449,12 @@ proc handleIpcRequest*(meth, rawUrl, reqBody: string, st: var OverlayState,
     except CatchableError as e:
       return (true, "200 OK", $(%*{"ok": false, "error": e.msg}))
 
-  # ---- Upstream v0.12.0 tabs: graceful Nim-mode slots (no network backend yet) ----
+  # ---- Character import parity (PoB2 code or allowlisted paste link) ----
   if meth == "POST" and urlPath == "/api/character/import":
     try:
       let j = parseJson(reqBody)
-      if j{"input"}.getStr("").strip().len == 0:
-        return (true, "200 OK", """{"ok":false,"code":"empty"}""")
-      return (true, "200 OK", """{"ok":false,"code":"fetch"}""")
+      let inp = j{"input"}.getStr("")
+      return (true, "200 OK", $importCharacterToDisk(inp, appDataDir() / "pob-builds"))
     except CatchableError:
       return (true, "200 OK", """{"ok":false,"code":"empty"}""")
   if meth == "GET" and urlPath == "/api/castles/state":

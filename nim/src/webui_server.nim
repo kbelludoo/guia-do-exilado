@@ -249,6 +249,7 @@ proc buildUiStateJson*(st: var OverlayState): string =
     "areaLevel": prog.currentAreaLevel,
     "elapsed": elapsed,
     "character": if prog.characterName.len > 0: prog.characterName else: "Exilado",
+    "characterName": prog.characterName,
     "level": prog.characterLevel,
     "deaths": prog.deaths,
     "step": stepObj,
@@ -605,7 +606,12 @@ const NimBridgeJs = """(function(){
   const lsGet = (k, d) => { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch { return d; } };
   const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
   const listeners = {};
-  const emit = (ch, payload) => { (listeners[ch] || []).forEach(fn => { try { fn(payload); } catch {} }); };
+  let pendingPriceShow = null;
+  const emit = (ch, payload) => {
+    const list = listeners[ch];
+    if (ch === 'price:show' && (!list || !list.length)) { pendingPriceShow = payload; return; }
+    (list || []).forEach(fn => { try { fn(payload); } catch {} });
+  };
   const on = (ch) => (cb) => {
     (listeners[ch] = listeners[ch] || []).push(cb);
     return () => { listeners[ch] = (listeners[ch] || []).filter(f => f !== cb); };
@@ -637,7 +643,10 @@ const NimBridgeJs = """(function(){
   };
 
   let evtSeq = 0;
+  let eventsInFlight = false;
   async function pollEvents() {
+    if (eventsInFlight) return;
+    eventsInFlight = true;
     try {
       const r = await fetch('/api/events?since=' + evtSeq);
       if (!r.ok) return;
@@ -646,40 +655,48 @@ const NimBridgeJs = """(function(){
       if (j && Array.isArray(j.events)) {
         j.events.forEach(ev => emit(ev.ch, ev.data));
       }
-    } catch {}
+    } catch {} finally {
+      eventsInFlight = false;
+    }
   }
-  setInterval(pollEvents, 80);
+  setInterval(pollEvents, 120);
 
   let lastArea = '', lastLv = 0, lastChar = '', seeded = false;
   let lastState = null;
-  async function syncFromNim() {
-    try {
-      const r = await fetch('/api/state');
-      const d = await r.json();
-      lastState = d;
-      if (d.areaId && d.areaId !== lastArea) {
-        lastArea = d.areaId;
-        emit('log:event', { type: 'area', areaId: d.areaId, areaLevel: d.areaLevel || 1, initial: !seeded });
-        emit('layouts:area', { areaId: d.areaId, seed: '' });
-      }
-      if (d.level > 0 && (d.level !== lastLv || d.character !== lastChar)) {
-        lastLv = d.level; lastChar = d.character || 'Exilado';
-        emit('log:event', { type: 'level', character: lastChar, className: d.className || '', level: d.level, initial: !seeded });
-      }
-      if (!seeded) {
-        seeded = true;
-        emit('log:event', { type: 'status', ok: true, file: d.clientLogPath || 'Client.txt' });
-        emit('env:update', { focusDetection: true, poeFocused: true, appFocused: true, idleSec: 0 });
-      }
-    } catch {}
-  }
-  setInterval(syncFromNim, 600);
-  setTimeout(syncFromNim, 80);
+  let syncInFlightRef = { p: null };
+  const syncFromNim = async (emitEvents = true) => {
+    if (syncInFlightRef.p) return syncInFlightRef.p;
+    syncInFlightRef.p = (async () => {
+      try {
+        const r = await fetch('/api/state');
+        const d = await r.json();
+        lastState = d;
+        if (!emitEvents) return;
+        const charName = d.characterName || (d.character && d.character !== 'Exilado' ? d.character : '');
+        if (d.level > 0 && charName && (d.level !== lastLv || charName !== lastChar)) {
+          lastLv = d.level; lastChar = charName;
+          emit('log:event', { type: 'level', character: charName, className: d.className || '', level: d.level, initial: !seeded });
+        }
+        if (d.areaId && d.areaId !== lastArea) {
+          lastArea = d.areaId;
+          emit('log:event', { type: 'area', areaId: d.areaId, areaLevel: d.areaLevel || 1, initial: !seeded });
+          emit('layouts:area', { areaId: d.areaId, seed: '' });
+        }
+        if (!seeded) {
+          seeded = true;
+          emit('log:event', { type: 'status', ok: true, file: d.clientLogPath || 'Client.txt' });
+          emit('env:update', { focusDetection: true, poeFocused: true, appFocused: true, idleSec: 0 });
+        }
+      } catch {}
+    })().finally(() => { syncInFlightRef.p = null; });
+    return syncInFlightRef.p;
+  };
+  setInterval(() => { if (seeded) void syncFromNim(true); }, 600);
 
   const defaultConfig = () => {
     const base = {
       version: 21,
-      log: { file: lastState?.clientLogPath || null, character: lastState?.character || '' },
+      log: { file: lastState?.clientLogPath || null, character: '' },
       guide: { showOptionals: true, autoAdvance: true },
       timer: { enabled: true, autoStart: true },
       hud: { enabled: true, locked: true, onlyWithGame: false, opacity: 0.94, showTimers: true, hideOutsideCampaign: true, scale: 1, sizes: {}, layout: 'panel' },
@@ -727,7 +744,7 @@ const NimBridgeJs = """(function(){
     isElectron: true,
     config: {
       get: async () => {
-        await syncFromNim();
+        await syncFromNim(false);
         const disk = await getJson('/api/app-config', null);
         const d = defaultConfig();
         const merged = (disk && typeof disk === 'object')
@@ -759,8 +776,8 @@ const NimBridgeJs = """(function(){
     },
     log: {
       onEvent: on('log:event'),
-      status: async () => { await syncFromNim(); return { ok: true, file: lastState?.clientLogPath || 'Client.txt' }; },
-      restart: async () => { seeded = false; lastArea = ''; lastLv = 0; lastChar = ''; await syncFromNim(); return { ok: true, file: lastState?.clientLogPath || 'Client.txt' }; },
+      status: async () => { await syncFromNim(false); return { ok: true, file: lastState?.clientLogPath || 'Client.txt' }; },
+      restart: async () => { seeded = false; lastArea = ''; lastLv = 0; lastChar = ''; await syncFromNim(true); return { ok: true, file: lastState?.clientLogPath || 'Client.txt' }; },
       candidates: async () => lastState?.clientLogPath ? [lastState.clientLogPath] : [],
       pick: async () => { const r = await postJson('/api/log/pick', {}); return r?.file || null; },
     },
@@ -945,7 +962,13 @@ const NimBridgeJs = """(function(){
       publish: (state) => { void postJson('/api/follow/publish', state || {}); },
       notify: (notice) => { void postJson('/api/follow/notify', notice || {}); },
       onViewed: on('follow:viewed'),
-      onState: on('follow:state'),
+      onState: (cb) => {
+        const unsub = on('follow:state')(cb);
+        void getJson('/api/follow/state', null).then(s => {
+          if (s && typeof s === 'object' && 'build' in s) { try { cb(s); } catch {} }
+        });
+        return unsub;
+      },
       size: (w, h) => ovSize('follow', w, h),
       close: () => { void postJson('/api/overlay/close', { kind: 'follow' }); },
       dragStart: () => { void postJson('/api/overlay/drag-start', { kind: 'follow' }); },
@@ -1088,7 +1111,15 @@ const NimBridgeJs = """(function(){
       onOpenFromItem: on('pob-trader:open-from-item'),
     },
     price: {
-      onShow: on('price:show'),
+      onShow: (cb) => {
+        const unsub = on('price:show')(cb);
+        if (pendingPriceShow) {
+          const p = pendingPriceShow;
+          pendingPriceShow = null;
+          try { cb(p); } catch {}
+        }
+        return unsub;
+      },
       size: (h) => ovSize('price', 480, h),
       ready: () => {},
       close: () => { void postJson('/api/overlay/close', { kind: 'price' }); },
@@ -1100,9 +1131,9 @@ const NimBridgeJs = """(function(){
       tipSize: (h) => ovSize('price-tip', 380, h),
       focus: () => { void postJson('/api/overlay/focus', { kind: 'price' }); },
       blur: () => { void postJson('/api/overlay/blur', { kind: 'price' }); },
-      leagues: async () => getJson('/api/price/leagues', { ok: true, data: ['Standard', 'Hardcore', 'Dawn of the Hunt'] }),
-      data: async () => getJson('/api/price/data', {}),
-      statsPt: async () => getJson('/api/price/stats-pt', {}),
+      leagues: async (force) => getJson('/api/price/leagues' + (force ? '?force=1' : ''), { ok: true, data: { list: [{ id: 'Standard', text: 'Standard' }], suggested: 'Standard' } }),
+      data: async () => getJson('/api/price/data', { ok: false, error: 'Erro ao carregar dados do trade.' }),
+      statsPt: async () => getJson('/api/price/stats-pt', { ok: false, error: 'Erro ao carregar dados do trade.' }),
       openCheck: () => { void postJson('/api/price/open-check', {}); },
       search: async (league, query) => postJson('/api/price/search', { league, query }),
       fetch: async (ids, queryId) => postJson('/api/price/fetch', { ids, queryId }),
@@ -1369,6 +1400,27 @@ proc loadActiveFollowResponse(st: OverlayState): string =
     return """{"ok":true,"data":""" & $treePlanToFollowJson(st.treePlan) & "}"
   """{"ok":true,"data":null}"""
 
+const MaxWebUiBodyBytes = 4 * 1024 * 1024
+
+proc recvExactBody(client: Socket, contentLen: int, maxMs = 2000): string =
+  if contentLen <= 0: return ""
+  result = newStringOfCap(min(contentLen, 65536))
+  let deadlineMs = GetTickCount64() + uint64(maxMs)
+  while result.len < contentLen:
+    let nowMs = GetTickCount64()
+    if nowMs >= deadlineMs:
+      break
+    let rem = min(65536, contentLen - result.len)
+    let waitSlice = max(10, min(250, int(deadlineMs - nowMs)))
+    var chunk = ""
+    try:
+      chunk = client.recv(rem, timeout = waitSlice)
+    except OSError, TimeoutError:
+      break
+    if chunk.len == 0:
+      break
+    result.add(chunk)
+
 proc pollWebUiServer*(srv: var WebUiServer, st: var OverlayState, onAction: WebActionHandler) =
   if not srv.running or srv.sock == nil: return
   let distDir = findAngularDistDir(st.repoRoot)
@@ -1396,8 +1448,8 @@ proc pollWebUiServer*(srv: var WebUiServer, st: var OverlayState, onAction: WebA
       if expect100:
         client.send("HTTP/1.1 100 Continue\r\n\r\n")
       var reqBody = ""
-      if contentLen > 0 and contentLen < 262144:
-        reqBody = client.recv(contentLen, timeout = 250)
+      if contentLen > 0 and contentLen <= MaxWebUiBodyBytes:
+        reqBody = recvExactBody(client, contentLen, 2000)
 
       let parts = reqLine.strip().split(' ')
       let meth = if parts.len >= 1: parts[0] else: "GET"
@@ -1456,14 +1508,6 @@ proc pollWebUiServer*(srv: var WebUiServer, st: var OverlayState, onAction: WebA
         except CatchableError:
           discard
         sendHttpResponse(client, "200 OK", "application/json; charset=utf-8", """{"ok":true}""")
-      elif meth == "GET" and urlPath == "/api/price/data":
-        let fp = getEnv("APPDATA") / "guia-do-exilado" / "price-data" / "trade-data-en.json"
-        let body = if fileExists(fp): readFile(fp) else: "{}"
-        sendHttpResponse(client, "200 OK", "application/json; charset=utf-8", body)
-      elif meth == "GET" and urlPath == "/api/price/stats-pt":
-        let fp = getEnv("APPDATA") / "guia-do-exilado" / "price-data" / "trade-data-pt.json"
-        let body = if fileExists(fp): readFile(fp) else: "{}"
-        sendHttpResponse(client, "200 OK", "application/json; charset=utf-8", body)
       elif meth == "POST" and urlPath == "/api/hud-rects":
         try:
           let j = parseJson(reqBody)

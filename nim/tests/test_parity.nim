@@ -2,7 +2,7 @@
 ## LootFilter editor, Follow stage updates, Files export, and IPC endpoints.
 
 import std/[unittest, json, os, strutils, net, base64]
-import ../src/[win32, overlay_windows, lootfilter, ipc_handlers, overlay_ui, config, tree_overlay, obs_server, pob_lua_host, live_search, trade_auth]
+import ../src/[win32, overlay_windows, lootfilter, ipc_handlers, overlay_ui, config, tree_overlay, obs_server, pob_lua_host, live_search, trade_auth, trade_client]
 import ../src/[inflate_pure, lua_table, pob_build_xml, poe2_tactical, page_scraper, pob_evaluator, updater]
 
 suite "Proportional Zoom & Overlay Specs (16 secondary overlays)":
@@ -379,3 +379,69 @@ suite "Final 4 Polish Items (PoB Evaluator, Live Timers, Updater)":
     check not isNewerVersion("0.9.4-nim.7", "v0.9.4-nim.7")
     check not isNewerVersion("0.9.4-nim.7", "v0.9.3")
     check not isNewerVersion("0.9.4-nim.7", "0.9.4-nim.6")
+
+  test "IPC follow/state, character/import, and follow/item-trade endpoints":
+    var st = OverlayState(
+      cfg: AppConfig(league: "Standard", lang: "pt"),
+      obsPort: 0,
+      treePlan: defaultTreePlan(),
+    )
+    st.progress.characterLevel = 56
+    gLastFollowStateJson = """{"build":{"name":"Test"},"current":1,"here":1,"level":56,"starts":[1,55]}"""
+    let fsRes = handleIpcRequest("GET", "/api/follow/state", "", st, nil)
+    check fsRes.handled and parseJson(fsRes.body)["level"].getInt() == 56
+
+    let impEmpty = handleIpcRequest("POST", "/api/character/import", """{"input":""}""", st, nil)
+    check impEmpty.handled and parseJson(impEmpty.body)["code"].getStr() == "empty"
+
+    let impBad = handleIpcRequest("POST", "/api/character/import", """{"input":"https://example.com/nope"}""", st, nil)
+    check impBad.handled and parseJson(impBad.body)["code"].getStr() == "not-pob"
+
+    let tradeRes = handleIpcRequest("POST", "/api/follow/item-trade",
+      """{"item":{"slot":"helmet","name":"Budget","base":"","rarity":"rare","mods":["+70 to maximum Life","+2 to Level of all Minion Skills"]},"league":"Standard"}""",
+      st, nil)
+    check tradeRes.handled
+    let trBody = parseJson(tradeRes.body)
+    check trBody["ok"].getBool()
+    let trUrl = trBody["data"]["url"].getStr()
+    check trUrl.startsWith("https://pathofexile2.com/trade/search/poe2/Standard?q=")
+    check "/br/trade/" notin trUrl
+    check "armour.helmet" in trUrl
+    check "Budget" notin trUrl
+
+  test "parseBuildDataXml parses AttributeOverride nodes":
+    let xml = """<PathOfBuilding2><Build className="Huntress" level="56"/><Tree activeSpec="1"><Spec treeVersion="0_5" nodes="1,2,3"><AttributeOverride strNodes="1" dexNodes="2" intNodes="3"/></Spec></Tree></PathOfBuilding2>"""
+    let bd = parseBuildDataXml(xml)
+    check bd["treeSpecs"][0]["str"][0].getInt() == 1
+    check bd["treeSpecs"][0]["dex"][0].getInt() == 2
+    check bd["treeSpecs"][0]["int"][0].getInt() == 3
+
+  test "IPC price/leagues returns list+suggested and search/fetch enforce tradeGate retry":
+    gLeaguesCacheJson = %*{"list": [{"id": "Standard", "text": "Standard"}, {"id": "Test League", "text": "Test League"}], "suggested": "Test League"}
+    gLeaguesCacheMs = 4_000_000_000_000'i64
+    var st = OverlayState(
+      cfg: AppConfig(league: "Standard", lang: "pt"),
+      obsPort: 0,
+      treePlan: defaultTreePlan(),
+    )
+    let lgRes = handleIpcRequest("GET", "/api/price/leagues", "", st, nil)
+    check lgRes.handled
+    let lgBody = parseJson(lgRes.body)
+    check lgBody["ok"].getBool()
+    check lgBody["data"]["suggested"].getStr() == "Test League"
+    check lgBody["data"]["list"].kind == JArray
+    check lgBody["data"]["list"].len == 2
+
+    # Force rate-gate block and verify /api/price/fetch returns computed retry seconds
+    let oldBlocked = tradeGate.blockedUntilMs
+    tradeGate.blockedUntilMs = 4_000_000_000_000'i64
+    defer:
+      tradeGate.blockedUntilMs = oldBlocked
+      gLeaguesCacheJson = nil
+      gLeaguesCacheMs = 0
+    let fRes = handleIpcRequest("POST", "/api/price/fetch", """{"ids":["abc"],"queryId":"q1"}""", st, nil)
+    check fRes.handled
+    let fBody = parseJson(fRes.body)
+    check not fBody["ok"].getBool()
+    check fBody["status"].getInt() == 429
+    check fBody["retry"].getInt() >= 1

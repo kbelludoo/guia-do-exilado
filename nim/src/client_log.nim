@@ -31,6 +31,8 @@ type
 
 const
   BackscanBytes = 3 * 1024 * 1024
+  BackscanStepBytes = 4 * 1024 * 1024
+  MaxBackscanBytes = 32 * 1024 * 1024
   BuggedAreaIds = {
     "c_g2_9_2_": "c_g2_9_2",
     "c_g3_16_": "c_g3_16",
@@ -177,8 +179,19 @@ proc poll*(w: var LogWatcher): seq[LogEvent] =
     let chunk = readFileSlice(w.filePath, startPos, int(size - startPos))
     w.offset = startPos + int64(chunk.len)
     let cut = chunk.rfind('\n')
-    let complete = if cut >= 0: chunk[0 .. cut] else: ""
+    let completeRaw = if cut >= 0: chunk[0 .. cut] else: ""
     w.partial = if cut >= 0 and cut + 1 < chunk.len: chunk[cut + 1 .. ^1] else: chunk
+
+    var complete = completeRaw
+    var carryPrefix = ""
+    if startPos > 0 and completeRaw.len > 0:
+      let firstNl = completeRaw.find('\n')
+      if firstNl >= 0:
+        carryPrefix = completeRaw[0 ..< firstNl]
+        complete = completeRaw[firstNl + 1 .. ^1]
+      else:
+        carryPrefix = completeRaw
+        complete = ""
 
     var lastArea: LogEvent
     var lastLevel: LogEvent
@@ -196,6 +209,35 @@ proc poll*(w: var LogWatcher): seq[LogEvent] =
           lastLevel = ev
       else:
         discard
+
+    if lastLevel.kind != leLevel and startPos > 0:
+      let floorPos = max(0'i64, size - int64(MaxBackscanBytes))
+      var curEnd = startPos
+      while curEnd > floorPos and lastLevel.kind != leLevel:
+        let chunkStart = max(floorPos, curEnd - int64(BackscanStepBytes))
+        let chunkLen = int(curEnd - chunkStart)
+        let rawChunk = readFileSlice(w.filePath, chunkStart, chunkLen)
+        if rawChunk.len == 0:
+          break
+        let combined = rawChunk & carryPrefix
+        var scanText = combined
+        if chunkStart > 0:
+          let firstNl = combined.find('\n')
+          if firstNl >= 0:
+            carryPrefix = combined[0 ..< firstNl]
+            scanText = combined[firstNl + 1 .. ^1]
+          else:
+            carryPrefix = combined
+            curEnd = chunkStart
+            continue
+        else:
+          carryPrefix = ""
+        for line in scanText.splitLines():
+          let ev = parseLogLine(line)
+          if ev.kind == leLevel:
+            if w.targetCharacter.len == 0 or ev.character.toLowerAscii() == w.targetCharacter:
+              lastLevel = ev
+        curEnd = chunkStart
 
     if lastLevel.kind == leLevel:
       lastLevel.initial = true

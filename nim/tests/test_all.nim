@@ -1,7 +1,7 @@
-import std/[unittest, os, json, strutils, tables, random, nativesockets, net]
+import std/[unittest, os, json, strutils, tables, random, nativesockets, net, uri]
 import ../src/[client_log, campaign, item_parser, regex_engine, trade_client]
-import ../src/[craft_engine, economy_stash, lootfilter, obs_server, tree_overlay, pob_bridge, svg_renderer, instill, live_search, follow_trade]
-import ../src/[overlay_ui, ipc_handlers]
+import ../src/[craft_engine, economy_stash, lootfilter, obs_server, tree_overlay, pob_bridge, svg_renderer, instill, live_search, follow_trade, character_import]
+import ../src/[overlay_ui, ipc_handlers, trade_auth]
 
 const
   RepoRoot = r"e:\SteamLibrary\guia-do-exilado"
@@ -173,6 +173,13 @@ suite "Follow Item Trade Search":
     check "/trade/search/poe2/Standard?q=" in urlDefault
 
   test "serves /api/follow/item-trade through the IPC router":
+    let prevCache = gLeaguesCacheJson
+    let prevMs = gLeaguesCacheMs
+    gLeaguesCacheJson = %*{"list": [{"id": "Dawn of the Hunt", "text": "Dawn of the Hunt"}], "suggested": "Dawn of the Hunt"}
+    gLeaguesCacheMs = 4_000_000_000_000'i64
+    defer:
+      gLeaguesCacheJson = prevCache
+      gLeaguesCacheMs = prevMs
     var st = OverlayState()
     st.cfg.lang = "pt"
     st.cfg.league = "Dawn of the Hunt"
@@ -182,8 +189,9 @@ suite "Follow Item Trade Search":
     check res.status == "200 OK"
     let rj = parseJson(res.body)
     check rj["ok"].getBool()
-    check rj["data"]["url"].getStr() == followItemTradeUrl(item, "Dawn of the Hunt", "pt")
-    check "https://pathofexile2.com/br/trade/search/poe2/" in rj["data"]["url"].getStr()
+    check rj["data"]["url"].getStr() == followItemTradeUrl(item, "Dawn of the Hunt", "en")
+    check "https://pathofexile2.com/trade/search/poe2/" in rj["data"]["url"].getStr()
+    check "/br/trade/" notin rj["data"]["url"].getStr()
     let emptyRes = handleIpcRequest("POST", "/api/follow/item-trade", $(%*{"item": {"name": " ", "base": ""}}), st, nil)
     check parseJson(emptyRes.body)["ok"].getBool() == false
 
@@ -376,3 +384,191 @@ suite "1:1 Parity Modules (SVG, Instill, Live Search, PoB XML, Upgrader)":
     let newIds = le.parseLiveMessage("""{"new":["abcdef0123456789","fedcba9876543210"]}""")
     check newIds.len == 2
     check le.hitsReceived == 2
+
+suite "Character Reading, Import Parity & Smart Follow Trade":
+  test "LogWatcher backscans beyond 3 MB to recover level before area":
+    let tmpLog = getTempDir() / "gde_backscan_test.txt"
+    defer:
+      try: removeFile(tmpLog) except CatchableError: discard
+    var pad = newStringOfCap(3_400_000)
+    pad.add("2026/12/20 10:00:00 100 1 [INFO Client 1] : HeroTest (Andarilha Espiritual) chegou ao nível 56\n")
+    let noise = "2026/12/20 10:00:01 101 1 [DEBUG Client 1] filler log line padding 0123456789abcdef\n"
+    while pad.len < 3_300_000:
+      pad.add(noise)
+    pad.add("2026/12/20 15:33:33 200 1 [DEBUG Client 1] Generating level 60 area \"G5_town\" with seed 1\n")
+    writeFile(tmpLog, pad)
+
+    var w = initWatcher(tmpLog)
+    let evs = w.poll()
+    check evs.len >= 2
+    check evs[0].kind == leLevel
+    check evs[0].character == "HeroTest"
+    check evs[0].level == 56
+    check evs[1].kind == leArea
+    check evs[1].areaId == "g5_town"
+
+  test "character_import accepts PoB2 code, allowlisted pastes, rejects others, writes atomically":
+    let fixtureDir = getCurrentDir() / "scripts" / "fixtures" / "follow"
+    let codePath = fixtureDir / "pob-zahduk.txt"
+    let xmlPath = fixtureDir / "pob-zahduk.xml"
+    if fileExists(codePath) and fileExists(xmlPath):
+      let code = readFile(codePath).strip()
+      let xml = readFile(xmlPath)
+      let tmpDir = getTempDir() / "gde_char_import_test"
+      defer:
+        try: removeDir(tmpDir) except CatchableError: discard
+
+      let fromCode = importCharacterToDisk(code, tmpDir)
+      check fromCode["ok"].getBool()
+      check fromCode["meta"]["level"].getInt() == 100
+      check fromCode["meta"]["className"].getStr() == "Sorceress"
+      check fromCode["meta"]["ascendancy"].getStr() == "Stormweaver"
+      check fileExists(tmpDir / "character.xml")
+
+      var lastHost = ""
+      var lastPath = ""
+      let mockOk: CharacterFetcher = proc(host, path: string): tuple[ok: bool, status: int, body: string] =
+        lastHost = host
+        lastPath = path
+        (true, 200, code)
+
+      let cases = [
+        ("https://pobb.in/AbCdEf12", "pobb.in", "/AbCdEf12/raw"),
+        ("https://poe.ninja/poe2/pob/abc123", "poe.ninja", "/poe2/pob/raw/abc123"),
+        ("https://maxroll.gg/poe2/api/pob/xyz789", "maxroll.gg", "/poe2/api/pob/xyz789"),
+        ("https://poe2db.tw/pob/q1w2e3", "poe2db.tw", "/pob/q1w2e3/raw"),
+        ("https://pastebin.com/Zx9Yw8", "pastebin.com", "/raw/Zx9Yw8"),
+        ("https://rentry.co/mybuild", "rentry.co", "/mybuild/raw"),
+      ]
+      for (inp, expHost, expPath) in cases:
+        let res = importCharacterToDisk(inp, tmpDir, mockOk)
+        check res["ok"].getBool()
+        check lastHost == expHost
+        check lastPath == expPath
+
+      # Refused inputs
+      for bad in [
+        xml,
+        "https://maxroll.gg/poe2/planner/abc123",
+        "https://maxroll.gg/poe2/build-guides/stormweaver",
+        "https://mobalytics.gg/poe-2/builds/some-build",
+        "https://www.poe-vault.com/poe2/sorceress/stormweaver/guide",
+        "https://poe.ninja/poe2/profile/Acc-1234/Standard/character/Name",
+        "https://example.com/build",
+        "olá mundo",
+      ]:
+        check importCharacterToDisk(bad, tmpDir, mockOk)["code"].getStr() == "not-pob"
+
+      check importCharacterToDisk("   ", tmpDir, mockOk)["code"].getStr() == "empty"
+      check importCharacterToDisk('A'.repeat(80), tmpDir, mockOk)["code"].getStr() == "invalid"
+
+      let mockFail: CharacterFetcher = proc(host, path: string): tuple[ok: bool, status: int, body: string] =
+        (false, 0, "")
+      check importCharacterToDisk("https://pobb.in/AbCdEf12", tmpDir, mockFail)["code"].getStr() == "fetch"
+      # Previous valid character.xml remains intact
+      check readFile(tmpDir / "character.xml").startsWith("<?xml")
+
+  test "follow_trade smart query maps Budget rare helmet to category + mods + maxLevel":
+    # 1-arg compatibility preserved
+    let legacyQ = buildFollowItemTradeQuery(%*{"name": "Headhunter", "base": "Heavy Belt", "rarity": "unique"})
+    check legacyQ["query"]["name"].getStr() == "Headhunter"
+    check legacyQ["sort"]["price"].getStr() == "asc"
+
+    let item = %*{
+      "slot": "helmet",
+      "name": "Budget",
+      "base": "",
+      "rarity": "rare",
+      "mods": [
+        "50% increased Energy Shield",
+        "+70 to maximum Life",
+        "+2 to Level of all Minion Skills",
+        "+15% to Chaos Resistance"
+      ]
+    }
+    var statIdx = initTable[string, string]()
+    statIdx["#% increased energy shield"] = "explicit.stat_4015621042"
+    statIdx["# to maximum life"] = "explicit.stat_3299347043"
+    statIdx["# to level of all minion skills"] = "explicit.stat_2162097452"
+    statIdx["#% to chaos resistance"] = "explicit.stat_2923486259"
+
+    let smartQ = buildFollowItemTradeQuery(item, statIdx, maxLevel = 56)
+    check not smartQ["query"].hasKey("term")
+    check smartQ["query"]["filters"]["type_filters"]["filters"]["category"]["option"].getStr() == "armour.helmet"
+    check smartQ["query"]["filters"]["type_filters"]["filters"]["rarity"]["option"].getStr() == "rare"
+    check smartQ["query"]["filters"]["req_filters"]["filters"]["lvl"]["max"].getInt() == 56
+    check smartQ["query"]["stats"][0]["type"].getStr() == "count"
+    check smartQ["query"]["stats"][0]["value"]["min"].getInt() == 3
+    check smartQ["query"]["stats"][0]["filters"].len == 4
+    check smartQ["sort"]["price"].getStr() == "asc"
+
+    let offQ = buildFollowItemTradeQuery(%*{"slot": "offhand", "name": "Early", "base": "", "rarity": "rare", "mods": ["+20% to Block chance"]}, statIdx, 30)
+    check offQ["query"]["filters"]["type_filters"]["filters"]["category"]["option"].getStr() == "armour.shield"
+
+    let url = followItemTradeUrl(item, "Standard", "pt", maxLevel = 56)
+    check url.startsWith("https://pathofexile2.com/br/trade/search/poe2/Standard?q=")
+    let qEnc = url.split("?q=")[1]
+    let qDecoded = decodeUrl(qEnc)
+    let qNode = parseJson(qDecoded)
+    check not qNode["query"].hasKey("term")
+    check qNode["query"]["filters"]["type_filters"]["filters"]["category"]["option"].getStr() == "armour.helmet"
+    check qNode["query"]["filters"]["req_filters"]["filters"]["lvl"]["max"].getInt() == 56
+
+  test "maps offhand minion/presence/allies mods to weapon.sceptre":
+    check slotToTradeCategory("offhand", @["Allies in your Presence deal 55% increased Damage"]) == "weapon.sceptre"
+    check slotToTradeCategory("offhand", @["+2 to Level of all Minion Skills"]) == "weapon.sceptre"
+    check slotToTradeCategory("offhand", @["+30 to Spirit"]) == "weapon.sceptre"
+
+  test "/api/events?since=N only returns events with id > N":
+    var st = OverlayState()
+    let prevSeq = gEventSeq
+    pushEvent("test:ev1", """{"a":1}""")
+    let midSeq = gEventSeq
+    pushEvent("test:ev2", """{"a":2}""")
+    let res = handleIpcRequest("GET", "/api/events?since=" & $midSeq, "", st, nil)
+    check res.handled
+    let ej = parseJson(res.body)
+    check ej["seq"].getBiggestInt() == gEventSeq
+    check ej["events"].len == 1
+    check ej["events"][0]["ch"].getStr() == "test:ev2"
+    check ej["events"][0]["id"].getBiggestInt() > midSeq
+    check prevSeq < midSeq
+
+  test "/api/price/data and /api/price/stats-pt wrap local cache in {ok:true,data:...}":
+    var st = OverlayState()
+    let enFp = appDataDir() / "price-data" / "trade-data-en.json"
+    if fileExists(enFp):
+      let res = handleIpcRequest("GET", "/api/price/data", "", st, nil)
+      check res.handled
+      let ej = parseJson(res.body)
+      check ej["ok"].getBool()
+      check ej["data"].kind == JObject
+      check ej["data"].hasKey("stats")
+    let ptFp = appDataDir() / "price-data" / "trade-data-pt.json"
+    if fileExists(ptFp):
+      let res = handleIpcRequest("GET", "/api/price/stats-pt", "", st, nil)
+      check res.handled
+      let ej = parseJson(res.body)
+      check ej["ok"].getBool()
+      check ej["data"].kind == JObject
+      check ej["data"].hasKey("stats")
+
+  test "activeTradeCookie gates on gAuthLoggedIn and markTradeAuthExpired clears state":
+    let prevLogged = gAuthLoggedIn
+    let prevCookie = gAuthCookieHeader
+    let prevAcc = gAuthAccount
+    defer:
+      gAuthLoggedIn = prevLogged
+      gAuthCookieHeader = prevCookie
+      gAuthAccount = prevAcc
+    gAuthCookieHeader = "POESESSID=fake1234567890"
+    gAuthLoggedIn = false
+    check activeTradeCookie("") == ""
+    check activeTradeCookie("POESESSID=fb") == "POESESSID=fb"
+    gAuthLoggedIn = true
+    check activeTradeCookie("") == "POESESSID=fake1234567890"
+    markTradeAuthExpired()
+    check not gAuthLoggedIn
+    check gAuthCookieHeader == ""
+    check gAuthAccount == ""
+    check activeTradeCookie("") == ""

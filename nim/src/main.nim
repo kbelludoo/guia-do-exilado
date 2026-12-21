@@ -68,6 +68,7 @@ var
   gLastEnvPushMs: uint64 = 0
   gHudOnlyWithGame = false
   gHudHiddenByFocus = false
+  gHasCliLogOverride = false
 
 proc defaultHudCoords(): tuple[x, y: int32] =
   let sw = max(800'i32, GetSystemMetrics(0))
@@ -160,14 +161,46 @@ proc grabItemFromGameOrClip(): ParsedItem =
     discard setClipboardUtf8(prevClip)
   parseItemText(raw)
 
+proc processLogEvents()
+proc applyHudFocusVisibility(poeFocused: bool)
+
+proc syncFromAppConfigJson(cfgJson: string, reloadWatcher: bool, hasCliLogOverride = false) =
+  try:
+    let j = parseJson(cfgJson)
+    if j.kind != JObject: return
+    if j.hasKey("hud") and j["hud"].kind == JObject:
+      gHudOnlyWithGame = j["hud"]{"onlyWithGame"}.getBool(false)
+      applyHudFocusVisibility(isPoe2Focused())
+    if j.hasKey("price") and j["price"].kind == JObject:
+      let lg = j["price"]{"league"}.getStr("").strip()
+      if lg.len > 0:
+        gState.cfg.league = lg
+    if j.hasKey("ui") and j["ui"].kind == JObject:
+      let gn = j["ui"]{"gameNames"}.getStr("").strip().toLowerAscii()
+      if gn == "pt" or gn == "en":
+        gState.cfg.lang = gn
+    let oldLog = gState.cfg.clientLogPath
+    let oldChar = gState.cfg.character
+    if j.hasKey("log") and j["log"].kind == JObject:
+      let lObj = j["log"]
+      if lObj.hasKey("character") and lObj["character"].kind == JString:
+        gState.cfg.character = lObj["character"].getStr("").strip()
+      if not hasCliLogOverride and lObj.hasKey("file") and lObj["file"].kind == JString:
+        let fp = lObj["file"].getStr("").strip()
+        if fp.len > 0 and fileExists(fp):
+          gState.cfg.clientLogPath = fp
+    if reloadWatcher and (gState.cfg.clientLogPath != oldLog or gState.cfg.character != oldChar):
+      gWatcher = initWatcher(gState.cfg.clientLogPath, gState.cfg.character)
+      processLogEvents()
+  except CatchableError:
+    discard
+
 proc loadHudOnlyWithGameFromDisk() =
   let ad = getEnv("APPDATA")
   let fp = if ad.len > 0: ad / "guia-do-exilado" / "config.json" else: ""
   if fp.len > 0 and fileExists(fp):
     try:
-      let j = parseFile(fp)
-      if j.kind == JObject and j.hasKey("hud") and j["hud"].kind == JObject:
-        gHudOnlyWithGame = j["hud"]{"onlyWithGame"}.getBool(false)
+      syncFromAppConfigJson(readFile(fp), reloadWatcher = false, hasCliLogOverride = gHasCliLogOverride)
     except CatchableError:
       discard
 
@@ -900,7 +933,15 @@ proc initAppState(clientLogOverride, langOverride, buildFileOverride: string) =
   gState.eco.priceByName = {"divine orb": 120.0, "exalted orb": 1.0, "orb of alchemy": 0.25, "chaos orb": 2.5, "vaal orb": 0.5}.toTable
   gState.eco.divineInExalted = 120.0
   gState.initFonts()
-  gWatcher = initWatcher(cfg.clientLogPath, cfg.character)
+  gHasCliLogOverride = clientLogOverride.len > 0
+  let adCfg = getEnv("APPDATA")
+  let appCfgFp = if adCfg.len > 0: adCfg / "guia-do-exilado" / "config.json" else: ""
+  if appCfgFp.len > 0 and fileExists(appCfgFp):
+    try:
+      syncFromAppConfigJson(readFile(appCfgFp), reloadWatcher = false, hasCliLogOverride = gHasCliLogOverride)
+    except CatchableError:
+      discard
+  gWatcher = initWatcher(gState.cfg.clientLogPath, gState.cfg.character)
   processLogEvents()
   if buildFileOverride.len > 0 and fileExists(buildFileOverride):
     gState.treePlan = loadPoe2BuildFile(buildFileOverride, max(1, gState.progress.characterLevel))
@@ -998,6 +1039,7 @@ proc main() =
   initAppState(clientLogOverride, langOverride, buildFileOverride)
   loadTradeAuthFromDisk()
   loadPoe2KitSettings()
+  startWarmLeaguesAsync()
   gSessionTelemetry = initTelemetry(GetTickCount64())
   loadHudOnlyWithGameFromDisk()
   defer: gState.freeFonts()
@@ -1125,13 +1167,7 @@ proc main() =
       if gObs.running:
         gObs.webOrigin = "http://127.0.0.1:" & $gWebUi.port & "/"
       gOnAppConfigChanged = proc(cfgJson: string) =
-        try:
-          let j = parseJson(cfgJson)
-          if j.kind == JObject and j.hasKey("hud") and j["hud"].kind == JObject:
-            gHudOnlyWithGame = j["hud"]{"onlyWithGame"}.getBool(false)
-            applyHudFocusVisibility(isPoe2Focused())
-        except CatchableError:
-          discard
+        syncFromAppConfigJson(cfgJson, reloadWatcher = true, hasCliLogOverride = gHasCliLogOverride)
       gOverlayOpacity = gState.cfg.opacity
       gOverlayWvDir = getAppDir() / "webview2_data"
       gOvMainHwndRef = gMainHwnd

@@ -72,6 +72,7 @@ proc loadTradeAuthFromDisk*() =
         if v.account.len > 0: gAuthAccount = v.account
       elif v.status == 401 or v.status == 302:
         gAuthLoggedIn = false
+        gAuthCookieHeader = ""
         gAuthAccount = ""
       else:
         gAuthLoggedIn = (acc.len > 0)
@@ -207,6 +208,11 @@ proc closeTradeAuth*() =
     gAuthHwnd = nil
   gAuthOpen = false
 
+proc markTradeAuthExpired*() =
+  gAuthLoggedIn = false
+  gAuthCookieHeader = ""
+  gAuthAccount = ""
+
 proc activeTradeCookie*(fallbackCookie: string): string =
-  if gAuthCookieHeader.len > 0: gAuthCookieHeader
+  if gAuthLoggedIn and gAuthCookieHeader.len > 0: gAuthCookieHeader
   else: fallbackCookie
