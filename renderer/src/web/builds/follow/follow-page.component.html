@@ -9,6 +9,9 @@
         }
         <h2 [title]="b.name">{{ b.name || ('follow.head.noName' | t) }}</h2>
         <div class="lvl">
+          @if (follow.character()) {
+            <b>{{ follow.character() }}</b> ·
+          }
           @if (follow.level() != null) {
             {{ 'follow.head.level' | t }} <b>{{ follow.level() }}</b> ·
           }

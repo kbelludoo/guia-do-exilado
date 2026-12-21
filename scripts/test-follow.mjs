@@ -293,5 +293,55 @@ same(
   'card: estado aceito só quando faz sentido',
 );
 
+// --- upgrade priority ranking & minimum price helpers ---
+const prio = await import('../renderer/src/web/builds/follow/follow-item-priority.ts');
+const priceUtil = await import('../renderer/src/web/builds/follow/follow-item-price.ts');
+const pUniq = prio.itemPriority({ slot: 'weapon', name: "Tyranny's Grip", base: 'Ironhead Spear', rarity: 'unique', mods: [] }, true);
+const pHelm = prio.itemPriority({ slot: 'helmet', name: 'Budget', base: '', rarity: 'rare', mods: ['+70 to maximum Life', '+2 to Level of all Minion Skills'] }, true);
+const pBody = prio.itemPriority({ slot: 'body', name: 'Early', base: '', rarity: 'rare', mods: ['+41 to Spirit', '+25% to Cold Resistance'] }, true);
+const pRing = prio.itemPriority({ slot: 'ring1', name: 'Budget', base: '', rarity: 'rare', mods: ['+70 to maximum Life', '+35% to Cold Resistance'] }, true);
+const pFlask = prio.itemPriority({ slot: 'flask1', name: 'Item mágico', base: '', rarity: 'magic', mods: [] }, true);
+same([pUniq.tier, pUniq.reasonKey], [1, 'follow.items.prio.unique'], 'prioridade: arma única é P1');
+same([pHelm.tier, pHelm.reasonKey, pHelm.reasonParam], [1, 'follow.items.prio.skills', '+2'], 'prioridade: capacete +2 Skills é P1');
+same([pBody.tier, pBody.reasonKey], [1, 'follow.items.prio.spirit'], 'prioridade: peitoral com Espírito é P1');
+same([pRing.tier, pRing.reasonKey], [2, 'follow.items.prio.lifeRes'], 'prioridade: anel com vida+res é P2');
+same([pFlask.tier, pFlask.reasonKey], [3, 'follow.items.prio.utility'], 'prioridade: frasco mágico é P3');
+ok(pUniq.score > pHelm.score && pHelm.score > pBody.score && pBody.score > pRing.score && pRing.score > pFlask.score, 'prioridade: ordem decrescente P1 -> P3');
+ok(prio.itemPriority({ slot: 'ring1', name: 'Budget', base: '', rarity: 'rare', mods: ['+70 to maximum Life'] }, true).score > prio.itemPriority({ slot: 'ring1', name: 'Budget', base: '', rarity: 'rare', mods: ['+70 to maximum Life'] }, false).score, 'prioridade: item novo da etapa ganha bônus');
+
+const parsedTrade = priceUtil.parseFollowTradeUrl('https://pathofexile2.com/br/trade/search/poe2/Fate%20of%20the%20Vaal?q=%7B%22query%22%3A%7B%22stats%22%3A%5B%7B%22type%22%3A%22count%22%2C%22value%22%3A%7B%22min%22%3A3%7D%2C%22filters%22%3A%5B%7B%22id%22%3A%22a%22%7D%2C%7B%22id%22%3A%22b%22%7D%2C%7B%22id%22%3A%22c%22%7D%2C%7B%22id%22%3A%22d%22%7D%5D%7D%5D%7D%2C%22sort%22%3A%7B%22price%22%3A%22asc%22%7D%7D');
+same([parsedTrade?.region, parsedTrade?.league], ['/br', 'Fate of the Vaal'], 'preço: parse da URL Trade2');
+const relaxed1 = priceUtil.relaxFollowTradeQuery(parsedTrade.query);
+same(relaxed1?.query?.stats?.[0]?.value?.min, 2, 'preço: relaxa count.min de 3 para 2');
+const relaxed2 = priceUtil.relaxFollowTradeQuery({ query: { stats: [{ type: 'and', filters: [{ id: 'a' }, { id: 'b' }] }] } });
+same([relaxed2?.query?.stats?.[0]?.type, relaxed2?.query?.stats?.[0]?.value?.min], ['count', 1], 'preço: relaxa and com 2 filtros para count min 1');
+same(priceUtil.relaxFollowTradeQuery({ query: { stats: [{ type: 'count', value: { min: 1 }, filters: [{ id: 'a' }] }] } }), null, 'preço: não relaxa count min 1');
+same(priceUtil.rebuildFollowTradeUrl('/br', 'Fate of the Vaal', relaxed1).startsWith('https://pathofexile2.com/br/trade/search/poe2/Fate%20of%20the%20Vaal?q='), true, 'preço: reconstrói URL oficial');
+same(priceUtil.buildFollowSearchIdUrl('/br', 'Conquerors of Wraeclast', 'abc123XYZ'), 'https://pathofexile2.com/br/trade/search/poe2/Conquerors%20of%20Wraeclast/abc123XYZ', 'preço: URL searchId em português');
+same(priceUtil.buildFollowSearchIdUrl('', 'Standard', 'xyz789'), 'https://pathofexile2.com/trade/search/poe2/Standard/xyz789', 'preço: URL searchId em inglês');
+const sampleBody = { query: { status: { option: 'securable' }, name: 'Headhunter' }, sort: { price: 'asc' } };
+const gzToken = await priceUtil.encodeFollowSearchId(sampleBody);
+ok(gzToken.startsWith('H4sIAAAAAAAAA'), 'preço: token gzip local começa com H4sIAAAAAAAAA (OS byte 0x03)');
+ok(/^[A-Za-z0-9_-]+$/.test(gzToken), 'preço: token gzip local é base64url sem padding');
+const gzBuf = Buffer.from(gzToken, 'base64url');
+same(gzBuf.subarray(0, 10).toString('hex'), '1f8b0800000000000003', 'preço: cabeçalho gzip igual ao servidor GGG');
+const unzipped = JSON.parse(zlib.gunzipSync(gzBuf).toString('utf8'));
+same(unzipped, sampleBody.query, 'preço: gunzip do token local devolve exatamente query interna');
+const { tradeSiteUrl } = await import('../renderer/src/web/background/trade-site.ts');
+same(
+  tradeSiteUrl('https://pathofexile2.com/trade/search/poe2/Standard/abc', 'pt'),
+  'https://pathofexile2.com/trade/search/poe2/Standard/abc',
+  'tradeSiteUrl: não injeta /br/ em links de trade',
+);
+same(
+  tradeSiteUrl('https://pathofexile2.com/br/trade/search/poe2/Standard/abc', 'pt'),
+  'https://pathofexile2.com/trade/search/poe2/Standard/abc',
+  'tradeSiteUrl: remove /br/ de links legados',
+);
+same([priceUtil.formatMinPrice(1, 'exalted'), priceUtil.formatMinPrice(1.5, 'divine'), priceUtil.formatMinPrice(10, 'chaos')], ['1 ex', '1.5 div', '10 c'], 'preço: formatação curta');
+same(priceUtil.extractMinPrice([{ listing: { price: { amount: 2, currency: 'exalted' } } }])?.label, '2 ex', 'preço: extrai de array');
+same(priceUtil.extractMinPrice({ result: [{ listing: { price: { amount: 15, currency: 'chaos' } } }] })?.label, '15 c', 'preço: extrai de {result}');
+same(priceUtil.extractMinPrice([]), null, 'preço: lista vazia retorna null');
+
 console.log(errors ? `${errors} erro(s) em ${checked} conferências` : `seguir build: ${checked} conferências OK`);
 process.exit(errors ? 1 : 0);

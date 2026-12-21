@@ -1,13 +1,16 @@
-import { ChangeDetectionStrategy, Component, ElementRef, OnDestroy, afterRenderEffect, computed, inject, input, linkedSignal, signal, viewChild } from '@angular/core';
+import { ChangeDetectionStrategy, Component, ElementRef, OnDestroy, afterRenderEffect, computed, effect, inject, input, linkedSignal, signal, untracked, viewChild } from '@angular/core';
 import type { FollowItem, FollowStage } from '../../../../../ipc/models';
 import { NgTemplateOutlet } from '@angular/common';
-import { TPipe } from '../../i18n/i18n';
+import { bridge } from '../../background/bridge';
+import { I18n, TPipe } from '../../i18n/i18n';
 import { IconComponent } from '../../ui/icon.component';
 import { FollowArtService } from './follow-art.service';
 import { FollowItemTips, followRarity } from './follow-item-tip.service';
 import { ItemBoxComponent } from '../../price-check/trade/item-box.component';
 import { changedSlots, DOLL_AREA, FLASK_SLOTS, fallbackIcon, labelOf, slotKind } from './follow-doll-layout';
 import { openFollowItemTrade } from './follow-item-trade';
+import { itemPriority, type ItemPriority } from './follow-item-priority';
+import { FollowItemPriceService, followItemPriceKey, type FollowItemQuote } from './follow-item-price.service';
 
 interface SlotView {
   slot: string;
@@ -21,6 +24,8 @@ interface SlotView {
   name: string;
   isNew: boolean;
   charm: boolean;
+  priority: ItemPriority;
+  priceKey: string;
 }
 
 interface EmptySlot {
@@ -53,10 +58,14 @@ type DollSlot = { empty: false; view: SlotView } | ({ empty: true } & EmptySlot)
 export class FollowDollComponent implements OnDestroy {
   private readonly art = inject(FollowArtService);
   private readonly tips = inject(FollowItemTips);
+  private readonly i18n = inject(I18n);
+  protected readonly prices = inject(FollowItemPriceService);
   private readonly tipEl = viewChild<ElementRef<HTMLElement>>('tipEl');
   readonly stage = input.required<FollowStage>();
   readonly prev = input<FollowStage | null>(null);
   readonly title = input('');
+  // Stable key tied ONLY to the stage identity so art/i18n refreshes never re-trigger background effects.
+  private readonly stageKey = computed(() => `${this.stage().id}:${this.stage().items.length}`);
   // Like the game: the item box shows while the mouse (or keyboard focus) is on the slot.
   // A stage without that slot drops it: the removed slot never gets its mouseleave.
   protected readonly tip = linkedSignal<FollowStage, TipView | null>({
@@ -77,6 +86,7 @@ export class FollowDollComponent implements OnDestroy {
     const changed = changedSlots(this.prev(), this.stage());
     return this.stage().items.map((item) => {
       const kind = slotKind(item.slot);
+      const isNew = changed.has(item.slot);
       return {
         slot: item.slot,
         area: DOLL_AREA[item.slot] ?? '',
@@ -86,8 +96,10 @@ export class FollowDollComponent implements OnDestroy {
         item,
         rarity: followRarity(item),
         name: this.tips.name(item),
-        isNew: changed.has(item.slot),
+        isNew,
         charm: kind === 'charm',
+        priority: itemPriority(item, isNew),
+        priceKey: followItemPriceKey(item),
       };
     });
   });
@@ -112,16 +124,30 @@ export class FollowDollComponent implements OnDestroy {
     return [...flasks, ...others];
   });
 
-  // Gear first, in the doll order, then flasks and charms.
+  // Shopping list ordered by upgrade priority (P1 -> P3), score DESC, then doll slot order.
   protected readonly list = computed(() => {
     const order = Object.keys(DOLL_AREA);
     const rank = (s: string) => (order.includes(s) ? order.indexOf(s) : order.length);
-    return [...this.views()].sort((a, b) => rank(a.slot) - rank(b.slot));
+    return [...this.views()].sort(
+      (a, b) => a.priority.tier - b.priority.tier || b.priority.score - a.priority.score || rank(a.slot) - rank(b.slot),
+    );
   });
   protected readonly newCount = computed(() => this.views().filter((v) => v.isNew).length);
 
   constructor() {
     this.art.load();
+    // Safe background lookup: ONLY poe.ninja reference for uniques (ZERO GGG Trade API calls).
+    effect(() => {
+      const _key = this.stageKey();
+      if (!bridge.isElectron || !_key) return;
+      untracked(() => {
+        const items = this.list();
+        if (!items.length) return;
+        void this.prices.quoteUniquesFromNinja(
+          items.map((v) => ({ key: v.priceKey, item: v.item, tier: v.priority.tier })),
+        );
+      });
+    });
     // Once the box is drawn its size is known: keep it beside the slot and inside the window.
     afterRenderEffect(() => {
       const t = this.tip();
@@ -139,6 +165,34 @@ export class FollowDollComponent implements OnDestroy {
 
   ngOnDestroy(): void {
     if (this.searchTimer) clearTimeout(this.searchTimer);
+    this.prices.cancel();
+  }
+
+  protected reasonText(p: ItemPriority): string {
+    return p.reasonParam ? this.i18n.t(p.reasonKey, { n: p.reasonParam }) : this.i18n.t(p.reasonKey);
+  }
+
+  protected quoteOf(v: SlotView): FollowItemQuote | null {
+    return this.prices.quotes()[v.priceKey] ?? null;
+  }
+
+  protected priceTitle(q: FollowItemQuote | null): string {
+    if (!q) return this.i18n.t('follow.items.price.quoteTip');
+    if (q.error) return q.error;
+    if (q.status === 'ok') return q.fromNinja ? this.i18n.t('follow.items.price.ninjaTip') : this.i18n.t('follow.items.price.minTip', { n: q.total });
+    if (q.status === 'none') return this.i18n.t('follow.items.price.none');
+    if (q.status === 'auth') return this.i18n.t('follow.items.price.auth');
+    if (q.status === 'rate') return this.i18n.t('follow.items.price.rate');
+    return this.i18n.t('follow.items.price.quoteTip');
+  }
+
+  protected quoteOne(view: SlotView, ev: Event): void {
+    ev.stopPropagation();
+    if (this.quoteOf(view)?.blocked) {
+      bridge.price.openCheck();
+      return;
+    }
+    void this.prices.quoteSingleItem({ key: view.priceKey, item: view.item, tier: view.priority.tier });
   }
 
   protected showTip(view: SlotView, ev: Event): void {
@@ -151,9 +205,19 @@ export class FollowDollComponent implements OnDestroy {
     this.tip.set(null);
   }
 
-  // Click on a slot or list item: opens the official Trade search for the suggested item in the default browser.
+  // Click on a slot or list item: opens a pre-filtered H4sI... Trade2 URL locally (zero GGG API calls).
   protected searchItem(view: SlotView): void {
     this.hideTip();
+    const qUrl = this.quoteOf(view)?.tradeUrl;
+    if (qUrl && !qUrl.includes('?q=') && /^https:\/\/pathofexile2\.com\/(?:br\/)?trade\/search\/poe2\/[^/?#]+\/[^/?#]+$/.test(qUrl)) {
+      const neutralUrl = qUrl.replace(/^https:\/\/pathofexile2\.com\/br\/trade\//, 'https://pathofexile2.com/trade/');
+      void bridge.files.openExternal(neutralUrl).catch(() => {
+        if (this.searchTimer) clearTimeout(this.searchTimer);
+        this.searchFail.set(true);
+        this.searchTimer = setTimeout(() => this.searchFail.set(false), 4000);
+      });
+      return;
+    }
     void openFollowItemTrade(view.item).then((ok) => {
       if (this.searchTimer) clearTimeout(this.searchTimer);
       this.searchFail.set(!ok);

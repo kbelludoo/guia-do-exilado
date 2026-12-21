@@ -46,7 +46,8 @@ export class FollowService {
   readonly withoutPob = computed(() => !!this.build() && !this.build()?.pob);
 
   readonly acts = computed(() => actStarts(this.data.areas()));
-  readonly level = computed(() => this.log.level());
+  readonly character = computed(() => this.log.character());
+  readonly level = computed(() => this.log.level() ?? this.cfg.config().character?.level ?? null);
   private readonly reachedActs = signal<Record<string, number>>(readActs());
   readonly act = computed(() => this.reachedActs()[this.log.character()] ?? null);
   readonly progress = computed<StageProgress>(() => ({ level: this.level(), act: this.act() }));

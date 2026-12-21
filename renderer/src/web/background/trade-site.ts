@@ -7,9 +7,9 @@ export const TRADE_EXCHANGE_BASE = `${TRADE_SITE}/trade/exchange/poe2/`;
 // New or old address: players still paste old links.
 export const TRADE_SEARCH_LINK_RE = /^https:\/\/(?:(?:www\.|br\.)?pathofexile\.com\/trade2|pathofexile2\.com(?:\/[a-z]{2})?\/trade)\/search\//i;
 
-// Searches are shared by every language, so a Portuguese game opens the site in Portuguese.
-export function tradeSiteUrl(url: string, gameLang: 'en' | 'pt'): string {
-  return gameLang === 'pt' ? url.replace(/^https:\/\/pathofexile2\.com\/trade\//, `${TRADE_SITE}/br/trade/`) : url;
+// Never rewrite to /br/trade/ so opening a link does not switch the user's pathofexile2.com browser language to pt-BR.
+export function tradeSiteUrl(url: string, _gameLang: 'en' | 'pt'): string {
+  return url.replace(/^https:\/\/pathofexile2\.com\/br\/trade\//, `${TRADE_SITE}/trade/`);
 }
 
 // Statuses where the site did not read the hideout token (session, limit): the button stays for another try.
