@@ -2,7 +2,7 @@
 ## Serves GET /, /state.json, /app/*, /obs-api/rrweb.js, /obs-api/rrweb.css, and SSE GET /obs-api/events.
 
 import std/[nativesockets, net, os, json, strutils]
-import campaign, win32
+import campaign, win32, local_security
 
 type
   ObsServer* = object
@@ -10,6 +10,7 @@ type
     port*: int
     running*: bool
     repoRoot*: string
+    key*: string ## per-session secret; required as ?key= on every route
     webOrigin*: string
     sseClients*: seq[Socket]
     lastPingMs*: uint64
@@ -23,7 +24,8 @@ proc startObsServer*(port = 43120, repoRoot = ""): ObsServer =
     s.listen()
     s.getFd().setBlocking(false)
     let (_, actualPort) = s.getLocalAddr()
-    result = ObsServer(sock: s, port: int(actualPort), running: true, repoRoot: repoRoot, lastPingMs: GetTickCount64())
+    result = ObsServer(sock: s, port: int(actualPort), running: true, repoRoot: repoRoot,
+                       key: newSessionToken(), lastPingMs: GetTickCount64())
   except CatchableError:
     result.running = false
 
@@ -93,7 +95,7 @@ proc obsMimeFor(path: string): string =
 
 proc sendObsSimple(client: Socket, status, ctype, body: string) =
   let resp = "HTTP/1.1 " & status & "\r\nContent-Type: " & ctype &
-             "\r\nAccess-Control-Allow-Origin: *\r\nCache-Control: no-store" &
+             "\r\nCache-Control: no-store" &  # no CORS: same-origin only
              "\r\nX-Content-Type-Options: nosniff" &
              "\r\nContent-Length: " & $body.len &
              "\r\nConnection: close\r\n\r\n" & body
@@ -153,7 +155,8 @@ body{margin:0;background:transparent;font-family:'Segoe UI',sans-serif;color:#ee
 <div class="step" id="step">Guia do Exilado (Nim)</div>
 <div class="meta" id="meta"></div>
 </div><script>
-async function tick(){try{const r=await fetch('/state.json');const d=await r.json();
+const KEY=new URLSearchParams(location.search).get('key')||'';
+async function tick(){try{const r=await fetch('/state.json?key='+encodeURIComponent(KEY));const d=await r.json();
 document.getElementById('area').textContent='Ato '+d.act+' · '+(d.areaName||d.areaId||'...');
 document.getElementById('time').textContent=d.elapsed;
 document.getElementById('step').textContent='['+d.stepIndex+'/'+d.stepsTotal+'] '+d.stepTitle;
@@ -179,17 +182,28 @@ proc pollObsServer*(srv: var ObsServer, stateJson: string) =
     try:
       client.getFd().setBlocking(true)
       let reqLine = client.recvLine(timeout = 150)
+      var hostHdr, originHdr = ""
       for _ in 0 ..< 16:
         let hl = client.recvLine(timeout = 30)
         if hl.len == 0 or hl == "\r\n": break
+        let low = hl.toLowerAscii()
+        if low.startsWith("host:"):
+          hostHdr = hl[5 .. ^1].strip()
+        elif low.startsWith("origin:"):
+          originHdr = hl[7 .. ^1].strip()
       let parts = reqLine.strip().split(' ')
       let rawUrl = if parts.len >= 2: parts[1] else: "/"
       let pathOnly = rawUrl.split('?')[0]
 
-      if pathOnly == "/obs-api/events":
+      # Every OBS route (state, SSE mirror, assets) requires the
+      # per-session key plus a loopback Host / own Origin.
+      let auth = checkLocalRequest(hostHdr, originHdr, srv.port,
+                                   queryParam(rawUrl, "key"), srv.key)
+      if auth != laOk:
+        sendObsSimple(client, authStatus(auth), "text/plain", "Forbidden")
+      elif pathOnly == "/obs-api/events":
         let hdr = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n" &
-                  "Cache-Control: no-store\r\nConnection: keep-alive\r\n" &
-                  "Access-Control-Allow-Origin: *\r\n\r\n" &
+                  "Cache-Control: no-store\r\nConnection: keep-alive\r\n\r\n" &
                   "event: ver\ndata: 11\n\n"
         client.send(hdr)
         client.getFd().setBlocking(false)
@@ -215,7 +229,7 @@ proc pollObsServer*(srv: var ObsServer, stateJson: string) =
           sendObsSimple(client, "404 Not Found", "text/plain", "Not Found")
       elif pathOnly == "/state.json":
         sendObsSimple(client, "200 OK", "application/json; charset=utf-8", stateJson)
-      elif "key=" in rawUrl:
+      elif queryParam(rawUrl, "mirror") == "1":
         sendObsSimple(client, "200 OK", "text/html; charset=utf-8", ObsMirrorHtmlPage)
       else:
         sendObsSimple(client, "200 OK", "text/html; charset=utf-8", ObsHtmlPage)

@@ -115,6 +115,24 @@ proc syncFromHeaders*(g: var RateGate, rawHeaders: string, nowMs = nowEpochMs())
           for i in g.rules.len ..< parsed.len:
             g.rules.add(parsed[i])
 
+proc tradeGateAcquire*(maxWaitMs: int64 = 70_000): bool =
+  ## Single funnel for trade HTTP: waits (bounded) until the gate
+  ## allows a hit, then records it. Returns false when the wait would
+  ## exceed maxWaitMs (caller should surface a rate-limit error
+  ## instead of firing the request anyway).
+  let deadline = nowEpochMs() + maxWaitMs
+  while true:
+    let w = tradeGate.waitMs()
+    if w <= 0:
+      tradeGate.recordHit()
+      return true
+    if nowEpochMs() + w > deadline:
+      return false
+    Sleep(DWORD(min(w, 250'i64)))
+
+proc tradeGateSync*(rawHeaders: string) =
+  tradeGate.syncFromHeaders(rawHeaders)
+
 proc buildTradeQuery*(item: ParsedItem): JsonNode =
   var queryObj = %*{
     "status": {"option": "securable"},
