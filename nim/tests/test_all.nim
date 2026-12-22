@@ -1,10 +1,10 @@
 import std/[unittest, os, json, strutils, tables, random, nativesockets, net, uri]
-import ../src/[client_log, campaign, item_parser, regex_engine, trade_client]
+import ../src/[client_log, campaign, item_parser, regex_engine, trade_client, price_estimate]
 import ../src/[craft_engine, economy_stash, lootfilter, obs_server, tree_overlay, pob_bridge, svg_renderer, instill, live_search, follow_trade, character_import]
-import ../src/[overlay_ui, ipc_handlers, trade_auth]
+import ../src/[overlay_ui, ipc_handlers, trade_auth, config]
 
-const
-  RepoRoot = r"e:\SteamLibrary\guia-do-exilado"
+let
+  RepoRoot = findRepoRoot()
   DataRoot = RepoRoot / "renderer" / "public" / "data"
   BuildsRoot = RepoRoot / "content" / "builds"
 
@@ -572,3 +572,77 @@ suite "Character Reading, Import Parity & Smart Follow Trade":
     check gAuthCookieHeader == ""
     check gAuthAccount == ""
     check activeTradeCookie("") == ""
+
+
+suite "Price Estimate anti price-fixing (mediana/cluster)":
+  proc exList(vals: varargs[int]): seq[ListingPrice] =
+    for v in vals: result.add(ListingPrice(amount: float(v), currency: "exalted"))
+
+  test "clean listings: median and p25-p75, nothing discarded":
+    let est = estimatePrice(exList(48, 50, 52, 55, 58, 60, 65, 70),
+                            initTable[string, float]())
+    check est.ok
+    check abs(est.medianEx - 56.5) < 0.001
+    check abs(est.p25Ex - 51.5) < 0.001
+    check abs(est.p75Ex - 61.25) < 0.001
+    check est.used == 8
+    check est.discarded == 0
+    check not est.suspectCluster
+    check not est.lowConfidence
+
+  test "planted price fixers do not move the estimate and raise the alert":
+    # 4 bait listings at 5-6 ex in front of the same clean market above.
+    # Old behaviour reported "minimo 5"; plain median of the slice = 51.
+    let est = estimatePrice(
+      exList(5, 5, 6, 6, 48, 50, 52, 55, 58, 60, 65, 70),
+      initTable[string, float]())
+    check est.ok
+    check abs(est.minEx - 5.0) < 0.001
+    check abs(est.medianEx - 56.5) < 0.001
+    check est.suspectLow == 4
+    check est.discarded == 4
+    check est.used == 8
+    check est.suspectCluster
+    let summary = estimateSummary(est, 132)
+    check "mediana 56.5 ex" in summary
+    check "price fixing" in summary
+
+  test "single genuine bargain is excluded quietly, no cluster alert":
+    let est = estimatePrice(exList(20, 48, 50, 52, 55, 58, 60),
+                            initTable[string, float]())
+    check est.suspectLow == 1
+    check not est.suspectCluster
+    check abs(est.medianEx - 53.5) < 0.001
+    check est.used == 6
+
+  test "mixed currencies normalize to exalted; unknown currency dropped":
+    let rates = {"divine orb": 100.0, "chaos orb": 2.0}.toTable
+    let est = estimatePrice(@[
+      ListingPrice(amount: 1.0, currency: "divine"),   # 100 ex
+      ListingPrice(amount: 55.0, currency: "exalted"),
+      ListingPrice(amount: 30.0, currency: "chaos"),   # 60 ex
+      ListingPrice(amount: 50.0, currency: "exalted"),
+      ListingPrice(amount: 0.5, currency: "divine"),   # 50 ex
+      ListingPrice(amount: 58.0, currency: "exalted"),
+      ListingPrice(amount: 52.0, currency: "exalted"),
+      ListingPrice(amount: 65.0, currency: "exalted"),
+      ListingPrice(amount: 10.0, currency: "wisdom"),  # sem taxa: fora
+    ], rates)
+    check est.ok
+    check abs(est.medianEx - 56.5) < 0.001
+    check abs(est.medianDivine - 0.565) < 0.001
+    check est.used == 8
+    check est.discarded == 1
+
+  test "few listings: median with low confidence, nobody accused":
+    let est = estimatePrice(exList(10, 12, 100), initTable[string, float]())
+    check est.ok
+    check est.lowConfidence
+    check abs(est.medianEx - 12.0) < 0.001
+    check est.used == 3
+    check not est.suspectCluster
+    check "estimativa fraca" in estimateSummary(est, 3)
+
+  test "empty or priceless listings: not ok":
+    check not estimatePrice(@[], initTable[string, float]()).ok
+    check not estimatePrice(exList(0, 0), initTable[string, float]()).ok
