@@ -607,7 +607,7 @@ proc syncHudWebRoute() =
               of pmFilter: "/#/filtro"
               of pmInstill: "/#/ferramentas?tab=anoints"
               of pmLive: "/#/live-card"
-  navigateWebView2(gHudWebView, "http://127.0.0.1:" & $gWebUi.port & route)
+  navigateWebView2(gHudWebView, "http://127.0.0.1:" & $gWebUi.port & "/?t=" & gWebUi.sessionToken & "#" & route[2 .. ^1])
 
 proc dispatchHudAction(act: int) =
   let prevMode = gState.mode
@@ -1048,6 +1048,9 @@ proc main() =
     gObs = startObsServer(43120, gState.repoRoot)
     if gObs.running:
       gState.obsPort = gObs.port
+      gState.obsKey = gObs.key
+      echo "[OBS] Browser Source: http://127.0.0.1:" & $gObs.port & "/?key=" & gObs.key
+      echo "[OBS] Mirror:         http://127.0.0.1:" & $gObs.port & "/?mirror=1&key=" & gObs.key
       gObs.onClientConnect = proc() =
         let sw = max(800'i32, GetSystemMetrics(0))
         let sh = max(600'i32, GetSystemMetrics(1))
@@ -1164,6 +1167,7 @@ proc main() =
     gWebUi = startWebUiServer(0)
     if gWebUi.running:
       gOverlayPort = gWebUi.port
+      gOverlayToken = gWebUi.sessionToken
       if gObs.running:
         gObs.webOrigin = "http://127.0.0.1:" & $gWebUi.port & "/"
       gOnAppConfigChanged = proc(cfgJson: string) =
@@ -1190,11 +1194,12 @@ proc main() =
           )
       loadOverlayPositions()
       let webRoute = if hudOnlyMode and distDir.len > 0: "/#/hud" else: "/"
-      let webUrl = "http://127.0.0.1:" & $gWebUi.port & webRoute
+      let webUrl = "http://127.0.0.1:" & $gWebUi.port & "/?t=" & gWebUi.sessionToken &
+                   (if webRoute.startsWith("/#"): "#" & webRoute[2 .. ^1] else: "")
       let wvDir = getAppDir() / "webview2_data"
       discard initWebView2(gWebView, gMainHwnd, webUrl, wvDir)
       if useOfficialDesktop and gHudHwnd != nil and gHudHwnd != gMainHwnd:
-        let hudUrl = "http://127.0.0.1:" & $gWebUi.port & "/#/hud"
+        let hudUrl = "http://127.0.0.1:" & $gWebUi.port & "/?t=" & gWebUi.sessionToken & "#/hud"
         discard initWebView2(gHudWebView, gHudHwnd, hudUrl, wvDir, transparentBg = false)
       discard SetTimer(gMainHwnd, TimerPollWebUiId, 15, nil)
 

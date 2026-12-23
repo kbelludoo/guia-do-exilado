@@ -60,6 +60,7 @@ type
     layoutSvgArea*: string
     layoutVarIdx*: int
     obsPort*: int
+    obsKey*: string ## OBS per-session key (shown to the user, never logged remotely)
     statusMsg*: string
     statusUntilMs*: uint64
     selectedBuildIdx*: int

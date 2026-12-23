@@ -173,6 +173,7 @@ var
   gOverlays*: array[OverlayKind, OverlaySlot]
   gRegisteredClasses = initTable[string, bool]()
   gOverlayPort*: int = 0
+  gOverlayToken*: string = "" ## WebUI session token, appended as ?t= to page loads
   gOverlayOpacity*: BYTE = 240'u8
   gOverlayWvDir*: string = ""
   gOverlayOnClose*: proc(k: OverlayKind) = nil
@@ -342,9 +343,9 @@ proc ensureOverlay*(k: OverlayKind): HWND =
     discard SetLayeredWindowAttributes(hwnd, 0, gOverlayOpacity, LWA_ALPHA)
     if gOverlayPort > 0:
       let url = if k in [ovPoe2Kit, ovBossAlert]:
-                  "http://127.0.0.1:" & $gOverlayPort & "/" & sp.hash
+                  "http://127.0.0.1:" & $gOverlayPort & "/" & sp.hash & "?t=" & gOverlayToken
                 else:
-                  "http://127.0.0.1:" & $gOverlayPort & "/#/" & sp.hash
+                  "http://127.0.0.1:" & $gOverlayPort & "/?t=" & gOverlayToken & "#/" & sp.hash
       let wvDir = if gOverlayWvDir.len > 0: gOverlayWvDir else: getAppDir() / "webview2_data"
       discard initWebView2(gOverlays[k].wv, hwnd, url, wvDir, transparentBg = false)
   hwnd

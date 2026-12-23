@@ -4,7 +4,7 @@
 import std/[nativesockets, net, os, strutils, json, tables, times]
 import win32, config, campaign, item_parser, regex_engine, trade_client
 import craft_engine, economy_stash, lootfilter, tree_overlay, pob_bridge
-import instill, live_search, overlay_ui, ipc_handlers, poe2_kit_ui, page_scraper
+import instill, live_search, overlay_ui, ipc_handlers, poe2_kit_ui, page_scraper, local_security
 
 type
   HudHitRect* = object
@@ -14,6 +14,7 @@ type
     sock*: Socket
     port*: int
     running*: bool
+    sessionToken*: string ## per-session secret; header X-Guia-Token on /api/*, ?t= on page loads
     lastHudSnapshotJson*: string
     pendingHudCommands*: seq[string]
     hudRects*: seq[HudHitRect]
@@ -73,7 +74,7 @@ proc startWebUiServer*(port = 0): WebUiServer =
     s.listen()
     s.getFd().setBlocking(false)
     let (_, actualPort) = s.getLocalAddr()
-    result = WebUiServer(sock: s, port: int(actualPort), running: true)
+    result = WebUiServer(sock: s, port: int(actualPort), running: true, sessionToken: newSessionToken())
   except CatchableError:
     result.running = false
 
@@ -1274,7 +1275,7 @@ const NimBridgeJs = """(function(){
 
 proc sendHttpResponse(client: Socket, status, ctype, body: string) =
   let resp = "HTTP/1.1 " & status & "\r\nContent-Type: " & ctype &
-             "\r\nAccess-Control-Allow-Origin: *\r\nCache-Control: no-store" &
+             "\r\nCache-Control: no-store" &  # no CORS: same-origin only
              "\r\nContent-Length: " & $body.len & "\r\nConnection: close\r\n\r\n" & body
   client.send(resp)
 
@@ -1293,13 +1294,32 @@ proc resolveDistOrAssetPath(repoRoot, distDir, relPath: string): string =
   if fileExists(pPub): return pPub
   ""
 
-proc injectBridgeScript(html: string): string =
+proc tokenScript(token: string): string =
+  ## Injected only into pages this server itself serves (after the
+  ## ?t= check). Patches fetch so every same-origin /api/* call from
+  ## the Angular app, the bridge and the fallback pages carries the
+  ## session token header without touching each call site.
+  "<script>window.__GUIA_TOKEN__=\"" & token & "\";" &
+  "(function(){var f=window.fetch;window.fetch=function(u,o){" &
+  "try{var url=typeof u==='string'?u:(u&&u.url)||'';" &
+  "if(url.indexOf('/api/')===0||url.indexOf(location.origin+'/api/')===0){" &
+  "o=o||{};var h=new Headers(o.headers||(typeof u!=='string'&&u.headers)||{});" &
+  "h.set('X-Guia-Token',window.__GUIA_TOKEN__);o.headers=h;}}catch(e){}" &
+  "return f(u,o);};})();</script>"
+
+proc injectBridgeScript(html, token: string): string =
   if "/nim-bridge.js" in html: return html
-  let tag = "<script src=\"/nim-bridge.js\"></script>"
+  let tag = tokenScript(token) & "<script src=\"/nim-bridge.js\"></script>"
   let pos = html.find("</head>")
   if pos >= 0:
     return html[0 ..< pos] & tag & html[pos .. ^1]
   tag & html
+
+proc injectTokenScript(html, token: string): string =
+  let pos = html.find("</head>")
+  if pos >= 0:
+    return html[0 ..< pos] & tokenScript(token) & html[pos .. ^1]
+  tokenScript(token) & html
 
 proc appConfigPath(): string =
   let ad = getEnv("APPDATA")
@@ -1436,6 +1456,7 @@ proc pollWebUiServer*(srv: var WebUiServer, st: var OverlayState, onAction: WebA
       let reqLine = client.recvLine(timeout = 120)
       var contentLen = 0
       var expect100 = false
+      var hostHdr, originHdr, tokenHdr = ""
       for _ in 0 ..< 32:
         let hl = client.recvLine(timeout = 30)
         if hl.len == 0 or hl == "\r\n": break
@@ -1445,6 +1466,12 @@ proc pollWebUiServer*(srv: var WebUiServer, st: var OverlayState, onAction: WebA
           except CatchableError: discard
         elif low.startsWith("expect:") and "100-continue" in low:
           expect100 = true
+        elif low.startsWith("host:"):
+          hostHdr = hl[5 .. ^1].strip()
+        elif low.startsWith("origin:"):
+          originHdr = hl[7 .. ^1].strip()
+        elif low.startsWith("x-guia-token:"):
+          tokenHdr = hl[13 .. ^1].strip()
       if expect100:
         client.send("HTTP/1.1 100 Continue\r\n\r\n")
       var reqBody = ""
@@ -1456,15 +1483,39 @@ proc pollWebUiServer*(srv: var WebUiServer, st: var OverlayState, onAction: WebA
       let rawUrl = if parts.len >= 2: parts[1] else: "/"
       let urlPath = rawUrl.split('?')[0]
 
+      # --- local-server guard -------------------------------------
+      # Host/Origin are checked on every request (DNS rebinding /
+      # cross-site). The session token is required on /api/* (header)
+      # and on the HTML pages + bridge that receive the token (?t=,
+      # only ever put there by our own WebView2 navigation). Plain
+      # static assets (JS/CSS/images/public game data) stay open:
+      # subresource loads cannot set headers and they carry no
+      # secrets or actions.
+      let isApi = urlPath.startsWith("/api/")
+      let isTokenPage = meth == "GET" and urlPath in
+        ["/", "/index.html", "/nim-bridge.js", "/poe2-kit", "/boss-alert"]
+      let presented = if tokenHdr.len > 0: tokenHdr
+                      elif meth == "GET" and not isApi: queryParam(rawUrl, "t")
+                      else: ""
+      let needsToken = isApi or isTokenPage or
+        (meth == "GET" and distDir.len > 0 and
+         resolveDistOrAssetPath(st.repoRoot, distDir, urlPath).len == 0)
+      let auth = checkLocalRequest(hostHdr, originHdr, srv.port,
+        if needsToken: presented else: srv.sessionToken, srv.sessionToken)
+      if auth != laOk:
+        sendHttpResponse(client, authStatus(auth),
+          "application/json; charset=utf-8", "{\"ok\":false,\"error\":\"unauthorized\"}")
+        continue
+
       let ipcRes = handleIpcRequest(meth, rawUrl, reqBody, st, treePlanToFollowJson)
       if ipcRes.handled:
         sendHttpResponse(client, ipcRes.status, "application/json; charset=utf-8", ipcRes.body)
       elif meth == "GET" and urlPath == "/nim-bridge.js":
         sendHttpResponse(client, "200 OK", "application/javascript; charset=utf-8", NimBridgeJs)
       elif meth == "GET" and urlPath == "/poe2-kit":
-        sendHttpResponse(client, "200 OK", "text/html; charset=utf-8", Poe2KitHtmlPage)
+        sendHttpResponse(client, "200 OK", "text/html; charset=utf-8", injectTokenScript(Poe2KitHtmlPage, srv.sessionToken))
       elif meth == "GET" and urlPath == "/boss-alert":
-        sendHttpResponse(client, "200 OK", "text/html; charset=utf-8", BossAlertHtmlPage)
+        sendHttpResponse(client, "200 OK", "text/html; charset=utf-8", injectTokenScript(BossAlertHtmlPage, srv.sessionToken))
       elif meth == "GET" and urlPath == "/api/state":
         sendHttpResponse(client, "200 OK", "application/json; charset=utf-8", buildUiStateJson(st))
       elif meth == "POST" and urlPath == "/api/hud-state":
@@ -1605,12 +1656,12 @@ proc pollWebUiServer*(srv: var WebUiServer, st: var OverlayState, onAction: WebA
             sendHttpResponse(client, "200 OK", mimeForExt(fp), readFile(fp))
           else:
             let idxHtml = readFile(distDir / "index.html")
-            sendHttpResponse(client, "200 OK", "text/html; charset=utf-8", injectBridgeScript(idxHtml))
+            sendHttpResponse(client, "200 OK", "text/html; charset=utf-8", injectBridgeScript(idxHtml, srv.sessionToken))
         else:
           let idxHtml = readFile(distDir / "index.html")
-          sendHttpResponse(client, "200 OK", "text/html; charset=utf-8", injectBridgeScript(idxHtml))
+          sendHttpResponse(client, "200 OK", "text/html; charset=utf-8", injectBridgeScript(idxHtml, srv.sessionToken))
       elif meth == "GET" and (urlPath == "/" or urlPath == "/index.html"):
-        sendHttpResponse(client, "200 OK", "text/html; charset=utf-8", WebUiHtml)
+        sendHttpResponse(client, "200 OK", "text/html; charset=utf-8", injectTokenScript(WebUiHtml, srv.sessionToken))
       elif meth == "GET" and urlPath.startsWith("/assets/"):
         let assetFile = resolveDistOrAssetPath(st.repoRoot, "", urlPath)
         if assetFile.len > 0:

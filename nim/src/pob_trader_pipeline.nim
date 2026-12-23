@@ -3,7 +3,7 @@
 ## Mirrors main/src/trade/trade.cjs:490-762 and main/src/pob/pob-ipc.cjs:65-217.
 
 import std/[json, strutils, tables, times, algorithm]
-import win32, pob_lua_host, pob_bridge, item_parser, overlay_ui, inflate_pure, trade_site
+import win32, pob_lua_host, pob_bridge, item_parser, overlay_ui, inflate_pure, trade_site, trade_client
 
 const
   NinjaCacheTtlMs = 30'i64 * 60'i64 * 1000'i64
@@ -304,10 +304,13 @@ proc withMin(body: JsonNode, minVal: float): JsonNode =
     result["query"]["stats"][0]["value"] = v
 
 proc tradePostSearch(league: string, body: JsonNode, tradeCookie: string): tuple[ok: bool, status: int, data: JsonNode, err: string] =
+  if not tradeGateAcquire():
+    return (false, 429, newJNull(), "Rate limit do trade ativo — aguarde e tente de novo.")
   var hdrs = "Content-Type: application/json\r\nAccept: application/json\r\n" & TradeEnHeaders
   if tradeCookie.len > 0:
     hdrs &= "Cookie: " & tradeCookie & "\r\n"
   let resp = httpRequest("POST", TradeSiteHost, TradeApiPrefix & "/search/poe2/" & encUri(league), hdrs, $body, 12000)
+  tradeGateSync(resp.headersRaw)
   if resp.statusCode == 200:
     try:
       return (true, 200, parseJson(resp.body), "")
@@ -324,11 +327,14 @@ proc tradePostSearch(league: string, body: JsonNode, tradeCookie: string): tuple
 proc tradeFetchIds(ids: seq[string], queryId, tradeCookie: string): JsonNode =
   result = newJArray()
   if ids.len == 0: return
+  if not tradeGateAcquire():
+    return  # empty batch: same failure mode as a failed fetch
   var hdrs = "Accept: application/json\r\n" & TradeEnHeaders
   if tradeCookie.len > 0:
     hdrs &= "Cookie: " & tradeCookie & "\r\n"
   let path = TradeApiPrefix & "/fetch/" & ids.join(",") & "?query=" & encUri(queryId) & "&realm=poe2"
   let resp = httpRequest("GET", TradeSiteHost, path, hdrs, "", 12000)
+  tradeGateSync(resp.headersRaw)
   if resp.statusCode == 200:
     try:
       let j = parseJson(resp.body)

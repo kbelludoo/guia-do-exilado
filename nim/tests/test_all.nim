@@ -1,10 +1,10 @@
 import std/[unittest, os, json, strutils, tables, random, nativesockets, net, uri]
 import ../src/[client_log, campaign, item_parser, regex_engine, trade_client]
 import ../src/[craft_engine, economy_stash, lootfilter, obs_server, tree_overlay, pob_bridge, svg_renderer, instill, live_search, follow_trade, character_import]
-import ../src/[overlay_ui, ipc_handlers, trade_auth]
+import ../src/[overlay_ui, ipc_handlers, trade_auth, config, webui_server, local_security]
 
-const
-  RepoRoot = r"e:\SteamLibrary\guia-do-exilado"
+let
+  RepoRoot = findRepoRoot()
   DataRoot = RepoRoot / "renderer" / "public" / "data"
   BuildsRoot = RepoRoot / "content" / "builds"
 
@@ -262,7 +262,7 @@ suite "Loot Filter, Economy, Tree, PoB Comparator & OBS Server":
 
     let cli = newSocket()
     cli.connect("127.0.0.1", Port(srv.port))
-    cli.send("GET /state.json HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
+    cli.send("GET /state.json?key=" & srv.key & " HTTP/1.1\r\nHost: 127.0.0.1:" & $srv.port & "\r\n\r\n")
     for _ in 0 .. 4:
       srv.pollObsServer(stateJson)
       sleep(5)
@@ -270,6 +270,7 @@ suite "Loot Filter, Economy, Tree, PoB Comparator & OBS Server":
     cli.close()
     check "200 OK" in resp
     check "Clearfell" in resp
+    check "Access-Control-Allow-Origin" notin resp
 
 suite "1:1 Parity Modules (SVG, Instill, Live Search, PoB XML, Upgrader)":
   test "parses real PoE 2 layout SVG (g1_2/1.svg)":
@@ -572,3 +573,92 @@ suite "Character Reading, Import Parity & Smart Follow Trade":
     check gAuthCookieHeader == ""
     check gAuthAccount == ""
     check activeTradeCookie("") == ""
+
+suite "Local Server Security (WebUI + OBS)":
+  proc rawHttp(port: int, req: string, poll: proc()): string =
+    let cli = newSocket()
+    cli.connect("127.0.0.1", Port(port))
+    cli.send(req)
+    for _ in 0 .. 6:
+      poll()
+      sleep(5)
+    try:
+      result = cli.recv(8192, timeout = 1500)
+    except CatchableError:
+      result = ""
+    cli.close()
+
+  test "token, host and origin primitives":
+    let t1 = newSessionToken()
+    let t2 = newSessionToken()
+    check t1.len == 48 and t1 != t2
+    check constantTimeEq(t1, t1)
+    check not constantTimeEq(t1, t2)
+    check not constantTimeEq("", "")
+    check hostAllowed("127.0.0.1:43120", 43120)
+    check hostAllowed("localhost", 43120)
+    check not hostAllowed("evil.example.com", 43120)
+    check not hostAllowed("127.0.0.1:9999", 43120)
+    check not hostAllowed("", 43120)
+    check originAllowed("", 43120)
+    check originAllowed("http://127.0.0.1:43120", 43120)
+    check not originAllowed("https://evil.example.com", 43120)
+    check queryParam("/?mirror=1&key=abc", "key") == "abc"
+    check queryParam("/state.json", "key") == ""
+
+  test "OBS rejects missing/wrong key and foreign Origin/Host, accepts key":
+    var srv = startObsServer(0)
+    check srv.running and srv.key.len == 48
+    defer: srv.stopObsServer()
+    let stateJson = buildStateJson(CampaignProgress(), CampaignData(), "00:01")
+    let poll = proc() = srv.pollObsServer(stateJson)
+    let noKey = rawHttp(srv.port,
+      "GET /state.json HTTP/1.1\r\nHost: 127.0.0.1:" & $srv.port & "\r\n\r\n", poll)
+    check "401" in noKey
+    let wrongKey = rawHttp(srv.port,
+      "GET /state.json?key=deadbeef HTTP/1.1\r\nHost: 127.0.0.1:" & $srv.port & "\r\n\r\n", poll)
+    check "401" in wrongKey
+    let badOrigin = rawHttp(srv.port,
+      "GET /state.json?key=" & srv.key & " HTTP/1.1\r\nHost: 127.0.0.1:" & $srv.port &
+      "\r\nOrigin: https://evil.example.com\r\n\r\n", poll)
+    check "403" in badOrigin
+    let badHost = rawHttp(srv.port,
+      "GET /state.json?key=" & srv.key & " HTTP/1.1\r\nHost: evil.example.com\r\n\r\n", poll)
+    check "403" in badHost
+    let ok = rawHttp(srv.port,
+      "GET /state.json?key=" & srv.key & " HTTP/1.1\r\nHost: 127.0.0.1:" & $srv.port &
+      "\r\nOrigin: http://127.0.0.1:" & $srv.port & "\r\n\r\n", poll)
+    check "200 OK" in ok
+    check "Access-Control-Allow-Origin" notin ok
+
+  test "WebUI /api requires token header; page requires ?t=":
+    var srv = startWebUiServer(0)
+    check srv.running and srv.sessionToken.len == 48
+    defer: srv.stopWebUiServer()
+    var st = OverlayState()
+    let poll = proc() = srv.pollWebUiServer(st, nil)
+    let noToken = rawHttp(srv.port,
+      "GET /api/state HTTP/1.1\r\nHost: 127.0.0.1:" & $srv.port & "\r\n\r\n", poll)
+    check "401" in noToken
+    let badOrigin = rawHttp(srv.port,
+      "POST /api/action HTTP/1.1\r\nHost: 127.0.0.1:" & $srv.port &
+      "\r\nOrigin: https://evil.example.com\r\nX-Guia-Token: " & srv.sessionToken &
+      "\r\nContent-Length: 2\r\n\r\n{}", poll)
+    check "403" in badOrigin
+    let badHost = rawHttp(srv.port,
+      "GET /api/state HTTP/1.1\r\nHost: evil.example.com\r\nX-Guia-Token: " &
+      srv.sessionToken & "\r\n\r\n", poll)
+    check "403" in badHost
+    let ok = rawHttp(srv.port,
+      "GET /api/state HTTP/1.1\r\nHost: 127.0.0.1:" & $srv.port &
+      "\r\nOrigin: http://127.0.0.1:" & $srv.port &
+      "\r\nX-Guia-Token: " & srv.sessionToken & "\r\n\r\n", poll)
+    check "200 OK" in ok
+    check "Access-Control-Allow-Origin" notin ok
+    let pageNoToken = rawHttp(srv.port,
+      "GET / HTTP/1.1\r\nHost: 127.0.0.1:" & $srv.port & "\r\n\r\n", poll)
+    check "401" in pageNoToken
+    let pageOk = rawHttp(srv.port,
+      "GET /?t=" & srv.sessionToken & " HTTP/1.1\r\nHost: 127.0.0.1:" & $srv.port & "\r\n\r\n", poll)
+    check "200 OK" in pageOk
+    check "__GUIA_TOKEN__" in pageOk

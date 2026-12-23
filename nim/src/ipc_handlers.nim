@@ -550,7 +550,10 @@ proc handleIpcRequest*(meth, rawUrl, reqBody: string, st: var OverlayState,
     let ok = openLatestReleasePage()
     return (true, "200 OK", $(%*{"ok": ok, "url": RepoReleasesUrl}))
   if meth == "GET" and urlPath == "/api/obs/status":
-    return (true, "200 OK", $(%*{"running": (st.obsPort > 0), "port": st.obsPort}))
+    return (true, "200 OK", $(%*{"running": (st.obsPort > 0), "port": st.obsPort,
+        "key": st.obsKey,
+        "url": (if st.obsPort > 0: "http://127.0.0.1:" & $st.obsPort & "/?key=" & st.obsKey else: ""),
+        "mirrorUrl": (if st.obsPort > 0: "http://127.0.0.1:" & $st.obsPort & "/?mirror=1&key=" & st.obsKey else: "")}))
   if meth == "POST" and urlPath == "/api/obs/app-event":
     try:
       let j = parseJson(reqBody)
