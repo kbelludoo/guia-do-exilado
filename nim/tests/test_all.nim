@@ -1,7 +1,7 @@
 import std/[unittest, os, json, strutils, tables, random, nativesockets, net, uri]
 import ../src/[client_log, campaign, item_parser, regex_engine, trade_client]
 import ../src/[craft_engine, economy_stash, lootfilter, obs_server, tree_overlay, pob_bridge, svg_renderer, instill, live_search, follow_trade, character_import]
-import ../src/[overlay_ui, ipc_handlers, trade_auth, config, webui_server, local_security]
+import ../src/[overlay_ui, ipc_handlers, trade_auth, config, webui_server, local_security, castles]
 
 let
   RepoRoot = findRepoRoot()
@@ -662,3 +662,80 @@ suite "Local Server Security (WebUI + OBS)":
       "GET /?t=" & srv.sessionToken & " HTTP/1.1\r\nHost: 127.0.0.1:" & $srv.port & "\r\n\r\n", poll)
     check "200 OK" in pageOk
     check "__GUIA_TOKEN__" in pageOk
+
+suite "Castles (faction war backend)":
+  # Fixture derived from the real public reply shape (verified 21/12/2026):
+  # {data: [{index, block_x, block_y, captured, faction, account,
+  # relative_strength, commanders, adjacent_castle_indices, flags}], meta}.
+  const Fixture = """{"data":[
+    {"index":0,"block_x":1,"block_y":2,"captured":"2026-12-21T20:00:00Z","faction":"Ezomyte","account":"MeuExilado#1234","relative_strength":0.5,"commanders":120,"adjacent_castle_indices":[1,2,79,0],"flags":{}},
+    {"index":1,"block_x":3,"block_y":2,"captured":"2026-12-21T19:00:00Z","faction":"Maraketh","account":"Rival#5678","relative_strength":0.25,"commanders":40,"adjacent_castle_indices":[0],"flags":{"UnderAttack":true,"BloodMoon":false}},
+    {"index":2,"block_x":2,"block_y":4,"captured":"2026-12-21T18:00:00Z","faction":"Karui","account":"","relative_strength":1,"commanders":0,"adjacent_castle_indices":[0,1],"flags":[]},
+    {"index":3,"block_x":0,"block_y":0,"captured":"not-a-date","faction":"Ezomyte","account":"Bad#0001","relative_strength":0.1,"commanders":1,"adjacent_castle_indices":[],"flags":{}},
+    {"index":4,"block_x":0,"block_y":0,"captured":"2026-12-21T18:00:00Z","faction":"Unknown","account":"Bad#0002","relative_strength":0.1,"commanders":1,"adjacent_castle_indices":[],"flags":{}}
+  ],"meta":{"last_update":"2026-12-21T21:32:37Z"}}"""
+
+  test "parses the public reply, drops bad rows and unknown neighbours":
+    let (ok, castles, updatedAt) = parseCastlesReply(Fixture)
+    check ok
+    check castles.len == 3
+    check updatedAt == "2026-12-21T21:32:37Z"
+    check castles[0].index == 0
+    check castles[0].adjacent == @[1, 2]  # 79 absent from reply, self dropped
+    check castles[0].flags.len == 0
+    check not castles[0].underAttack
+    check castles[1].flags == @["UnderAttack"]  # falsy BloodMoon left out
+    check castles[1].underAttack
+    check not castles[1].bloodMoon
+    check castles[2].strength == 1.0
+
+  test "counts factions and builds the card summary":
+    let (ok, castles, _) = parseCastlesReply(Fixture)
+    check ok
+    let counts = countFactions(castles)
+    check counts["Ezomyte"] == 1
+    check counts["Maraketh"] == 1
+    check counts["Karui"] == 1
+    check isMine("meuexilado#1234", "MeuExilado#1234")
+    check not isMine("Rival#5678", "MeuExilado#1234")
+
+  test "diff emits captured/lost/attacked once per change":
+    let (_, prev, _) = parseCastlesReply(Fixture)
+    var next = prev
+    next[0].faction = "Karui"
+    next[0].account = "Outro#9999"
+    next[1].underAttack = false
+    next[2].underAttack = true
+    let events = diffCastles(prev, next, "MeuExilado#1234", 1000)
+    check events.len == 2
+    check events[0].kind == "lost"
+    check events[0].mine
+    check events[0].previousFaction == "Ezomyte"
+    check events[1].kind == "attacked"
+    check events[1].index == 2
+    check diffCastles(@[], next, "MeuExilado#1234", 1000).len == 0
+
+  test "league validation and URL path match the Electron contract":
+    check cleanLeague("Conquerors of Wraeclast") == "Conquerors of Wraeclast"
+    check cleanLeague("HC SSF Conquerors of Wraeclast").len > 0
+    check cleanLeague("../etc").len == 0
+    check cleanLeague("a/b").len == 0
+    check cleanLeague("").len == 0
+    check castlesUrlPath("Conquerors of Wraeclast") ==
+      "/api/endgame-castles/Conquerors%20of%20Wraeclast"
+
+  test "watcher state JSON keeps the CastlesState shape offline":
+    var w = initCastlesWatcher()
+    w.setLeague("Conquerors of Wraeclast")
+    let st = w.stateJson("MeuExilado#1234", "pt")
+    check st["status"].getStr() == "idle"
+    check st["league"].getStr() == "Conquerors of Wraeclast"
+    check st["castles"].len == 0
+    check st["events"].len == 0
+    check st["dayStart"].kind == JNull
+    check st["account"].getStr() == "MeuExilado#1234"
+    check st["known"].getBool() == false
+    let card = w.cardJson("MeuExilado#1234")
+    check card["counts"]["Ezomyte"].getInt() == 0
+    check card["mine"].len == 0
+
