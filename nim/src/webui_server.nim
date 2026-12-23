@@ -2,7 +2,7 @@
 ## with the authentic Guia do Exilado PoE 2 dark/copper/Cinzel visual style.
 
 import std/[nativesockets, net, os, strutils, json, tables, times]
-import win32, config, campaign, item_parser, regex_engine, trade_client
+import win32, config, campaign, item_parser, regex_engine, trade_client, price_estimate
 import craft_engine, economy_stash, lootfilter, tree_overlay, pob_bridge
 import instill, live_search, overlay_ui, ipc_handlers, poe2_kit_ui, page_scraper, local_security
 
@@ -283,6 +283,7 @@ proc buildUiStateJson*(st: var OverlayState): string =
       "dps": st.lastItem.totalDps, "mods": if st.lastItem.explicits.len > 0: st.lastItem.explicits else: st.lastItem.implicits,
       "ok": st.lastPrice.ok, "summary": st.lastPrice.summary, "source": st.lastPrice.source,
       "error": st.lastPrice.error, "listings": priceListings,
+      "estimate": estimateToJson(st.lastPrice.estimate),
     },
     "compare": {
       "pobInstalled": st.pobStatus.installed, "pobDir": st.pobStatus.pobDir,
