@@ -180,7 +180,32 @@ type
     cbData*: DWORD
     pbData*: ptr byte
 
+  BITMAPINFOHEADER* {.pure.} = object
+    biSize*: DWORD
+    biWidth*: int32
+    biHeight*: int32
+    biPlanes*: WORD
+    biBitCount*: WORD
+    biCompression*: DWORD
+    biSizeImage*: DWORD
+    biXPelsPerMeter*: int32
+    biYPelsPerMeter*: int32
+    biClrUsed*: DWORD
+    biClrImportant*: DWORD
+
+  RGBQUAD* {.pure.} = object
+    rgbBlue*: BYTE
+    rgbGreen*: BYTE
+    rgbRed*: BYTE
+    rgbReserved*: BYTE
+
+  BITMAPINFO* {.pure.} = object
+    bmiHeader*: BITMAPINFOHEADER
+    bmiColors*: array[1, RGBQUAD]
+
 const
+  BI_RGB* = 0'u32
+  DIB_RGB_COLORS* = 0'u32
   WS_POPUP* = 0x80000000'u32
   WS_THICKFRAME* = 0x00040000'u32
   WS_MINIMIZEBOX* = 0x00020000'u32
@@ -440,6 +465,8 @@ proc EmptyClipboard*(): BOOL {.importc, stdcall, dynlib: "user32".}
 proc GetClipboardData*(uFormat: UINT): HANDLE {.importc, stdcall, dynlib: "user32".}
 proc SetClipboardData*(uFormat: UINT, hMem: HANDLE): HANDLE {.importc, stdcall, dynlib: "user32".}
 proc GetSystemMetrics*(nIndex: int32): int32 {.importc, stdcall, dynlib: "user32".}
+proc GetDC*(hWnd: HWND): HDC {.importc, stdcall, dynlib: "user32".}
+proc ReleaseDC*(hWnd: HWND, hDC: HDC): int32 {.importc, stdcall, dynlib: "user32".}
 
 # ---- gdi32 ----
 proc CreateCompatibleDC*(hdc: HDC): HDC {.importc, stdcall, dynlib: "gdi32".}
@@ -448,6 +475,7 @@ proc CreateCompatibleBitmap*(hdc: HDC, cx, cy: int32): HBITMAP {.importc, stdcal
 proc SelectObject*(hdc: HDC, h: HGDIOBJ): HGDIOBJ {.importc, stdcall, dynlib: "gdi32".}
 proc DeleteObject*(ho: HGDIOBJ): BOOL {.importc, stdcall, dynlib: "gdi32".}
 proc BitBlt*(hdc: HDC, x, y, cx, cy: int32, hdcSrc: HDC, x1, y1: int32, rop: DWORD): BOOL {.importc, stdcall, dynlib: "gdi32".}
+proc GetDIBits*(hdc: HDC, hbm: HBITMAP, start, cLines: UINT, lpvBits: pointer, lpbmi: ptr BITMAPINFO, usage: UINT): int32 {.importc, stdcall, dynlib: "gdi32".}
 proc CreateSolidBrush*(color: COLORREF): HBRUSH {.importc, stdcall, dynlib: "gdi32".}
 proc CreatePen*(iStyle, cWidth: int32, color: COLORREF): HPEN {.importc, stdcall, dynlib: "gdi32".}
 proc GetStockObject*(i: int32): HGDIOBJ {.importc, stdcall, dynlib: "gdi32".}
@@ -585,6 +613,55 @@ proc getForegroundExeName*(): string =
     let full = $cast[WideCString](addr buf[0])
     return extractFilename(full).toLowerAscii()
   ""
+
+type
+  SetDpiAwarenessContextFn = proc(ctx: pointer): BOOL {.stdcall.}
+
+proc enablePerMonitorDpiAwareness*(): bool =
+  ## Habilita Per-Monitor V2 DPI Awareness (-4) dinamicamente em user32.dll (fallback seguro).
+  let user32 = GetModuleHandleW(newWideCString("user32.dll"))
+  if user32 == nil: return false
+  let procAddr = GetProcAddress(user32, "SetProcessDpiAwarenessContext")
+  if procAddr != nil:
+    let fn = cast[SetDpiAwarenessContextFn](procAddr)
+    if fn(cast[pointer](-4)) != 0:
+      return true
+  let threadAddr = GetProcAddress(user32, "SetThreadDpiAwarenessContext")
+  if threadAddr != nil:
+    let fn = cast[SetDpiAwarenessContextFn](threadAddr)
+    return fn(cast[pointer](-4)) != 0
+  false
+
+proc captureScreenRectBgra*(x, y, w, h: int32): seq[uint8] =
+  ## Captura região da tela em BGRA top-down via BitBlt + GetDIBits (0% GPU, cleanup determinístico).
+  if w <= 0 or h <= 0 or w > 7680 or h > 4320:
+    return @[]
+  let screenDc = GetDC(nil)
+  if screenDc == nil:
+    return @[]
+  defer: discard ReleaseDC(nil, screenDc)
+  let memDc = CreateCompatibleDC(screenDc)
+  if memDc == nil:
+    return @[]
+  defer: discard DeleteDC(memDc)
+  let bmp = CreateCompatibleBitmap(screenDc, w, h)
+  if bmp == nil:
+    return @[]
+  defer: discard DeleteObject(bmp)
+  let oldObj = SelectObject(memDc, bmp)
+  defer: discard SelectObject(memDc, oldObj)
+  if BitBlt(memDc, 0, 0, w, h, screenDc, x, y, SRCCOPY) == 0:
+    return @[]
+  var bi: BITMAPINFO
+  bi.bmiHeader.biSize = DWORD(sizeof(BITMAPINFOHEADER))
+  bi.bmiHeader.biWidth = w
+  bi.bmiHeader.biHeight = -h # top-down
+  bi.bmiHeader.biPlanes = 1'u16
+  bi.bmiHeader.biBitCount = 32'u16
+  bi.bmiHeader.biCompression = BI_RGB
+  result = newSeq[uint8](int(w) * int(h) * 4)
+  if GetDIBits(memDc, bmp, 0'u32, UINT(h), addr result[0], addr bi, DIB_RGB_COLORS) == 0:
+    return @[]
 
 proc isPoe2Focused*(): bool =
   let exe = getForegroundExeName()

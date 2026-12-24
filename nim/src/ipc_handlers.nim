@@ -4,7 +4,7 @@
 import std/[os, strutils, json, times, tables, locks]
 import win32, config, campaign, item_parser, trade_client, pob_bridge, pob_lua_host, trade_auth, follow_trade, trade_site
 import lootfilter, live_search, tree_overlay, overlay_ui, overlay_windows
-import lua_table, pob_build_xml, pob_trader_pipeline, poe2_tactical, page_scraper, pob_evaluator, updater, character_import
+import lua_table, pob_build_xml, pob_trader_pipeline, poe2_tactical, page_scraper, pob_evaluator, updater, character_import, poe2_ai_advisor, mbvm_poe2_store, sell_valuator, screen_scanner
 
 type
   BusEvent* = object
@@ -43,6 +43,92 @@ var
   gOnObsAppEvent*: proc(layerName, payloadJson: string) = nil
   gOnCookieProbe*: proc() = nil
   gOnAppConfigChanged*: proc(cfgJson: string) = nil
+  gPoe2Kb*: Poe2KnowledgeIndex
+  gLastScreenScanJson*: string = """{"ok":true,"inventory":[],"expedition":[],"customItem":null}"""
+  gStatsPtCache*: Table[string, string]
+  gStatsEnCache*: Table[string, string]
+  gStatsCacheLoaded*: bool = false
+  gIconSigsCache*: seq[IconSig]
+
+proc appDataDir*(): string
+proc pushEvent*(channel: string, payloadJson = "null")
+
+proc ensureTradeStatsCaches*() =
+  if gStatsCacheLoaded: return
+  let cDir = appDataDir() / "cache"
+  gStatsPtCache = fetchTradeStatsPt(cDir)
+  gStatsEnCache = fetchTradeStatsEn(cDir)
+  gStatsCacheLoaded = true
+
+proc buildCustomItemJson*(item: ParsedItem): JsonNode =
+  if not item.valid: return newJNull()
+  ensureTradeStatsCaches()
+  let mods = parseItemModsForCustomSearch(item, gStatsPtCache, gStatsEnCache)
+  var modsArr = newJArray()
+  for m in mods:
+    modsArr.add(%*{
+      "text": m.text,
+      "statId": m.statId,
+      "value": m.value,
+      "hasNumber": m.hasNumber,
+      "isImplicit": m.isImplicit,
+      "enabled": m.enabled
+    })
+  %*{
+    "name": item.name,
+    "baseType": item.baseType,
+    "itemClass": item.itemClass,
+    "tradeCategory": trade2CategoryForItemClass(item.itemClass),
+    "lang": item.lang,
+    "mods": modsArr
+  }
+
+proc runScreenScanNow*(st: var OverlayState, runOcr = true): string =
+  let rect = getForegroundClientRect()
+  let sx = if rect.ok and rect.w >= 640 and rect.h >= 480: rect.x else: 0'i32
+  let sy = if rect.ok and rect.w >= 640 and rect.h >= 480: rect.y else: 0'i32
+  let sw = if rect.ok and rect.w >= 640 and rect.h >= 480: rect.w else: max(800'i32, GetSystemMetrics(0))
+  let sh = if rect.ok and rect.w >= 640 and rect.h >= 480: rect.h else: max(600'i32, GetSystemMetrics(1))
+  let bgra = captureScreenRectBgra(sx, sy, sw, sh)
+  let cDir = appDataDir() / "cache"
+  if gIconSigsCache.len == 0:
+    gIconSigsCache = ensureIconSignatures(cDir, st.eco.priceByName)
+  let divRate = if st.eco.divineInExalted > 0.0: st.eco.divineInExalted else: 120.0
+  var invArr = newJArray()
+  if bgra.len > 0 and gIconSigsCache.len > 0:
+    let inv = scanInventoryBgra(bgra, int(sw), int(sh), gIconSigsCache, st.eco.priceByName, divRate)
+    for it in inv:
+      invArr.add(%*{
+        "col": it.col, "row": it.row, "x": it.x, "y": it.y, "w": it.w, "h": it.h,
+        "name": it.name, "exalted": it.exalted, "divine": it.divine,
+        "label": it.label, "dist": it.dist, "best": it.best
+      })
+  var expArr = newJArray()
+  if runOcr and bgra.len > 0 and st.eco.priceByName.len > 0:
+    let exps = scanExpeditionOcr(bgra, int(sw), int(sh), 0, 0, st.eco.priceByName, divRate)
+    for it in exps:
+      expArr.add(%*{
+        "x": it.x, "y": it.y, "w": it.w, "h": it.h,
+        "rawText": it.rawText, "matchedName": it.matchedName,
+        "qty": it.qty, "unitEx": it.unitEx, "totalEx": it.totalEx,
+        "label": it.label, "best": it.best
+      })
+  let payload = %*{
+    "ok": true,
+    "winW": int(sw),
+    "winH": int(sh),
+    "sigsCount": gIconSigsCache.len,
+    "inventory": invArr,
+    "expedition": expArr,
+    "customItem": buildCustomItemJson(st.lastItem)
+  }
+  gLastScreenScanJson = $payload
+  pushEvent("screen:scan", gLastScreenScanJson)
+  gLastScreenScanJson
+
+proc ensurePoe2Kb*(repoRoot: string) =
+  if not gPoe2Kb.loaded:
+    gPoe2Kb = loadPoe2Knowledge(repoRoot)
 
 const
   MaxBusEvents = 256
@@ -68,6 +154,51 @@ proc appDataDir*(): string =
   let ad = getEnv("APPDATA")
   if ad.len > 0: ad / "guia-do-exilado"
   else: getAppDir()
+
+proc setFollowActiveId*(activeId: string): bool =
+  ## Persists follow.activeId in config.json atomically, preserving other config fields.
+  let dir = appDataDir()
+  let cfgFp = dir / "config.json"
+  try:
+    createDir(dir)
+    var root = newJObject()
+    if fileExists(cfgFp):
+      try:
+        let parsed = parseFile(cfgFp)
+        if parsed.kind == JObject: root = parsed
+      except CatchableError:
+        discard
+    if not root.hasKey("follow") or root["follow"].kind != JObject:
+      root["follow"] = %*{"enabled": true, "notify": true, "pos": newJNull(), "pinned": false}
+    root["follow"]["activeId"] = %activeId
+    let tmp = cfgFp & ".tmp"
+    writeFile(tmp, $root)
+    try:
+      moveFile(tmp, cfgFp)
+    except CatchableError:
+      writeFile(cfgFp, $root)
+      try: removeFile(tmp)
+      except CatchableError: discard
+    result = true
+  except CatchableError:
+    result = false
+
+proc saveFollowBuildFile*(idStr: string, payload: JsonNode): bool =
+  let fDir = appDataDir() / "follow"
+  try:
+    createDir(fDir)
+    let fp = fDir / (idStr & ".json")
+    let tmp = fp & ".tmp"
+    writeFile(tmp, $payload)
+    try:
+      moveFile(tmp, fp)
+    except CatchableError:
+      writeFile(fp, $payload)
+      try: removeFile(tmp)
+      except CatchableError: discard
+    result = true
+  except CatchableError:
+    result = false
 
 proc exportsDir*(): string =
   let up = getEnv("USERPROFILE")
@@ -496,7 +627,7 @@ proc emitTraderProgress(p: JsonNode) =
   pushEvent("pob-trader:progress", $p)
 
 proc handleIpcRequest*(meth, rawUrl, reqBody: string, st: var OverlayState,
-                       treeToFollow: proc(tp: TreePlan, idStr: string): JsonNode): tuple[handled: bool, status: string, body: string] =
+                       treeToFollow: proc(tp: TreePlan, idStr, repoRoot: string): JsonNode): tuple[handled: bool, status: string, body: string] =
   let urlPath = rawUrl.split('?')[0]
   let okTrue = """{"ok":true}"""
 
@@ -806,8 +937,10 @@ proc handleIpcRequest*(meth, rawUrl, reqBody: string, st: var OverlayState,
               if sPlan.nodes.len > fresh.nodes.len:
                 fresh = sPlan
           if fresh.nodes.len > 0 and treeToFollow != nil:
-            let fj = treeToFollow(fresh, curJson{"id"}.getStr("nim-refreshed"))
-            writeFile(fp, $fj)
+            let fj = treeToFollow(fresh, curJson{"id"}.getStr("nim-refreshed"), st.repoRoot)
+            discard saveFollowBuildFile(fj{"id"}.getStr("nim-refreshed"), fj)
+            discard setFollowActiveId(fj{"id"}.getStr("nim-refreshed"))
+            gFollowStoppedFlag = false
             pushEvent("follow:changed", $fj)
             let changed = ($fj != raw)
             return (true, "200 OK", """{"ok":true,"data":{"build":""" & $fj & ""","changed":""" & $changed & "}}")
@@ -829,14 +962,11 @@ proc handleIpcRequest*(meth, rawUrl, reqBody: string, st: var OverlayState,
       return (true, "200 OK", """{"ok":false,"error":"invalid"}""")
   if meth == "POST" and urlPath == "/api/follow/from-profile":
     if st.treePlan.nodes.len > 0 and treeToFollow != nil:
-      let fj = treeToFollow(st.treePlan, "nim-profile")
-      let fDir = appDataDir() / "follow"
-      try:
-        createDir(fDir)
-        writeFile(fDir / "nim-profile.json", $fj)
-      except CatchableError: discard
-      pushEvent("follow:changed", $fj)
-      return (true, "200 OK", """{"ok":true,"data":""" & $fj & "}")
+      let fj = treeToFollow(st.treePlan, "nim-profile", st.repoRoot)
+      if saveFollowBuildFile("nim-profile", fj) and setFollowActiveId("nim-profile"):
+        gFollowStoppedFlag = false
+        pushEvent("follow:changed", $fj)
+        return (true, "200 OK", """{"ok":true,"data":""" & $fj & "}")
     return (true, "200 OK", """{"ok":false,"error":"not-found"}""")
   if meth == "GET" and urlPath == "/api/follow/state":
     return (true, "200 OK", if gLastFollowStateJson.len > 1: gLastFollowStateJson else: "null")
@@ -1027,6 +1157,41 @@ proc handleIpcRequest*(meth, rawUrl, reqBody: string, st: var OverlayState,
     return (true, "200 OK", okTrue)
   if meth == "POST" and urlPath == "/api/price/log-unmatched":
     return (true, "200 OK", okTrue)
+  if meth == "POST" and urlPath == "/api/price/sell-value":
+    ensurePoe2Kb(st.repoRoot)
+    ensureAdvisorInit(gAdvisor, st.repoRoot)
+    try:
+      let j = if reqBody.strip().len > 0: parseJson(reqBody) else: newJObject()
+      var raw = j{"itemText"}.getStr(j{"text"}.getStr("")).strip()
+      if raw.len == 0: raw = getClipboardUtf8()
+      let cfgNodeSv = readAppConfigNode()
+      let lg = resolveEffectiveLeague(j{"league"}.getStr(""), cfgNodeSv, st)
+      let liveTrade = j{"liveTrade"}.getBool(false)
+      let skipNet = j{"skipNetwork"}.getBool(false)
+      let charLv = max(1, st.progress.characterLevel)
+      let sv = evaluateSellValue(raw, lg, charLv, gPoe2Kb, gAdvisor, st.eco, activeTradeCookie(st.cfg.tradeCookie), liveTrade, skipNet)
+      return (true, "200 OK", $sv)
+    except CatchableError as e:
+      return (true, "200 OK", $(%*{"ok": false, "error": e.msg}))
+  if meth == "GET" and urlPath == "/api/poe2/knowledge/stats":
+    ensurePoe2Kb(st.repoRoot)
+    return (true, "200 OK", $(%*{
+      "ok": true,
+      "loaded": gPoe2Kb.loaded,
+      "from_mbvm": gPoe2Kb.fromMbvm,
+      "db_path": gPoe2Kb.dbPath,
+      "file_bytes": gPoe2Kb.fileBytes,
+      "symbol_count": gPoe2Kb.symbolCount,
+      "edge_count": gPoe2Kb.edgeCount,
+      "pt_to_en_count": gPoe2Kb.ptToEn.len,
+      "entries_count": gPoe2Kb.entriesByEn.len
+    }))
+  if meth == "GET" and urlPath == "/api/poe2/knowledge/slice":
+    ensurePoe2Kb(st.repoRoot)
+    let q = queryParam(rawUrl, "q")
+    let depthStr = queryParam(rawUrl, "depth")
+    let depth = if depthStr.len > 0: (try: parseInt(depthStr) except ValueError: 2) else: 2
+    return (true, "200 OK", $gPoe2Kb.sliceKnowledge(q, depth))
   if meth == "GET" and urlPath == "/api/trade/auth-status":
     let auth = gAuthLoggedIn or st.cfg.tradeCookie.len > 0
     return (true, "200 OK", $(%*{"ok": true, "data": {"loggedIn": auth, "authenticated": auth, "account": gAuthAccount, "dpapi": fileExists(authDpapiPath())}}))
@@ -1043,6 +1208,45 @@ proc handleIpcRequest*(meth, rawUrl, reqBody: string, st: var OverlayState,
   if meth == "GET" and urlPath == "/api/trade/cookie-probe":
     if gOnCookieProbe != nil: gOnCookieProbe()
     return (true, "200 OK", $(%*{"ok": true, "lastHr": gAuthLastHr, "cookieCount": gAuthLastCookieCount, "authWinOpen": gAuthOpen}))
+  if meth == "GET" and urlPath == "/api/trade/stats-pt":
+    ensureTradeStatsCaches()
+    return (true, "200 OK", $(%*{"ok": true, "ptCount": gStatsPtCache.len, "enCount": gStatsEnCache.len}))
+  if meth == "GET" and urlPath == "/api/screen/state":
+    return (true, "200 OK", gLastScreenScanJson)
+  if meth == "POST" and urlPath == "/api/screen/scan":
+    var runOcr = true
+    try:
+      if reqBody.len > 2:
+        let j = parseJson(reqBody)
+        runOcr = j{"ocr"}.getBool(true)
+    except CatchableError:
+      discard
+    return (true, "200 OK", runScreenScanNow(st, runOcr))
+  if meth == "POST" and urlPath == "/api/trade/custom-search":
+    var pct = 80
+    var mods: seq[MatchedMod] = @[]
+    try:
+      let j = parseJson(reqBody)
+      pct = clamp(j{"pct"}.getInt(80), 0, 100)
+      let arr = j{"mods"}
+      if arr != nil and arr.kind == JArray:
+        for el in arr:
+          mods.add(MatchedMod(
+            text: el{"text"}.getStr(""),
+            statId: el{"statId"}.getStr(""),
+            value: el{"value"}.getFloat(0.0),
+            hasNumber: el{"hasNumber"}.getBool(false),
+            isImplicit: el{"isImplicit"}.getBool(false),
+            enabled: el{"enabled"}.getBool(false)
+          ))
+    except CatchableError:
+      return (true, "200 OK", """{"ok":false,"error":"JSON inválido"}""")
+    let lg = if st.cfg.league.len > 0: st.cfg.league else: "Standard"
+    let sr = searchCustomTrade(st.lastItem, mods, pct, lg, st.cfg.tradeCookie)
+    var listArr = newJArray()
+    for ls in sr.listings:
+      listArr.add(%*{"amount": ls.amount, "currency": ls.currency, "account": ls.account, "whisper": ls.whisper})
+    return (true, "200 OK", $(%*{"ok": sr.ok, "total": sr.total, "summary": sr.summary, "searchUrl": sr.searchUrl, "error": sr.error, "listings": listArr}))
 
   # ---- PoB / PoB2 / PoB Trader ----
   if meth == "GET" and urlPath == "/api/pob/status":
@@ -1584,5 +1788,181 @@ proc handleIpcRequest*(meth, rawUrl, reqBody: string, st: var OverlayState,
       return (true, "200 OK", $(%*{"ok": true, "bossAlertsEnabled": gBossAlertsEnabled, "waystoneProfile": gWaystoneProfile}))
     except CatchableError as e:
       return (true, "200 OK", $(%*{"ok": false, "error": e.msg}))
+
+  # ---- PoE 2 Stockfish AI Advisor API (100% CPU, 0% GPU, 0 MB VRAM, anti-flag GGG) ----
+  if urlPath.startsWith("/api/poe2/ai/"):
+    ensureAdvisorInit(gAdvisor, st.repoRoot)
+    var priceMap = initTable[string, float]()
+    for k, v in st.eco.priceByName:
+      priceMap[k] = v
+    var divRate = if st.eco.divineInExalted > 0.0: st.eco.divineInExalted else: 100.0
+    var chaosRate = priceMap.getOrDefault("chaos orb", 2.5)
+    if chaosRate <= 0.0: chaosRate = 2.5
+    let cfgNodeAi = readAppConfigNode()
+    let leagueAi = resolveEffectiveLeague("", cfgNodeAi, st)
+    let charLvAi = max(1, st.progress.characterLevel)
+
+    if meth == "GET" and urlPath == "/api/poe2/ai/state":
+      let budget = loadAiBudget()
+      let radar = gAdvisor.computeSafeBuyRadar(leagueAi, charLvAi, budget, priceMap, divRate, chaosRate)
+      return (true, "200 OK", $(%*{
+        "ok": true,
+        "gpu_used": false,
+        "vram_mb": 0.0,
+        "nnue_loaded": gAdvisor.nnue.loaded,
+        "nnue_version": int(gAdvisor.nnue.version),
+        "nnue_bytes": gAdvisor.nnue.bytes,
+        "kb_entries": gAdvisor.kb.len,
+        "augments": gAdvisor.augments.len,
+        "league": leagueAi,
+        "char_level": charLvAi,
+        "budget": %*{
+          "exalted": budget.exalted,
+          "chaos": budget.chaos,
+          "divine": budget.divine,
+          "autoTradeRadar": budget.autoTradeRadar,
+          "tradeIntervalMin": budget.tradeIntervalMin,
+          "total_exalted": budgetTotalExalted(budget, divRate, chaosRate)
+        },
+        "rates": %*{"divine_in_ex": divRate, "chaos_in_ex": chaosRate},
+        "radar": radar
+      }))
+    if meth == "POST" and urlPath == "/api/poe2/ai/budget":
+      try:
+        let j = if reqBody.strip().len > 0: parseJson(reqBody) else: newJObject()
+        var b = loadAiBudget()
+        if j.hasKey("exalted"): b.exalted = max(0.0, j["exalted"].getFloat(b.exalted))
+        if j.hasKey("chaos"): b.chaos = max(0.0, j["chaos"].getFloat(b.chaos))
+        if j.hasKey("divine"): b.divine = max(0.0, j["divine"].getFloat(b.divine))
+        if j.hasKey("autoTradeRadar"): b.autoTradeRadar = j["autoTradeRadar"].getBool(false)
+        if j.hasKey("tradeIntervalMin"): b.tradeIntervalMin = max(MinAutoTradeIntervalMin, j["tradeIntervalMin"].getInt(15))
+        discard saveAiBudget(b)
+        let radar = gAdvisor.computeSafeBuyRadar(leagueAi, charLvAi, b, priceMap, divRate, chaosRate)
+        return (true, "200 OK", $(%*{
+          "ok": true,
+          "budget": %*{
+            "exalted": b.exalted,
+            "chaos": b.chaos,
+            "divine": b.divine,
+            "autoTradeRadar": b.autoTradeRadar,
+            "tradeIntervalMin": b.tradeIntervalMin,
+            "total_exalted": budgetTotalExalted(b, divRate, chaosRate)
+          },
+          "radar": radar
+        }))
+      except CatchableError as e:
+        return (true, "200 OK", $(%*{"ok": false, "error": e.msg}))
+    if meth == "POST" and urlPath == "/api/poe2/ai/eval-item":
+      try:
+        ensurePoe2Kb(st.repoRoot)
+        let j = if reqBody.strip().len > 0: parseJson(reqBody) else: newJObject()
+        var raw = j{"itemText"}.getStr("").strip()
+        if raw.len == 0: raw = getClipboardUtf8()
+        let parsedAi = parseItemText(raw)
+        let enNmAi = if parsedAi.valid: gPoe2Kb.translatePtToEn(parsedAi.name) else: ""
+        var evNode = gAdvisor.evalItemAdvisor(raw, leagueAi, charLvAi, priceMap, enNmAi)
+        let svNode = evaluateSellValue(raw, leagueAi, charLvAi, gPoe2Kb, gAdvisor, st.eco, activeTradeCookie(st.cfg.tradeCookie), false, j{"skipNetwork"}.getBool(false))
+        if evNode != nil and evNode.kind == JObject:
+          evNode["sell_value"] = svNode
+        return (true, "200 OK", $evNode)
+      except CatchableError as e:
+        return (true, "200 OK", $(%*{"ok": false, "error": e.msg}))
+    if meth == "POST" and urlPath == "/api/poe2/ai/compare":
+      try:
+        let j = if reqBody.strip().len > 0: parseJson(reqBody) else: newJObject()
+        let a = j{"itemA"}.getStr("").strip()
+        let b = j{"itemB"}.getStr("").strip()
+        return (true, "200 OK", $gAdvisor.compareItemsAdvisor(a, b, charLvAi))
+      except CatchableError as e:
+        return (true, "200 OK", $(%*{"ok": false, "error": e.msg}))
+    if meth == "POST" and urlPath == "/api/poe2/ai/ask":
+      try:
+        let j = if reqBody.strip().len > 0: parseJson(reqBody) else: newJObject()
+        let q = j{"question"}.getStr("").strip()
+        if q.len == 0:
+          return (true, "200 OK", $(%*{"ok": false, "error": "question vazia"}))
+        let it = j{"itemText"}.getStr("")
+        let eq = j{"equippedText"}.getStr("")
+        return (true, "200 OK", $gAdvisor.answerAdvisorQuestion(q, it, eq, leagueAi, st.cfg.character, "", charLvAi, priceMap))
+      except CatchableError as e:
+        return (true, "200 OK", $(%*{"ok": false, "error": e.msg}))
+    if meth == "POST" and urlPath == "/api/poe2/ai/radar-trade":
+      try:
+        let j = if reqBody.strip().len > 0: parseJson(reqBody) else: newJObject()
+        var b = loadAiBudget()
+        let totalEx = budgetTotalExalted(b, divRate, chaosRate)
+        if totalEx < 1.0:
+          return (true, "200 OK", $(%*{"ok": false, "code": "no_budget", "error": "Informe ao menos 1 Exalted no banco para buscar upgrades."}))
+        let nowT = int64(epochTime() * 1000.0)
+        let cd = checkTradeRadarCooldown(max(gLastTradeRadarScanMs, b.lastTradeScanMs), nowT)
+        if not cd.allowed:
+          return (true, "200 OK", $(%*{"ok": false, "code": "cooldown", "retryAfterSec": cd.retryAfterSec, "error": "Aguarde " & $cd.retryAfterSec & " s antes da proxima varredura segura."}))
+        let bld = readActiveFollowBuild(charLvAi)
+        let isMin = isMinionBuildAdv(bld)
+        let slot = j{"slot"}.getStr(if isMin: "weapon" else: "boots")
+        let qNode = buildBudgetTradeQueryForSlot(slot, isMin, charLvAi, totalEx)
+        let localUrl = buildLocalTradeUrl(leagueAi, slot, isMin, charLvAi, totalEx)
+        gLastTradeRadarScanMs = nowT
+        b.lastTradeScanMs = nowT
+        discard saveAiBudget(b)
+        if j{"dryRun"}.getBool(false):
+          return (true, "200 OK", $(%*{"ok": true, "dryRun": true, "slot": slot, "budget_ex": totalEx, "trade_url": localUrl, "query": qNode, "cooldown_sec": int(TradeRadarCooldownMs div 1000)}))
+        let waitMs = tradeGate.waitMs()
+        if waitMs > 1500:
+          let rw = max(1, int((waitMs + 999) div 1000))
+          return (true, "200 OK", $(%*{"ok": false, "code": "rate_limit", "retryAfterSec": rw, "error": "Limite do Trade atingido. Aguarde " & $rw & " s.", "trade_url": localUrl}))
+        let hdrs = "Content-Type: application/json\r\nAccept: application/json\r\n" & TradeEnHeaders
+        let (sr, usedCk) = tradeHttpWithAnonFallback("POST", TradeApiPrefix & "/search/poe2/" & urlEnc(leagueAi), $qNode, hdrs, st.cfg.tradeCookie, 12000)
+        if sr.statusCode != 200 or not sr.body.strip().startsWith("{"):
+          return (true, "200 OK", formatTradeErrorJson(sr, usedCk, "Radar Trade"))
+        let sj = parseJson(sr.body)
+        let qid = sj{"id"}.getStr("")
+        var ids: seq[string] = @[]
+        if sj.hasKey("result") and sj["result"].kind == JArray:
+          for el in sj["result"]:
+            if ids.len >= 5: break
+            ids.add(el.getStr(""))
+        if ids.len == 0 or qid.len == 0:
+          return (true, "200 OK", $(%*{"ok": true, "slot": slot, "offers": [], "trade_url": localUrl, "cooldown_sec": int(TradeRadarCooldownMs div 1000)}))
+        let (fr, _) = tradeHttpWithAnonFallback("GET", TradeApiPrefix & "/fetch/" & ids.join(",") & "?query=" & urlEnc(qid) & "&realm=poe2", "", "Accept: application/json\r\n" & TradeEnHeaders, st.cfg.tradeCookie, 12000)
+        var offers = newJArray()
+        if fr.statusCode == 200 and fr.body.strip().startsWith("{"):
+          let fj = parseJson(fr.body)
+          if fj.hasKey("result") and fj["result"].kind == JArray:
+            for resEl in fj["result"]:
+              let itNode = resEl{"item"}
+              let prNode = resEl{"listing"}{"price"}
+              var lines: seq[string] = @["Item Class: " & slot, "Rarity: Rare", itNode{"name"}.getStr(""), itNode{"baseType"}.getStr(""), "--------"]
+              for m in itNode{"explicitMods"}.getElems(): lines.add(m.getStr(""))
+              let ev = gAdvisor.evalItemAdvisor(lines.join("\n"), leagueAi, charLvAi, priceMap)
+              offers.add(%*{
+                "name": itNode{"name"}.getStr(""),
+                "base": itNode{"baseType"}.getStr(""),
+                "price": $prNode{"amount"}.getFloat(0.0) & " " & prNode{"currency"}.getStr(""),
+                "nnue_score": ev{"nnue_score"}.getFloat(0.0),
+                "veredito": ev{"veredito"}.getStr("")
+              })
+        return (true, "200 OK", $(%*{"ok": true, "slot": slot, "budget_ex": totalEx, "offers": offers, "trade_url": localUrl, "cooldown_sec": int(TradeRadarCooldownMs div 1000)}))
+      except CatchableError as e:
+        return (true, "200 OK", $(%*{"ok": false, "error": e.msg}))
+    if meth == "POST" and urlPath == "/api/poe2/ai/lootfilter-value":
+      try:
+        let j = if reqBody.strip().len > 0: parseJson(reqBody) else: newJObject()
+        let bld = readActiveFollowBuild(charLvAi)
+        let rules = buildValueLootFilterRules(priceMap, divRate, isMinionBuildAdv(bld))
+        if j{"dryRun"}.getBool(false):
+          return (true, "200 OK", $(%*{"ok": true, "dryRun": true, "rules": rules, "rule_bytes": rules.len}))
+        let filters = discoverFilters()
+        var target = j{"filterPath"}.getStr("")
+        if target.len == 0:
+          for fi in filters:
+            if not fi.isOnline: target = fi.path; break
+        if target.len == 0 or not fileExists(target):
+          return (true, "200 OK", $(%*{"ok": false, "error": "Nenhum arquivo .filter local encontrado.", "rules": rules}))
+        let ok = injectCustomBlock(target, rules)
+        return (true, "200 OK", $(%*{"ok": ok, "path": target, "rule_bytes": rules.len}))
+      except CatchableError as e:
+        return (true, "200 OK", $(%*{"ok": false, "error": e.msg}))
+    return (true, "404 Not Found", $(%*{"ok": false, "error": "rota ai nao encontrada"}))
 
   (false, "", "")

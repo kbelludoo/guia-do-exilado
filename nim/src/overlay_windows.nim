@@ -24,6 +24,7 @@ type
     ovWidgetNote = "widget-note"
     ovPoe2Kit = "poe2-kit"
     ovBossAlert = "boss-alert"
+    ovScreenScan = "screen-scan"
 
   OverlayPlacement* = enum
     plTopRight
@@ -153,6 +154,10 @@ proc specFor*(k: OverlayKind): OverlaySpec =
     OverlaySpec(hash: "boss-alert", title: "Guia do Exilado - Alerta de Boss", className: "GuiaDoExiladoNimBossAlert",
       defaultW: 400, defaultH: 185, minW: 300, minH: 120, maxW: 560, maxH: 320,
       placement: plTopRight, exclusive: false, focusable: false, anchorRight: true)
+  of ovScreenScan:
+    OverlaySpec(hash: "screen-scan", title: "Guia do Exilado - Scan de Tela", className: "GuiaDoExiladoNimScreenScan",
+      defaultW: 1920, defaultH: 1080, minW: 800, minH: 600, maxW: 3840, maxH: 2160,
+      placement: plFullScreen, exclusive: false, focusable: true)
 
 proc parseOverlayKind*(name: string): tuple[ok: bool, kind: OverlayKind] =
   let low = name.strip().toLowerAscii()
@@ -167,6 +172,7 @@ proc parseOverlayKind*(name: string): tuple[ok: bool, kind: OverlayKind] =
   of "widget/note", "note": (true, ovWidgetNote)
   of "poe2-kit", "poe2kit", "kit": (true, ovPoe2Kit)
   of "boss-alert", "boss": (true, ovBossAlert)
+  of "screen-scan", "screenscan", "scan": (true, ovScreenScan)
   else: (false, ovLayouts)
 
 var
@@ -341,12 +347,12 @@ proc ensureOverlay*(k: OverlayKind): HWND =
   if hwnd != nil:
     discard SetLayeredWindowAttributes(hwnd, 0, gOverlayOpacity, LWA_ALPHA)
     if gOverlayPort > 0:
-      let url = if k in [ovPoe2Kit, ovBossAlert]:
+      let url = if k in [ovPoe2Kit, ovBossAlert, ovScreenScan]:
                   "http://127.0.0.1:" & $gOverlayPort & "/" & sp.hash
                 else:
                   "http://127.0.0.1:" & $gOverlayPort & "/#/" & sp.hash
       let wvDir = if gOverlayWvDir.len > 0: gOverlayWvDir else: getAppDir() / "webview2_data"
-      discard initWebView2(gOverlays[k].wv, hwnd, url, wvDir, transparentBg = false)
+      discard initWebView2(gOverlays[k].wv, hwnd, url, wvDir, transparentBg = (k == ovScreenScan))
   hwnd
 
 proc closeNonPinnedExcept*(keep: OverlayKind) =

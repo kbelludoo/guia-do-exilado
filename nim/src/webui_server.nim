@@ -4,7 +4,7 @@
 import std/[nativesockets, net, os, strutils, json, tables, times]
 import win32, config, campaign, item_parser, regex_engine, trade_client
 import craft_engine, economy_stash, lootfilter, tree_overlay, pob_bridge
-import instill, live_search, overlay_ui, ipc_handlers, poe2_kit_ui, page_scraper
+import instill, live_search, overlay_ui, ipc_handlers, poe2_kit_ui, screen_scan_ui, page_scraper, follow_build
 
 type
   HudHitRect* = object
@@ -609,8 +609,56 @@ const NimBridgeJs = """(function(){
   let pendingPriceShow = null;
   const emit = (ch, payload) => {
     const list = listeners[ch];
-    if (ch === 'price:show' && (!list || !list.length)) { pendingPriceShow = payload; return; }
+    if (ch === 'price:show') {
+      if (payload && payload.text) void fetchSellValueForCard(payload.text);
+      if (!list || !list.length) { pendingPriceShow = payload; return; }
+    }
+    if (ch === 'price:sell-value') {
+      renderSellValueCard(payload);
+    }
     (list || []).forEach(fn => { try { fn(payload); } catch {} });
+  };
+  const escHtml = (s) => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+  const renderSellValueCard = (sv) => {
+    if (!sv || !sv.ok || !location.hash.startsWith('#/price')) return;
+    let card = document.getElementById('nim-sell-value-card');
+    if (!card) {
+      card = document.createElement('div');
+      card.id = 'nim-sell-value-card';
+      card.style.cssText = 'position:fixed;top:6px;left:6px;right:6px;z-index:999998;background:rgba(18,20,24,0.97);border:1px solid #c9a27a;border-radius:6px;padding:8px 10px;color:#ece5d8;font:12px/1.35 "Segoe UI",system-ui,sans-serif;box-shadow:0 8px 24px rgba(0,0,0,0.7);';
+      (document.body || document.documentElement).appendChild(card);
+    }
+    const nmPt = sv.name_pt || sv.name_en || '';
+    const nmEn = sv.name_en || '';
+    const title = (nmPt && nmEn && nmPt !== nmEn) ? `${nmPt} (${nmEn})` : (nmPt || nmEn);
+    const vCol = (sv.est_exalted >= 25) ? '#55d694' : (sv.est_exalted >= 2 ? '#f0c99a' : (sv.est_exalted >= 0.8 ? '#ffd36e' : '#b8b0a3'));
+    const reasons = (sv.reasons || []).slice(0, 3).map(r => `<div style="font-size:10.5px;color:#bfb6a8;">• ${escHtml(r)}</div>`).join('');
+    const dbLink = sv.poe2db_url ? `<a href="${escHtml(sv.poe2db_url)}" target="_blank" style="color:#d6b286;text-decoration:underline;font-size:10.5px;margin-right:8px;">poe2db.tw/pt</a>` : '';
+    const trLink = sv.trade_search_url ? `<a href="${escHtml(sv.trade_search_url)}" target="_blank" style="color:#9cc9f5;text-decoration:underline;font-size:10.5px;">Trade</a>` : '';
+    card.innerHTML =
+      `<div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">` +
+        `<strong style="color:#f0c99a;font-size:11.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escHtml(title)}</strong>` +
+        `<button id="nim-sv-x" type="button" style="background:none;border:0;color:#c9a27a;cursor:pointer;font-size:13px;padding:0 2px;">✕</button>` +
+      `</div>` +
+      `<div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin-top:3px;">` +
+        `<span style="font-size:13.5px;font-weight:700;color:${vCol};">${escHtml(sv.price_display || (sv.est_exalted + ' Ex'))}</span>` +
+        `<span style="font-size:10px;font-weight:700;padding:1px 6px;border-radius:3px;border:1px solid ${vCol};color:${vCol};">${escHtml(sv.sell_verdict || '')}</span>` +
+      `</div>` +
+      `<div style="font-size:10px;color:#9e9587;margin-top:2px;">Fonte: ${escHtml(sv.source || '')} · MBVM: ${sv.kb_from_mbvm ? 'ativo' : 'fallback'}</div>` +
+      reasons +
+      `<div style="margin-top:4px;display:flex;justify-content:space-between;align-items:center;">` +
+        `<div>${dbLink}${trLink}</div>` +
+        `<button id="nim-sv-live" type="button" style="background:#2d2217;color:#f0c99a;border:1px solid #c9a27a;border-radius:3px;padding:1px 6px;font-size:10px;cursor:pointer;">Atualizar ao vivo</button>` +
+      `</div>`;
+    const xb = document.getElementById('nim-sv-x');
+    if (xb) xb.onclick = () => card.remove();
+    const lb = document.getElementById('nim-sv-live');
+    if (lb) lb.onclick = () => { if (window.__nimLastPriceText) void fetchSellValueForCard(window.__nimLastPriceText, true); };
+  };
+  const fetchSellValueForCard = async (rawText, liveTrade = false) => {
+    window.__nimLastPriceText = rawText;
+    const sv = await postJson('/api/price/sell-value', { itemText: String(rawText ?? ''), liveTrade: !!liveTrade, skipNetwork: false });
+    if (sv && sv.ok) renderSellValueCard(sv);
   };
   const on = (ch) => (cb) => {
     (listeners[ch] = listeners[ch] || []).push(cb);
@@ -1116,10 +1164,13 @@ const NimBridgeJs = """(function(){
         if (pendingPriceShow) {
           const p = pendingPriceShow;
           pendingPriceShow = null;
+          if (p && p.text) void fetchSellValueForCard(p.text);
           try { cb(p); } catch {}
         }
         return unsub;
       },
+      onSellValue: on('price:sell-value'),
+      sellValue: async (itemText, liveTrade, league) => postJson('/api/price/sell-value', { itemText: String(itemText ?? ''), liveTrade: !!liveTrade, league: String(league ?? '') }),
       size: (h) => ovSize('price', 480, h),
       ready: () => {},
       close: () => { void postJson('/api/overlay/close', { kind: 'price' }); },
@@ -1319,9 +1370,11 @@ proc followDirPath(): string =
     return ad / "guia-do-exilado" / "follow"
   getAppDir() / "follow"
 
-var gFollowStopped = false
-
-proc treePlanToFollowJson(tp: TreePlan, idStr = "nim-build"): JsonNode =
+proc treePlanToFollowJson*(tp: TreePlan, idStr: string, repoRoot: string): JsonNode =
+  if tp.rawBuild.len > 0:
+    let rich = convertBuildToFollowJson(tp.rawBuild, repoRoot, idStr, tp.title, tp.author, tp.link)
+    if rich != nil:
+      return rich
   var gemsArr = newJArray()
   for sk in tp.skills:
     gemsArr.add(%*{"name": sk.name, "support": false, "level": sk.minLevel, "gameId": sk.id})
@@ -1330,7 +1383,17 @@ proc treePlanToFollowJson(tp: TreePlan, idStr = "nim-build"): JsonNode =
     groupsArr.add(%*{"label": "Gemas da Build", "enabled": true, "gems": gemsArr})
   var itemsArr = newJArray()
   for sl in tp.slots:
-    itemsArr.add(%*{"slot": sl.inventoryId, "name": sl.summary, "base": "", "rarity": "Rare", "mods": []})
+    var cleanSlot = sl.inventoryId.toLowerAscii()
+    if cleanSlot.len > 0 and cleanSlot[^1] in {'0'..'9'}: cleanSlot.setLen(cleanSlot.len - 1)
+    case cleanSlot
+    of "helm": cleanSlot = "helmet"
+    of "bodyarmour": cleanSlot = "body"
+    of "weapon1": cleanSlot = "weapon"
+    of "weapon2": cleanSlot = "offhand"
+    of "trinket1": cleanSlot = "charm1"
+    else: discard
+    let nm = if sl.summary.len > 0: sl.summary else: sl.inventoryId
+    itemsArr.add(%*{"slot": cleanSlot, "name": nm, "base": nm, "rarity": "normal", "mods": [], "implicitCount": 0})
   var nodeIds = newJArray()
   for n in tp.nodes: nodeIds.add(%n.id)
   var cls = tp.ascendancy
@@ -1341,15 +1404,15 @@ proc treePlanToFollowJson(tp: TreePlan, idStr = "nim-build"): JsonNode =
     "id": idStr,
     "name": tp.title,
     "className": cls,
-    "ascendancy": tp.ascendancy,
-    "source": {"kind": "paste", "url": tp.link},
+    "ascendancy": "",
+    "source": {"kind": (if ".build" in tp.sourceKind: "maxroll" else: "paste"), "url": tp.link},
     "importedAt": 1797472000000'i64,
     "notes": if tp.author.len > 0: "Autor: " & tp.author else: "",
     "stages": [{
-      "id": "1",
+      "id": "1.1",
       "title": tp.title,
       "level": 1,
-      "levelFrom": 1,
+      "levelFrom": "source",
       "act": nil,
       "userLevel": nil,
       "skipped": false,
@@ -1358,10 +1421,11 @@ proc treePlanToFollowJson(tp: TreePlan, idStr = "nim-build"): JsonNode =
       "tree": {"version": "", "nodes": nodeIds, "set1": [], "set2": []},
       "notes": "",
     }],
+    "pob": nil,
   }
 
-proc loadActiveFollowResponse(st: OverlayState): string =
-  if gFollowStopped:
+proc loadActiveFollowResponse*(st: OverlayState): string =
+  if gFollowStoppedFlag:
     return """{"ok":true,"data":null}"""
   let fDir = followDirPath()
   let cfgFp = appConfigPath()
@@ -1397,7 +1461,7 @@ proc loadActiveFollowResponse(st: OverlayState): string =
       except CatchableError:
         discard
   if st.treePlan.sourceKind == ".build":
-    return """{"ok":true,"data":""" & $treePlanToFollowJson(st.treePlan) & "}"
+    return """{"ok":true,"data":""" & $treePlanToFollowJson(st.treePlan, "nim-build", st.repoRoot) & "}"
   """{"ok":true,"data":null}"""
 
 const MaxWebUiBodyBytes = 4 * 1024 * 1024
@@ -1465,6 +1529,8 @@ proc pollWebUiServer*(srv: var WebUiServer, st: var OverlayState, onAction: WebA
         sendHttpResponse(client, "200 OK", "text/html; charset=utf-8", Poe2KitHtmlPage)
       elif meth == "GET" and urlPath == "/boss-alert":
         sendHttpResponse(client, "200 OK", "text/html; charset=utf-8", BossAlertHtmlPage)
+      elif meth == "GET" and urlPath == "/screen-scan":
+        sendHttpResponse(client, "200 OK", "text/html; charset=utf-8", ScreenScanHtmlPage)
       elif meth == "GET" and urlPath == "/api/state":
         sendHttpResponse(client, "200 OK", "application/json; charset=utf-8", buildUiStateJson(st))
       elif meth == "POST" and urlPath == "/api/hud-state":
@@ -1542,7 +1608,8 @@ proc pollWebUiServer*(srv: var WebUiServer, st: var OverlayState, onAction: WebA
       elif meth == "GET" and urlPath == "/api/follow/active":
         sendHttpResponse(client, "200 OK", "application/json; charset=utf-8", loadActiveFollowResponse(st))
       elif meth == "POST" and urlPath == "/api/follow/stop":
-        gFollowStopped = true
+        gFollowStoppedFlag = true
+        discard setFollowActiveId("")
         sendHttpResponse(client, "200 OK", "application/json; charset=utf-8", """{"ok":true}""")
       elif meth == "POST" and urlPath == "/api/follow/import":
         var outJson = """{"ok":false,"error":"invalid"}"""
@@ -1565,13 +1632,15 @@ proc pollWebUiServer*(srv: var WebUiServer, st: var OverlayState, onAction: WebA
             elif inp.startsWith("{") and "\"passives\"" in inp:
               tp = importPoe2BuildJson(inp, lv)
             if tp.nodes.len > 0:
-              gFollowStopped = false
+              gFollowStoppedFlag = false
               st.treePlan = tp
-              let fj = treePlanToFollowJson(tp, "nim-imported")
-              let fDir = followDirPath()
-              createDir(fDir)
-              writeFile(fDir / "nim-imported.json", $fj)
-              outJson = """{"ok":true,"data":""" & $fj & "}"
+              let fj = treePlanToFollowJson(tp, "nim-imported", st.repoRoot)
+              let fid = fj{"id"}.getStr("nim-imported")
+              if saveFollowBuildFile(fid, fj) and setFollowActiveId(fid):
+                pushEvent("follow:changed", $fj)
+                outJson = """{"ok":true,"data":""" & $fj & "}"
+              else:
+                outJson = """{"ok":false,"error":"persist"}"""
         except CatchableError:
           discard
         sendHttpResponse(client, "200 OK", "application/json; charset=utf-8", outJson)

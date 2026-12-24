@@ -77,3 +77,56 @@
   border-color: var(--copper);
   background: rgba(194, 122, 67, 0.18);
 }
+
+.ai-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 4px 0 6px;
+  padding: 4px 8px;
+  border-radius: 6px;
+  border: 1px solid rgba(194, 122, 67, 0.35);
+  background: rgba(29, 23, 18, 0.9);
+  font-size: 12px;
+}
+
+.ai-badge {
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: rgba(194, 122, 67, 0.22);
+  color: #f4d3a1;
+}
+
+.ai-strip[data-verdict='UPGRADE_URGENTE'] .ai-badge {
+  background: rgba(82, 196, 120, 0.25);
+  color: #8cf0ac;
+}
+
+.ai-strip[data-verdict='BOM_UPGRADE'] .ai-badge {
+  background: rgba(110, 178, 255, 0.22);
+  color: #a6d0ff;
+}
+
+.ai-strip[data-verdict='DESCARTE'] .ai-badge {
+  background: rgba(214, 96, 77, 0.2);
+  color: #f0a497;
+}
+
+.ai-score {
+  font-weight: 600;
+  color: #e8c78b;
+}
+
+.ai-price {
+  color: #d6c8b6;
+}
+
+.ai-aug {
+  width: 100%;
+  color: #a89885;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}

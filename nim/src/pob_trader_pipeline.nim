@@ -15,7 +15,7 @@ const
   NinjaExchangeTypes = [
     "Currency", "Fragments", "Abyss", "UncutGems", "LineageSupportGems",
     "Essences", "SoulCores", "Idols", "Runes", "Ritual", "Expedition",
-    "Delirium", "Breach", "Verisium"
+    "Delirium", "Breach", "Verisium", "Forgemarks"
   ]
   NinjaUniqueTypes = [
     "UniqueWeapons", "UniqueArmours", "UniqueAccessories", "UniqueFlasks",

@@ -68,9 +68,12 @@ cloudflare/twitch-status/README.md
 
 # Nim native edition build/runtime artifacts
 nim/*.exe
+nim/tools/*.exe
+nim/tests/*.exe
 nim/smoke_report.txt
 nim/guia-nim-config.json
 nim/webview2_data/
 nim/scraper_wv2/
 cloudflare/servicos/README.md
 cloudflare/servicos/API.md
+trabalho/

@@ -158,6 +158,7 @@ const Poe2KitHtmlPage* = """<!doctype html>
   </div>
   <div class="tabs">
     <button class="tab active" data-tab="ws">Waystones</button>
+    <button class="tab" data-tab="sell">Vender &amp; MBVM</button>
     <button class="tab" data-tab="trials">Trials</button>
     <button class="tab" data-tab="spirit">Spirit &amp; Gemas</button>
     <button class="tab" data-tab="bosses">Bosses</button>
@@ -191,6 +192,38 @@ const Poe2KitHtmlPage* = """<!doctype html>
         </div>
         <div class="kpis" id="wsKpis" style="margin-bottom:8px;"></div>
         <div id="wsMods"></div>
+      </div>
+    </section>
+
+    <!-- Vender & MBVM-DB -->
+    <section id="tab-sell" class="hidden">
+      <div class="panel" style="margin-bottom:8px;">
+        <h2>Quanto vale para vender (PT-BR → EN + poe.ninja + poe2db)</h2>
+        <div class="row" style="margin-bottom:6px;">
+          <button class="btn" id="btnSellEval">Avaliar Venda</button>
+          <button class="btn sm" id="btnSellClip">Ler Clipboard</button>
+          <button class="btn sm" id="btnSellLive">Consultar Trade API</button>
+        </div>
+        <textarea id="sellText" placeholder="Cole aqui o texto copiado (Ctrl+C) de qualquer item em PT-BR ou EN..."></textarea>
+      </div>
+      <div class="panel" id="sellResult" style="display:none;margin-bottom:8px;">
+        <div class="row" style="justify-content:space-between;margin-bottom:6px;">
+          <strong id="sellTitle" style="color:var(--gold2);"></strong>
+          <span class="pill SAFE" id="sellVerdict">-</span>
+        </div>
+        <div class="kpis" id="sellKpis" style="margin-bottom:6px;"></div>
+        <div id="sellReasons" class="muted" style="line-height:1.45;margin-bottom:6px;"></div>
+        <div class="row" id="sellLinks"></div>
+      </div>
+      <div class="panel">
+        <div class="row" style="justify-content:space-between;margin-bottom:6px;">
+          <h2>Banco MBVM PoE 2 (<span id="mbvmStats">carregando...</span>)</h2>
+        </div>
+        <div class="row" style="margin-bottom:6px;">
+          <input id="mbvmQuery" placeholder="Ex.: Coração de Ming, Fox Idol, Spirit Walker, Allies..." style="flex:1;">
+          <button class="btn sm" id="btnMbvmSearch">Buscar</button>
+        </div>
+        <div id="mbvmResults"></div>
       </div>
     </section>
 
@@ -320,6 +353,60 @@ document.getElementById('btnAnalyzeClip').onclick = async () => {
   const r = await post('/api/poe2/waystone', { text: '', profile: document.getElementById('wsProfile').value });
   renderWaystone(r);
 };
+
+function renderSell(sv) {
+  if (!sv || !sv.ok) {
+    document.getElementById('sellResult').style.display = 'block';
+    document.getElementById('sellTitle').textContent = (sv && sv.error) || 'Item inválido';
+    document.getElementById('sellVerdict').textContent = 'ERRO';
+    document.getElementById('sellVerdict').className = 'pill BRICK';
+    document.getElementById('sellKpis').innerHTML = '';
+    document.getElementById('sellReasons').innerHTML = '';
+    document.getElementById('sellLinks').innerHTML = '';
+    return;
+  }
+  document.getElementById('sellResult').style.display = 'block';
+  const nm = (sv.name_pt && sv.name_en && sv.name_pt !== sv.name_en) ? `${sv.name_pt} (${sv.name_en})` : (sv.name_pt || sv.name_en || '');
+  document.getElementById('sellTitle').textContent = nm;
+  const v = document.getElementById('sellVerdict');
+  v.textContent = sv.sell_verdict || '-';
+  v.className = 'pill ' + (sv.est_exalted >= 25 ? 'SAFE' : (sv.est_exalted >= 2 ? 'A' : (sv.est_exalted >= 0.8 ? 'MEDIUM' : 'CAUTION')));
+  document.getElementById('sellKpis').innerHTML = [
+    ['Exalted', sv.est_exalted + ' Ex'],
+    ['Chaos', sv.est_chaos + ' c'],
+    ['Divine', sv.est_divine + ' Div'],
+    ['Fonte', (sv.source || '-').replace(' (', '<br>(')]
+  ].map(([k,val]) => `<div class="kpi"><div class="lbl">${k}</div><div class="val" style="font-size:12.5px;">${val}</div></div>`).join('');
+  document.getElementById('sellReasons').innerHTML = (sv.reasons || []).map(x => `<div>• ${esc(x)}</div>`).join('') || '<div>Sem observações extras.</div>';
+  let links = '';
+  if (sv.poe2db_url) links += `<a class="btn sm" href="${esc(sv.poe2db_url)}" target="_blank">Abrir poe2db.tw/pt/</a>`;
+  if (sv.trade_search_url) links += `<a class="btn sm" href="${esc(sv.trade_search_url)}" target="_blank">Abrir no Trade (Instant)</a>`;
+  document.getElementById('sellLinks').innerHTML = links;
+}
+
+document.getElementById('btnSellEval').onclick = async () => renderSell(await post('/api/price/sell-value', { itemText: document.getElementById('sellText').value, liveTrade: false }));
+document.getElementById('btnSellClip').onclick = async () => renderSell(await post('/api/price/sell-value', { itemText: '', liveTrade: false }));
+document.getElementById('btnSellLive').onclick = async () => renderSell(await post('/api/price/sell-value', { itemText: document.getElementById('sellText').value, liveTrade: true }));
+
+async function loadMbvmStats() {
+  try {
+    const s = await fetch('/api/poe2/knowledge/stats').then(r=>r.json());
+    if (s && s.ok) {
+      document.getElementById('mbvmStats').textContent = `${s.symbol_count} símbolos · ${s.edge_count} arestas CSR`;
+    }
+  } catch {}
+}
+async function runMbvmSearch() {
+  const q = (document.getElementById('mbvmQuery').value || '').trim();
+  if (!q) return;
+  const r = await fetch('/api/poe2/knowledge/slice?q=' + encodeURIComponent(q) + '&depth=1').then(x=>x.json()).catch(()=>({}));
+  document.getElementById('mbvmResults').innerHTML = (r.items || []).map(it =>
+    `<div class="moditem"><div><strong>${esc(it.pt ? it.pt + ' (' + it.en + ')' : it.en)}</strong> <span class="muted">[${esc(it.category)}]</span><div class="muted">${esc(it.summary || '')}</div></div><a class="btn sm" href="${esc(it.poe2db_url)}" target="_blank">poe2db</a></div>`
+  ).join('') || '<div class="muted">Nenhum resultado no banco MBVM.</div>';
+}
+document.getElementById('btnMbvmSearch').onclick = runMbvmSearch;
+document.getElementById('mbvmQuery').addEventListener('keydown', (e) => { if (e.key === 'Enter') runMbvmSearch(); });
+loadMbvmStats();
 
 function renderTrials() {
   if (!STATE || !STATE.trials) return;

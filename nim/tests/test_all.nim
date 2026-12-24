@@ -1,7 +1,8 @@
 import std/[unittest, os, json, strutils, tables, random, nativesockets, net, uri]
 import ../src/[client_log, campaign, item_parser, regex_engine, trade_client]
 import ../src/[craft_engine, economy_stash, lootfilter, obs_server, tree_overlay, pob_bridge, svg_renderer, instill, live_search, follow_trade, character_import]
-import ../src/[overlay_ui, ipc_handlers, trade_auth]
+import ../src/[overlay_ui, ipc_handlers, trade_auth, poe2_ai_advisor, mbvm_poe2_store, sell_valuator]
+import ../src/[follow_build, webui_server]
 
 const
   RepoRoot = r"e:\SteamLibrary\guia-do-exilado"
@@ -572,3 +573,293 @@ suite "Character Reading, Import Parity & Smart Follow Trade":
     check gAuthCookieHeader == ""
     check gAuthAccount == ""
     check activeTradeCookie("") == ""
+
+suite "Stockfish PoE 2 AI Advisor (0% GPU, P2NN v2)":
+  test "loads P2NN v2, evaluates item score + price tier, compares and builds local trade URL":
+    ensureAdvisorInit(gAdvisor, getCurrentDir())
+    check gAdvisor.nnue.loaded
+    check gAdvisor.nnue.version == 2'u32
+    check gAdvisor.nnue.bytes <= 512 * 1024
+    let goodBoots = "Item Class: Boots\nRarity: Rare\nWind Stride\nRound Sandals\n--------\nEnergy Shield: 110\n--------\nItem Level: 75\n--------\n30% increased Movement Speed\n+82 to maximum Life\n+30% to Fire Resistance\n+28% to Lightning Resistance\n"
+    let badBoots = "Item Class: Boots\nRarity: Magic\nOld Sabatons\n--------\nArmour: 40\n--------\nItem Level: 25\n--------\n+8% to Cold Resistance\n"
+    var prices = initTable[string, float]()
+    prices["divine orb"] = 120.0
+    prices["chaos orb"] = 2.5
+    prices["enfolding dawn"] = 15.0
+    let evGood = gAdvisor.evalItemAdvisor(goodBoots, "Standard", 64, prices)
+    let evBad = gAdvisor.evalItemAdvisor(badBoots, "Standard", 64, prices)
+    check evGood["ok"].getBool()
+    check evGood["nnue_score"].getFloat() > evBad["nnue_score"].getFloat()
+    check evGood["price_source"].getStr() == "nnue"
+    check evGood["est_exalted"].getFloat() > evBad["est_exalted"].getFloat()
+    check "/br/" notin evGood["trade_url"].getStr()
+    check evGood["trade_url"].getStr().startsWith("https://pathofexile2.com/trade/search/poe2/")
+    let cmp = gAdvisor.compareItemsAdvisor(badBoots, goodBoots, 64)
+    check cmp["vencedor"].getStr() == "ITEM_B"
+
+  test "computes budget radar, loot filter rules, and enforces 300s trade cooldown":
+    ensureAdvisorInit(gAdvisor, getCurrentDir())
+    var prices = {"divine orb": 120.0, "chaos orb": 2.5, "enfolding dawn": 12.0}.toTable
+    let b = AiBudgetConfig(exalted: 20.0, chaos: 4.0, divine: 0.0, autoTradeRadar: false, tradeIntervalMin: 15)
+    check abs(budgetTotalExalted(b, 120.0, 2.5) - 30.0) < 0.01
+    let radar = gAdvisor.computeSafeBuyRadar("Standard", 64, b, prices, 120.0, 2.5)
+    check radar["ok"].getBool()
+    check radar["ggg_auto_calls"].getInt() == 0
+    check radar["sugestoes"].len >= 4
+    let rules = buildValueLootFilterRules(prices, 120.0, true)
+    check "Tier 1" in rules
+    check "Sceptres" in rules
+    let cdBlock = checkTradeRadarCooldown(1_000_000'i64, 1_050_000'i64)
+    check not cdBlock.allowed
+    check cdBlock.retryAfterSec >= 249
+    let cdAllow = checkTradeRadarCooldown(1_000_000'i64, 1_305_000'i64)
+    check cdAllow.allowed
+    var st = OverlayState()
+    st.cfg.league = "Standard"
+    st.eco.divineInExalted = 120.0
+    st.eco.priceByName = prices
+    let rState = handleIpcRequest("GET", "/api/poe2/ai/state", "", st, nil)
+    check rState.handled
+    check parseJson(rState.body)["gpu_used"].getBool() == false
+    check parseJson(rState.body)["vram_mb"].getFloat() == 0.0
+    let rLf = handleIpcRequest("POST", "/api/poe2/ai/lootfilter-value", """{"dryRun":true}""", st, nil)
+    check parseJson(rLf.body)["ok"].getBool()
+
+suite "MBVM-DB PoE 2 Knowledge & Sell Valuator":
+  test "loads poe2_knowledge.mbvm8k2 and translates PT-BR <-> EN accurately":
+    let kb = loadPoe2Knowledge(getCurrentDir())
+    check kb.loaded
+    check kb.fromMbvm
+    check kb.symbolCount > 2500
+    check kb.edgeCount > 5000
+    check kb.translatePtToEn("Coração de Ming") == "Ming's Heart"
+    check kb.translatePtToEn("Garra de Hysseg") == "Hysseg's Claw"
+    check kb.translatePtToEn("Conjuração Estrábica") == "Leer Cast"
+    check kb.translatePtToEn("Alvorada Envolvente") == "Enfolding Dawn"
+    check kb.translatePtToEn("Ídolo da Raposa") == "Fox Idol"
+    check kb.translatePtToEn("Fissura de Yix") == "Fixation of Yix"
+    check kb.translatePtToEn("Uivo do Alfa") == "Alpha's Howl"
+    check kb.poe2dbPtUrl("Coração de Ming").startsWith("https://poe2db.tw/pt/")
+    let sl = kb.sliceKnowledge("Coração de Ming", 1)
+    check sl["ok"].getBool()
+    check sl["count"].getInt() >= 1
+    check sl["translated_en"].getStr() == "Ming's Heart"
+
+  test "evaluates sell value for PT-BR Unique, Idol, Rare Amulet and Magic junk":
+    let kb = loadPoe2Knowledge(getCurrentDir())
+    ensureAdvisorInit(gAdvisor, getCurrentDir())
+    var eco = EconomyState(divineInExalted: 120.0)
+    eco.priceByName = {"divine orb": 120.0, "chaos orb": 10.0, "exalted orb": 1.0, "ming's heart": 35.0, "fox idol": 18.0}.toTable
+
+    let mingPt = """Classe do Item: Anéis
+Raridade: Único
+Coração de Ming
+Anel de Ametista
+--------
+Nível do Item: 42
+--------
++12% à Resistência a Dano de Caos (implícito)
+--------
+Ganha 33% do Dano como Dano de Caos Adicional
+Vida máxima reduzida em 20%
+"""
+    let svMing = evaluateSellValue(mingPt, "Standard", 40, kb, gAdvisor, eco, "", false, true)
+    check svMing["ok"].getBool()
+    check svMing["name_en"].getStr() == "Ming's Heart"
+    check svMing["poe2db_url"].getStr().startsWith("https://poe2db.tw/pt/")
+    check abs(svMing["est_exalted"].getFloat() - 35.0) < 0.05
+    check abs(svMing["est_chaos"].getFloat() - 3.5) < 0.05
+    check "VENDER" in svMing["sell_verdict"].getStr()
+
+    let idolPt = """Classe do Item: Moedas Empilháveis
+Raridade: Moeda
+Ídolo da Raposa
+--------
+Nível do Item: 40
+--------
+Cetros: Área de Efeito de Presença aumentada em 50%
+"""
+    let svIdol = evaluateSellValue(idolPt, "Standard", 40, kb, gAdvisor, eco, "", false, true)
+    check svIdol["ok"].getBool()
+    check svIdol["name_en"].getStr() == "Fox Idol"
+    check svIdol["is_consumable"].getBool()
+
+    let goodAmuPt = """Classe do Item: Amuletos
+Raridade: Raro
+Colar da Tempestade
+Amuleto Solar
+--------
+Nível do Item: 46
+--------
++14 de Espírito (implícito)
+--------
++2 para o Nível de todas as Habilidades de Lacaio
++40 de Espírito
++65 de Vida máxima
++30% à Resistência a Dano de Fogo
++28% à Resistência a Dano de Frio
+"""
+    let svAmu = evaluateSellValue(goodAmuPt, "Standard", 46, kb, gAdvisor, eco, "", false, true)
+    check svAmu["ok"].getBool()
+    check svAmu["est_exalted"].getFloat() >= 5.0
+    check "VENDER" in svAmu["sell_verdict"].getStr()
+
+    let junkPt = """Classe do Item: Botas
+Raridade: Mágico
+Botas Velhas
+--------
+Nível do Item: 12
+--------
++5% à Resistência a Dano de Frio
+"""
+    let svJunk = evaluateSellValue(junkPt, "Standard", 46, kb, gAdvisor, eco, "", false, true)
+    check svJunk["ok"].getBool()
+    check svJunk["est_exalted"].getFloat() < svAmu["est_exalted"].getFloat()
+
+  test "IPC routes /api/price/sell-value and /api/poe2/knowledge/* work":
+    var st = OverlayState(repoRoot: getCurrentDir())
+    st.cfg.league = "Standard"
+    st.eco.divineInExalted = 120.0
+    st.eco.priceByName = {"divine orb": 120.0, "chaos orb": 10.0, "ming's heart": 30.0}.toTable
+    let rStats = handleIpcRequest("GET", "/api/poe2/knowledge/stats", "", st, nil)
+    check rStats.handled
+    let sj = parseJson(rStats.body)
+    check sj["ok"].getBool()
+    check sj["from_mbvm"].getBool()
+    check sj["symbol_count"].getInt() > 2500
+
+    let rSlice = handleIpcRequest("GET", "/api/poe2/knowledge/slice?q=Ming&depth=1", "", st, nil)
+    check rSlice.handled
+    let slj = parseJson(rSlice.body)
+    check slj["ok"].getBool()
+    check slj["count"].getInt() >= 1
+
+    let bodySv = $(%*{"itemText": "Classe do Item: Anéis\nRaridade: Único\nCoração de Ming\nAnel de Ametista\n--------\nNível do Item: 42\n", "skipNetwork": true})
+    let rSv = handleIpcRequest("POST", "/api/price/sell-value", bodySv, st, nil)
+    check rSv.handled
+    let svj = parseJson(rSv.body)
+    check svj["ok"].getBool()
+    check svj["name_en"].getStr() == "Ming's Heart"
+    check abs(svj["est_exalted"].getFloat() - 30.0) < 0.05
+
+  test "ninjaRatesToExalted converts divine/chaos/exalted primary correctly":
+    let jDiv = %*{"primary": "divine", "rates": {"exalted": 140.0, "chaos": 14.0}}
+    check abs(ninjaRatesToExalted(jDiv, 100.0, 10.0) - 140.0) < 0.01
+    let jCh = %*{"primary": "chaos", "rates": {"exalted": 9.5}}
+    check abs(ninjaRatesToExalted(jCh, 100.0, 10.0) - 9.5) < 0.01
+    let jEx = %*{"primary": "exalted", "rates": {}}
+    check abs(ninjaRatesToExalted(jEx, 100.0, 10.0) - 1.0) < 0.01
+
+suite "Follow .build Rich Conversion & Active Persistence":
+  test "converts real .build into rich multi-stage Follow JSON":
+    let realBuildPath = "d:\\Minion Army Spirit Walker Leveling and E - Campaign Crossbow.build"
+    if fileExists(realBuildPath):
+      let raw = readFile(realBuildPath)
+      let fj = convertBuildToFollowJson(raw, RepoRoot, "nim-imported")
+      check fj != nil
+      check fj["format"].getInt() == 1
+      check fj["id"].getStr() == "nim-imported"
+      check fj["className"].getStr() == "Huntress"
+      check fj["source"]["kind"].getStr() == "maxroll"
+      check fj["stages"].len() >= 4
+      let stage0 = fj["stages"][0]
+      check stage0["level"].getInt() == 1
+      check stage0["groups"].len() == 2
+      var slots = initTable[string, int]()
+      for it in stage0["items"]:
+        slots[it["slot"].getStr()] = slots.getOrDefault(it["slot"].getStr()) + 1
+      check slots.getOrDefault("belt") == 1
+      check slots.getOrDefault("helmet") == 1
+      check slots.getOrDefault("weapon") == 1
+      check slots.getOrDefault("offhand") == 1
+      check slots.getOrDefault("flask1") == 1
+      check slots.getOrDefault("flask2") == 1
+      check slots.getOrDefault("charm1") == 1
+      check stage0["items"].len() == 13
+      let stage2 = fj["stages"][2]
+      check stage2["level"].getInt() == 8
+      check stage2["groups"].len() == 5
+      # Skill catalog resolution (id/tail): Crossbow Shot + Multishot I support.
+      var foundCrossbow = false
+      for g in stage2["groups"]:
+        let gm0 = g["gems"][0]
+        if gm0["gameId"].getStr() == "Metadata/Items/Gem/SkillGemPlayerDefaultCrossbow":
+          foundCrossbow = true
+          check gm0["name"].getStr() == "Crossbow Shot"
+          check gm0["support"].getBool() == false
+          check g["gems"].len() >= 2
+      check foundCrossbow
+
+  test "maps numeric tree nodes, uniques and non-priority item mods":
+    let sample = """{
+      "name": "Unique Sample", "author": "tester",
+      "link": "https://maxroll.gg/poe2/planner/abc123", "ascendancy": "Huntress2",
+      "passives": [
+        {"id": "101", "level_interval": [1, 5]},
+        {"id": "205", "level_interval": [6, 100]}
+      ],
+      "skills": [{"id": "Metadata/Items/Gems/SkillGemWhirlingSlash", "level_interval": [1, 100],
+        "support_skills": [{"id": "Metadata/Items/Gems/SupportGemScattershot", "level_interval": [1, 100]}]}],
+      "inventory_slots": [
+        {"inventory_id": "Helm1", "level_interval": [1, 100], "additional_text": "Bramblejack\n+10 to maximum Life"},
+        {"inventory_id": "Flask1", "level_interval": [1, 100], "additional_text": "Grand Life Flask"},
+        {"inventory_id": "Flask1", "level_interval": [1, 100], "additional_text": "Giant Mana Flask"}
+      ]
+    }"""
+    let fj = convertBuildToFollowJson(sample, RepoRoot, "nim-sample")
+    check fj["stages"].len() == 2
+    let s0 = fj["stages"][0]
+    check s0["tree"]["nodes"].len() == 1
+    check s0["tree"]["nodes"][0].getInt() == 101
+    check fj["stages"][1]["tree"]["nodes"].len() == 2
+    check s0["items"].len() == 3
+    let helm = s0["items"][0]
+    check helm["slot"].getStr() == "helmet"
+    check helm["rarity"].getStr() == "unique"
+    check helm["name"].getStr() == "Bramblejack"
+    check helm["base"].getStr() == "Rusted Cuirass"
+    check helm["mods"].len() == 1
+    check helm["mods"][0].getStr() == "+10 to maximum Life"
+    check s0["items"][1]["slot"].getStr() == "flask1"
+    check s0["items"][2]["slot"].getStr() == "flask2"
+    let gm = s0["groups"][0]["gems"]
+    check gm[0]["name"].getStr() == "Whirling Slash"
+    check gm[1]["name"].getStr() == "Multishot I"
+    check gm[1]["support"].getBool() == true
+
+  test "from-profile persists active file and config, and active load serves it":
+    let oldApp = getEnv("APPDATA")
+    let tmpApp = getTempDir() / ("gde_follow_test_" & $getCurrentProcessId())
+    createDir(tmpApp)
+    putEnv("APPDATA", tmpApp)
+    defer:
+      if oldApp.len > 0: putEnv("APPDATA", oldApp)
+      else: delEnv("APPDATA")
+      try: removeDir(tmpApp)
+      except CatchableError: discard
+    var st: OverlayState
+    st.repoRoot = RepoRoot
+    let realBuildPath = "d:\\Minion Army Spirit Walker Leveling and E - Campaign Crossbow.build"
+    if fileExists(realBuildPath):
+      st.treePlan = loadPoe2BuildFile(realBuildPath, 200)
+      check st.treePlan.rawBuild.len > 0
+      let cb = proc(tp: TreePlan, idStr, repoRoot: string): JsonNode =
+        treePlanToFollowJson(tp, idStr, repoRoot)
+      let res = handleIpcRequest("POST", "/api/follow/from-profile", "{}", st, cb)
+      check res.handled
+      let body = parseJson(res.body)
+      check body["ok"].getBool()
+      check body["data"]["id"].getStr() == "nim-profile"
+      check body["data"]["stages"].len() >= 4
+      let cfgPath = tmpApp / "guia-do-exilado" / "config.json"
+      check fileExists(cfgPath)
+      let cfg = parseFile(cfgPath)
+      check cfg["follow"]["activeId"].getStr() == "nim-profile"
+      let fp = tmpApp / "guia-do-exilado" / "follow" / "nim-profile.json"
+      check fileExists(fp)
+      check parseFile(fp)["stages"].len() == body["data"]["stages"].len()
+      check findActiveFollowFile() == fp
+      let active = parseJson(loadActiveFollowResponse(st))
+      check active["ok"].getBool()
+      check active["data"]["id"].getStr() == "nim-profile"
+      check active["data"]["stages"].len() == body["data"]["stages"].len()

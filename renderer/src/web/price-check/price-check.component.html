@@ -12,6 +12,17 @@
     @if (state.plan(); as p) {
       <app-item-title />
 
+      @if (aiEval(); as ai) {
+        <div class="ai-strip" [attr.data-verdict]="ai.veredito">
+          <span class="ai-badge">{{ ai.veredito.replace('_', ' ') }}</span>
+          <span class="ai-score">{{ ai.nnue_score }}/100</span>
+          <span class="ai-price">{{ ai.price_label }}</span>
+          @if (ai.sugestao_augment) {
+            <span class="ai-aug" [title]="ai.sugestao_augment">{{ ai.sugestao_augment }}</span>
+          }
+        </div>
+      }
+
       @if (p.mode === 'bulk' && p.bulk) {
         <app-exchange-header />
       }

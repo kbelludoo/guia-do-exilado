@@ -4,7 +4,7 @@
 import std/[os, strutils, times, json, random, tables]
 import win32, config, client_log, campaign, item_parser, regex_engine
 import craft_engine, economy_stash, lootfilter, obs_server, tree_overlay, pob_bridge, pob_lua_host, trade_auth
-import svg_renderer, instill, live_search, overlay_ui, overlay_windows, ipc_handlers, webui_server, webview2_host, poe2_tactical
+import svg_renderer, instill, live_search, overlay_ui, overlay_windows, ipc_handlers, webui_server, webview2_host, poe2_tactical, poe2_ai_advisor, sell_valuator
 
 const
   AppVersion* = "0.9.4-nim.7"
@@ -48,6 +48,7 @@ const
   ActTreePanRight = 23
   ActTogglePoe2Kit = 24
   ActScanWaystone = 25
+  ActScanScreen = 26
   ActQuickRegex1 = 100
 
 var
@@ -323,6 +324,8 @@ proc kbHookProc(code: int32, wp: WPARAM, lp: LPARAM): LRESULT {.stdcall.} =
           discard PostMessageW(targetHwnd, WM_APP_ACTION, WPARAM(ActToggleLive), 0); return 1
         elif vk == ord('W') and alt and not ctrl and not shift:
           discard PostMessageW(targetHwnd, WM_APP_ACTION, WPARAM(ActScanWaystone), 0); return 1
+        elif vk == ord('E') and ctrl and shift and not alt:
+          discard PostMessageW(targetHwnd, WM_APP_ACTION, WPARAM(ActScanScreen), 0); return 1
         elif vk == VK_D and ctrl and alt:
           discard PostMessageW(targetHwnd, WM_APP_ACTION, WPARAM(ActPriceCheckLocked), 0); return 1
         elif vk == VK_D and ctrl and not alt:
@@ -622,6 +625,13 @@ proc dispatchHudAction(act: int) =
     gLastWaystoneJson = $ws
     showOverlay(ovPoe2Kit, closeOthers = false)
     pushEvent("poe2:waystone", gLastWaystoneJson)
+  of ActScanScreen:
+    if gOverlays[ovScreenScan].visible:
+      hideOverlay(ovScreenScan)
+    else:
+      discard grabItemFromGameOrClip()
+      discard runScreenScanNow(gState, runOcr = true)
+      showOverlay(ovScreenScan, closeOthers = false)
   of ActToggleMacros:
     toggleOverlay(ovMacros)
     if gOverlays[ovMacros].visible:
@@ -675,6 +685,11 @@ proc dispatchHudAction(act: int) =
     let it = grabItemFromGameOrClip()
     showOverlay(ovPrice)
     pushEvent("price:show", $(%*{"text": it.rawText, "locked": (act == ActPriceCheckLocked), "token": GetTickCount64(), "maxHeight": 640}))
+    if it.valid:
+      ensurePoe2Kb(gState.repoRoot)
+      ensureAdvisorInit(gAdvisor, gState.repoRoot)
+      let sv = evaluateSellValue(it.rawText, gState.cfg.league, max(1, gState.progress.characterLevel), gPoe2Kb, gAdvisor, gState.eco, "", false, true)
+      pushEvent("price:sell-value", $sv)
   of ActCompareItem:
     let cand = grabItemFromGameOrClip()
     let v = compareItems(gState.equippedItem, cand)
@@ -1030,6 +1045,7 @@ proc main() =
     runSmokeTest(buildFileOverride)
     quit(0)
 
+  discard enablePerMonitorDpiAwareness()
   let hMutex = CreateMutexW(nil, 1, newWideCString(AppMutexName))
   if hMutex == nil or GetLastError() == ERROR_ALREADY_EXISTS:
     if hMutex != nil: discard CloseHandle(hMutex)

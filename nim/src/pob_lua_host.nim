@@ -437,3 +437,48 @@ proc dispatchTraderRpc*(h: var PobLuaHost, methodName, paramsJson: string): tupl
     return (true, outStr, "")
   finally:
     try: setCurrentDir(prevCwd) except CatchableError: discard
+
+proc loadCustomLuaScript*(h: var PobLuaHost, scriptPath: string): bool =
+  ## Loads an auxiliary Lua script inside the booted PoB2 VM (programPath cwd).
+  if not h.booted or h.L == nil:
+    h.lastError = "POB2_MISSING"
+    return false
+  if not fileExists(scriptPath):
+    h.lastError = "Script Lua nao encontrado: " & scriptPath
+    return false
+  let prevCwd = getCurrentDir()
+  try:
+    setCurrentDir(h.programPath)
+    if not h.execFileInLua(scriptPath): return false
+  finally:
+    try: setCurrentDir(prevCwd) except CatchableError: discard
+  h.lastUsedMs = GetTickCount64()
+  true
+
+proc dispatchCustomLuaRpc*(h: var PobLuaHost, globalFn, methodName, paramsJson: string): tuple[ok: bool, rawJson, error: string] =
+  ## Dispatches JSON RPC directly to a custom global Lua function (e.g. `sf_dispatch`).
+  if not h.booted or h.L == nil:
+    return (false, "", if h.lastError.len > 0: h.lastError else: "POB2_MISSING")
+  h.lastUsedMs = GetTickCount64()
+  inc h.reqId
+  var pNode: JsonNode
+  try: pNode = parseJson(paramsJson)
+  except CatchableError: pNode = newJObject()
+  let reqStr = $(%*{"id": h.reqId, "method": methodName, "params": pNode})
+  let prevCwd = getCurrentDir()
+  try:
+    setCurrentDir(h.programPath)
+    h.fnSetTop(h.L, 0)
+    h.fnGetField(h.L, LUA_GLOBALSINDEX, globalFn.cstring)
+    h.fnPushLString(h.L, reqStr.cstring, uint(reqStr.len))
+    if h.fnPCall(h.L, 1, 1, 0) != 0:
+      let errMsg = h.readTopString()
+      h.fnSetTop(h.L, 0)
+      h.lastError = errMsg
+      return (false, "", errMsg)
+    let outStr = h.readTopString()
+    h.fnSetTop(h.L, 0)
+    h.lastUsedMs = GetTickCount64()
+    return (true, outStr, "")
+  finally:
+    try: setCurrentDir(prevCwd) except CatchableError: discard

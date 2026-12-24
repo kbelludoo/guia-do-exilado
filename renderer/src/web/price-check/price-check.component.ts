@@ -16,6 +16,14 @@ import { PriceService } from './trade/price.service';
 import { TradeBulkComponent } from './trade/trade-bulk.component';
 import { TradeListingComponent } from './trade/trade-listing.component';
 
+interface AiEvalSummary {
+  veredito: string;
+  nnue_score: number;
+  price_label: string;
+  price_source: string;
+  sugestao_augment: string;
+}
+
 // The window only queries when the player presses the hotkey or "Search".
 @Component({
   selector: 'app-price-check',
@@ -49,14 +57,18 @@ export class PriceCheckComponent implements AfterViewInit, OnDestroy {
   protected readonly entering = signal(false);
   // Check waiting to be shown: it shows as soon as the item is read (filters on screen, offers still loading).
   private readonly waiting = signal(0);
+  // Instant CPU-only Stockfish NNUE evaluation (0% GPU, 0 GGG calls).
+  protected readonly aiEval = signal<AiEvalSummary | null>(null);
 
   constructor() {
     document.body.classList.add('hud-mode');
     this.unsub = bridge.price.onShow((p) => {
       this.entering.set(false);
+      this.aiEval.set(null);
       if (p.maxHeight) (this.host.nativeElement as HTMLElement).style.setProperty('--card-max-h', `${p.maxHeight}px`);
       this.waiting.set(p.token);
       void this.state.start(p.text);
+      void this.fetchAiEval(p.text);
     });
     effect(() => {
       const token = this.waiting();
@@ -71,6 +83,30 @@ export class PriceCheckComponent implements AfterViewInit, OnDestroy {
   ngAfterViewInit(): void {
     this.ro = new ResizeObserver(() => this.sendSize());
     this.ro.observe(this.host.nativeElement as HTMLElement);
+  }
+
+  private async fetchAiEval(text: string): Promise<void> {
+    if (!text || text.trim().length < 10) return;
+    try {
+      const r = await fetch('/api/poe2/ai/eval-item', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ itemText: text }),
+      });
+      if (!r.ok) return;
+      const js = await r.json();
+      if (js?.ok) {
+        this.aiEval.set({
+          veredito: String(js.veredito || 'LATERAL'),
+          nnue_score: Number(js.nnue_score || 0),
+          price_label: String(js.price_label || ''),
+          price_source: String(js.price_source || 'nnue'),
+          sugestao_augment: String(js.sugestao_augment || ''),
+        });
+      }
+    } catch {
+      // Silent fallback outside the Nim backend.
+    }
   }
 
   private sendSize(): void {

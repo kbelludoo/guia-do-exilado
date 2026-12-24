@@ -1,6 +1,6 @@
 ## Trade API and poe.ninja WinHTTP client with GGG RateGate compliance.
 
-import std/[json, strutils, times, tables]
+import std/[json, strutils, times, tables, math, os]
 import win32, item_parser, trade_site
 
 type
@@ -115,19 +115,21 @@ proc syncFromHeaders*(g: var RateGate, rawHeaders: string, nowMs = nowEpochMs())
           for i in g.rules.len ..< parsed.len:
             g.rules.add(parsed[i])
 
-proc buildTradeQuery*(item: ParsedItem): JsonNode =
+proc buildTradeQuery*(item: ParsedItem, enName = "", enBaseType = ""): JsonNode =
+  let qName = if enName.len > 0: enName else: item.name
+  let qBase = if enBaseType.len > 0: enBaseType else: item.baseType
   var queryObj = %*{
     "status": {"option": "securable"},
     "stats": [{"type": "and", "filters": []}],
   }
-  if item.rarity == irUnique and item.name.len > 0:
-    queryObj["name"] = %item.name
-    if item.baseType.len > 0 and item.baseType != item.name:
-      queryObj["type"] = %item.baseType
-  elif item.baseType.len > 0 and item.rarity in [irNormal, irMagic, irRare, irCurrency]:
-    queryObj["type"] = %item.baseType
-  elif item.name.len > 0:
-    queryObj["term"] = %item.name
+  if item.rarity == irUnique and qName.len > 0:
+    queryObj["name"] = %qName
+    if qBase.len > 0 and qBase != qName:
+      queryObj["type"] = %qBase
+  elif qBase.len > 0 and item.rarity in [irNormal, irMagic, irRare, irCurrency]:
+    queryObj["type"] = %qBase
+  elif qName.len > 0:
+    queryObj["term"] = %qName
 
   if item.waystoneTier > 0:
     queryObj["filters"] = %*{
@@ -155,12 +157,14 @@ proc encodeUrlComponent(s: string): string =
       result.add(Hex[int(b shr 4)])
       result.add(Hex[int(b and 0xF)])
 
-proc checkItemPrice*(item: ParsedItem, league: string, lang: string, tradeCookie = ""): PriceCheckResult =
+proc checkItemPrice*(item: ParsedItem, league: string, lang: string, tradeCookie = "", enName = "", enBaseType = ""): PriceCheckResult =
   if not item.valid:
     result.error = "Nenhum item válido encontrado na área de transferência."
     return
 
-  let cacheKey = $item.rarity & "|" & item.name & "|" & item.baseType & "|" & $item.waystoneTier & "|" & league
+  let qName = if enName.len > 0: enName else: item.name
+  let qBase = if enBaseType.len > 0: enBaseType else: item.baseType
+  let cacheKey = $item.rarity & "|" & qName & "|" & qBase & "|" & $item.waystoneTier & "|" & league
   let nowMs = nowEpochMs()
   if cacheKey in priceCache:
     let cached = priceCache[cacheKey]
@@ -173,7 +177,7 @@ proc checkItemPrice*(item: ParsedItem, league: string, lang: string, tradeCookie
     return
 
   let host = TradeSiteHost
-  let payload = $buildTradeQuery(item)
+  let payload = $buildTradeQuery(item, qName, qBase)
   let path = TradeApiPrefix & "/search/poe2/" & encodeUrlComponent(league)
   var hdrs = "Content-Type: application/json\r\nAccept: application/json\r\n" & TradeEnHeaders
   if tradeCookie.len > 0:
@@ -247,3 +251,368 @@ proc checkItemPrice*(item: ParsedItem, league: string, lang: string, tradeCookie
       result.error = "Fetch HTTP " & $fResp.statusCode
   except CatchableError as e:
     result.error = "Falha ao ler JSON do trade: " & e.msg
+
+type
+  TradeStatEntry* = object
+    id*: string
+    text*: string
+    norm*: string
+    cat*: string
+
+  MatchedMod* = object
+    text*: string
+    statId*: string
+    value*: float
+    hasNumber*: bool
+    isImplicit*: bool
+    enabled*: bool
+
+const
+  StatsCacheTtlSec = 24 * 60 * 60'i64
+
+proc normalizeModKey*(s: string): string =
+  ## Normaliza texto de mod (PT-BR ou EN) removendo acentos, substituindo números por `#`.
+  var stripped = newStringOfCap(s.len)
+  var i = 0
+  while i < s.len:
+    let b = uint8(s[i])
+    if b == 0xC3'u8 and i + 1 < s.len:
+      let b2 = uint8(s[i + 1])
+      case b2
+      of 0xA0..0xA5, 0x80..0x85: stripped.add('a')
+      of 0xA7, 0x87: stripped.add('c')
+      of 0xA8..0xAB, 0x88..0x8B: stripped.add('e')
+      of 0xAC..0xAF, 0x8C..0x8F: stripped.add('i')
+      of 0xB1, 0x91: stripped.add('n')
+      of 0xB2..0xB6, 0x92..0x96: stripped.add('o')
+      of 0xB9..0xBC, 0x99..0x9C: stripped.add('u')
+      else: stripped.add(s[i]); stripped.add(s[i + 1])
+      i += 2
+      continue
+    stripped.add(s[i])
+    inc i
+
+  var cleaned = stripped.toLowerAscii()
+    .replace("(implicit)", "")
+    .replace("(implícito)", "")
+    .replace("(implicito)", "")
+    .replace("(augmented)", "")
+    .replace("(aumentado)", "")
+    .replace("(rune)", "")
+    .replace("(enchant)", "")
+    .replace("(crafted)", "")
+    .replace("–", "-")
+    .strip()
+
+  result = newStringOfCap(cleaned.len)
+  i = 0
+  var lastSpace = true
+  while i < cleaned.len:
+    let c = cleaned[i]
+    if c.isDigit or (c == '-' and i + 1 < cleaned.len and cleaned[i + 1].isDigit):
+      if c == '-': inc i
+      while i < cleaned.len and (cleaned[i].isDigit or cleaned[i] == '.'):
+        inc i
+      if i < cleaned.len and cleaned[i] == '-' and i + 1 < cleaned.len and cleaned[i + 1].isDigit:
+        inc i
+        while i < cleaned.len and (cleaned[i].isDigit or cleaned[i] == '.'):
+          inc i
+      result.add('#')
+      lastSpace = false
+      continue
+    elif c == '(' or c == ')' or c == '+' or c == ',':
+      inc i
+      continue
+    elif c in {' ', '\t', '\r', '\n'}:
+      if not lastSpace:
+        result.add(' ')
+        lastSpace = true
+      inc i
+      continue
+    else:
+      result.add(c)
+      lastSpace = false
+      inc i
+  result = result.strip()
+
+proc extractFirstModNumber*(s: string): tuple[found: bool, val: float] =
+  var clean = s.replace("–", "-").replace("(implicit)", "").replace("(implícito)", "")
+  var i = 0
+  while i < clean.len:
+    if clean[i].isDigit:
+      var j = i
+      while j < clean.len and (clean[j].isDigit or clean[j] == '.'):
+        inc j
+      try:
+        let v1 = parseFloat(clean[i ..< j])
+        if j < clean.len and clean[j] == '-' and j + 1 < clean.len and clean[j + 1].isDigit:
+          var k = j + 1
+          while k < clean.len and (clean[k].isDigit or clean[k] == '.'):
+            inc k
+          let v2 = parseFloat(clean[j + 1 ..< k])
+          return (true, (v1 + v2) * 0.5)
+        return (true, v1)
+      except CatchableError:
+        discard
+      i = j
+    else:
+      inc i
+  (false, 0.0)
+
+proc trade2CategoryForItemClass*(itemClass: string): string =
+  ## Mapeia `Item Class` / `Classe do Item` (EN e PT-BR) para a categoria oficial do Trade2.
+  let k = normalizeModKey(itemClass)
+  case k
+  of "daggers", "dagger", "adagas", "adaga": "weapon.dagger"
+  of "claws", "claw", "garras", "garra": "weapon.claw"
+  of "one hand swords", "one hand sword", "espadas de uma mao": "weapon.onesword"
+  of "one hand axes", "one hand axe", "machados de uma mao": "weapon.oneaxe"
+  of "one hand maces", "one hand mace", "macas de uma mao": "weapon.onemace"
+  of "spears", "spear", "lancas", "lanca": "weapon.spear"
+  of "flails", "flail", "manguais", "mangual": "weapon.flail"
+  of "two hand swords", "two hand sword", "espadas de duas maos": "weapon.twosword"
+  of "two hand axes", "two hand axe", "machados de duas maos": "weapon.twoaxe"
+  of "two hand maces", "two hand mace", "macas de duas maos": "weapon.twomace"
+  of "quarterstaves", "quarterstaff", "cajados de combate", "bastoes de guerra": "weapon.warstaff"
+  of "talismans", "talisman", "talismas", "talisma": "weapon.talisman"
+  of "bows", "bow", "arcos", "arco": "weapon.bow"
+  of "crossbows", "crossbow", "bestas", "besta": "weapon.crossbow"
+  of "wands", "wand", "varinhas", "varinha": "weapon.wand"
+  of "sceptres", "sceptre", "cetros", "cetro": "weapon.sceptre"
+  of "staves", "staff", "cajados", "cajado": "weapon.staff"
+  of "traps", "trap", "trap tool", "armadilhas", "armadilha": "weapon.trap"
+  of "fishing rods", "varas de pesca": "weapon.rod"
+  of "helmets", "helmet", "elmos", "elmo", "capacetes", "capacete": "armour.helmet"
+  of "body armours", "body armour", "armaduras", "armadura", "peitorais", "peitoral": "armour.chest"
+  of "gloves", "luvas": "armour.gloves"
+  of "boots", "socketless boots", "botas": "armour.boots"
+  of "quivers", "quiver", "aljavas", "aljava": "armour.quiver"
+  of "shields", "shield", "escudos", "escudo": "armour.shield"
+  of "bucklers", "buckler", "broqueis", "broquel": "armour.buckler"
+  of "foci", "focus", "focos", "foco": "armour.focus"
+  of "amulets", "amulet", "amuletos", "amuleto": "accessory.amulet"
+  of "rings", "ring", "aneis", "anel": "accessory.ring"
+  of "belts", "belt", "cintos", "cinto": "accessory.belt"
+  of "jewels", "jewel", "joias", "joia": "jewel"
+  of "life flasks", "mana flasks", "flasks", "flask", "frascos", "frasco": "flask"
+  of "charms", "charm", "patuas", "patua", "amuletos de cinto": "charm"
+  of "tablets", "tablet", "tabuas", "tabua": "tablet"
+  of "waystones", "pedras-guia", "pedra-guia": "map.waystone"
+  else: ""
+
+proc parseStatsJsonIntoTable(rawJson: string): Table[string, string] =
+  result = initTable[string, string]()
+  try:
+    let j = parseJson(rawJson)
+    let groups = j{"result"}
+    if groups == nil or groups.kind != JArray: return
+    for grp in groups:
+      let entries = grp{"entries"}
+      if entries == nil or entries.kind != JArray: continue
+      for e in entries:
+        let id = e{"id"}.getStr("")
+        let txt = e{"text"}.getStr("")
+        if id.len == 0 or txt.len == 0: continue
+        let key = normalizeModKey(txt)
+        if key.len > 0 and not result.hasKey(key):
+          result[key] = id
+  except CatchableError:
+    discard
+
+proc fetchTradeStatsHost(host, path, cacheFile: string, forceRefresh = false): Table[string, string] =
+  result = initTable[string, string]()
+  let nowSec = int64(epochTime())
+  if not forceRefresh and fileExists(cacheFile):
+    try:
+      let info = getFileInfo(cacheFile)
+      if (nowSec - info.lastWriteTime.toUnix()) < StatsCacheTtlSec:
+        let j = parseJson(readFile(cacheFile))
+        if j.kind == JObject:
+          for k, v in j:
+            result[k] = v.getStr("")
+          if result.len > 0:
+            return
+    except CatchableError:
+      discard
+
+  let resp = httpRequest("GET", host, path, "Accept: application/json\r\n", "", 10000)
+  if resp.error.len == 0 and resp.statusCode == 200 and resp.body.len > 10:
+    result = parseStatsJsonIntoTable(resp.body)
+    if result.len > 0:
+      try:
+        createDir(cacheFile.parentDir())
+        var obj = newJObject()
+        for k, v in result:
+          obj[k] = %v
+        writeFile(cacheFile, $obj)
+      except CatchableError:
+        discard
+
+proc fetchTradeStatsPt*(cacheDir: string, forceRefresh = false): Table[string, string] =
+  ## Carrega tabela oficial de stats em português (`br.pathofexile.com/api/trade2/data/stats`, cache 24h).
+  fetchTradeStatsHost("br.pathofexile.com", "/api/trade2/data/stats", cacheDir / "trade_stats_pt.json", forceRefresh)
+
+proc fetchTradeStatsEn*(cacheDir: string, forceRefresh = false): Table[string, string] =
+  ## Carrega tabela oficial de stats em inglês (`pathofexile2.com/api/trade/data/stats`, cache 24h).
+  fetchTradeStatsHost(TradeSiteHost, TradeApiPrefix & "/data/stats", cacheDir / "trade_stats_en.json", forceRefresh)
+
+proc parseItemModsForCustomSearch*(item: ParsedItem, statsPt, statsEn: Table[string, string]): seq[MatchedMod] =
+  ## Extrai mods implícitos e explícitos do item e resolve o `statId` oficial em PT-BR ou EN.
+  proc resolveLine(line: string, isImp: bool): MatchedMod =
+    let clean = line.strip()
+    let norm = normalizeModKey(clean)
+    var sid = ""
+    if item.lang == "pt":
+      sid = statsPt.getOrDefault(norm, "")
+      if sid.len == 0: sid = statsEn.getOrDefault(norm, "")
+    else:
+      sid = statsEn.getOrDefault(norm, "")
+      if sid.len == 0: sid = statsPt.getOrDefault(norm, "")
+    # Tenta preferência por prefixo implicit/explicit quando houver match
+    if sid.len == 0 and isImp:
+      sid = statsPt.getOrDefault(norm, statsEn.getOrDefault(norm, ""))
+    let (hasN, v) = extractFirstModNumber(clean)
+    MatchedMod(
+      text: clean,
+      statId: sid,
+      value: v,
+      hasNumber: hasN,
+      isImplicit: isImp,
+      enabled: sid.len > 0
+    )
+
+  for ln in item.implicits:
+    if ln.strip().len > 0:
+      result.add(resolveLine(ln, true))
+  for ln in item.explicits:
+    if ln.strip().len > 0:
+      result.add(resolveLine(ln, false))
+
+proc buildCustomTradeQuery*(item: ParsedItem, mods: seq[MatchedMod], pct: int, enName = "", enBaseType = ""): JsonNode =
+  ## Monta query oficial do Trade2 usando apenas mods selecionados com slider `pct` (ex.: 80%).
+  let qName = if enName.len > 0: enName else: item.name
+  let qBase = if enBaseType.len > 0: enBaseType else: item.baseType
+  let clampedPct = clamp(pct, 0, 100)
+  var statFilters = newJArray()
+  for m in mods:
+    if not m.enabled or m.statId.len == 0: continue
+    var f = %*{"id": m.statId}
+    if m.hasNumber and m.value > 0.0 and clampedPct > 0:
+      let minVal = floor(m.value * float(clampedPct) / 100.0)
+      if minVal > 0.0:
+        f["value"] = %*{"min": int(minVal)}
+    statFilters.add(f)
+
+  var queryObj = %*{
+    "status": {"option": "securable"},
+    "stats": [{"type": "and", "filters": statFilters}]
+  }
+  if item.rarity == irUnique and qName.len > 0:
+    queryObj["name"] = %qName
+    if qBase.len > 0 and qBase != qName:
+      queryObj["type"] = %qBase
+  elif item.rarity in [irNormal, irMagic, irRare]:
+    let catOpt = trade2CategoryForItemClass(item.itemClass)
+    if catOpt.len > 0:
+      queryObj["filters"] = %*{
+        "type_filters": {
+          "filters": {
+            "category": {"option": catOpt}
+          }
+        }
+      }
+    elif qBase.len > 0:
+      queryObj["type"] = %qBase
+  elif qBase.len > 0:
+    queryObj["type"] = %qBase
+
+  if item.waystoneTier > 0:
+    if not queryObj.hasKey("filters"):
+      queryObj["filters"] = newJObject()
+    queryObj["filters"]["map_filters"] = %*{"filters": {"map_tier": {"min": item.waystoneTier}}}
+
+  %*{"query": queryObj, "sort": {"price": "asc"}}
+
+proc searchCustomTrade*(
+  item: ParsedItem,
+  mods: seq[MatchedMod],
+  pct: int,
+  league, tradeCookie: string,
+  enName = "",
+  enBaseType = ""
+): tuple[ok: bool, searchUrl, summary, error: string, total: int, listings: seq[PriceListing]] =
+  if not item.valid:
+    result.error = "Item inválido."
+    return
+  let w = tradeGate.waitMs()
+  if w > MaxWaitMs:
+    result.error = "Limite do trade ativo — aguarde " & $((w + 999) div 1000) & "s."
+    return
+
+  let payload = $buildCustomTradeQuery(item, mods, pct, enName, enBaseType)
+  let path = TradeApiPrefix & "/search/poe2/" & encodeUrlComponent(league)
+  var hdrs = "Content-Type: application/json\r\nAccept: application/json\r\n" & TradeEnHeaders
+  if tradeCookie.len > 0:
+    hdrs &= "Cookie: " & tradeCookie & "\r\n"
+
+  tradeGate.recordHit()
+  let resp = httpRequest("POST", TradeSiteHost, path, hdrs, payload, 10000)
+  tradeGate.syncFromHeaders(resp.headersRaw)
+  if resp.error.len > 0:
+    result.error = resp.error
+    return
+  if resp.statusCode == 429:
+    result.error = "Rate limit (429) no trade oficial."
+    return
+  if resp.statusCode != 200:
+    result.error = "Trade API HTTP " & $resp.statusCode
+    return
+
+  try:
+    let j = parseJson(resp.body)
+    let searchId = j{"id"}.getStr("")
+    result.total = j{"total"}.getInt(0)
+    result.searchUrl = if searchId.len > 0:
+      TradeSiteOrigin & "/trade/search/poe2/" & encodeUrlComponent(league) & "/" & searchId
+    else:
+      TradeSiteOrigin & "/trade/search/poe2/" & encodeUrlComponent(league)
+    var ids: seq[string]
+    if j.hasKey("result") and j["result"].kind == JArray:
+      for el in j["result"]:
+        ids.add(el.getStr(""))
+        if ids.len >= 8: break
+    if ids.len == 0:
+      result.ok = true
+      result.summary = "0 anúncios encontrados"
+      return
+    let w2 = tradeGate.waitMs()
+    if w2 > MaxWaitMs:
+      result.ok = true
+      result.summary = $result.total & " anúncios (fetch aguardando rate-limit)"
+      return
+    tradeGate.recordHit()
+    let fetchPath = TradeApiPrefix & "/fetch/" & ids.join(",") & "?query=" & searchId & "&realm=poe2"
+    var fHdrs = "Accept: application/json\r\n" & TradeEnHeaders
+    if tradeCookie.len > 0:
+      fHdrs &= "Cookie: " & tradeCookie & "\r\n"
+    let fResp = httpRequest("GET", TradeSiteHost, fetchPath, fHdrs, "", 10000)
+    tradeGate.syncFromHeaders(fResp.headersRaw)
+    if fResp.statusCode == 200:
+      let fj = parseJson(fResp.body)
+      if fj.hasKey("result") and fj["result"].kind == JArray:
+        for row in fj["result"]:
+          let listing = row{"listing"}
+          let price = listing{"price"}
+          let amt = price{"amount"}.getFloat(0.0)
+          let cur = price{"currency"}.getStr("")
+          let acc = listing{"account"}{"name"}.getStr("")
+          let wh = listing{"whisper"}.getStr("")
+          if cur.len > 0:
+            result.listings.add(PriceListing(amount: amt, currency: cur, account: acc, whisper: wh))
+    result.ok = true
+    if result.listings.len > 0:
+      result.summary = $result.total & " anúncios · mín " & $result.listings[0].amount & " " & result.listings[0].currency
+    else:
+      result.summary = $result.total & " anúncios encontrados"
+  except CatchableError as e:
+    result.error = "Erro JSON na busca detalhada: " & e.msg

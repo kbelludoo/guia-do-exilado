@@ -48,6 +48,7 @@ type
     byId*: Table[int, int]
     skills*: seq[BuildSkill]
     slots*: seq[BuildSlot]
+    rawBuild*: string
     cam*: TreeCamera
 
 proc defaultTreePlan*(): TreePlan =
@@ -532,6 +533,7 @@ proc importPoe2BuildJson*(jsonText: string, charLevel = 1): TreePlan =
     if result.nodes.len == 0:
       return defaultTreePlan()
     result.title = bName & " · " & $result.nodes.len & " nós"
+    result.rawBuild = jsonText
   except CatchableError:
     return defaultTreePlan()
 

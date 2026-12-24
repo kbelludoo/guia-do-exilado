@@ -14,6 +14,7 @@ import { FollowSwapDialogComponent } from './follow-swap-dialog.component';
 import { previousStage } from './follow-stage';
 import { FollowTreeComponent } from './follow-tree.component';
 import { FollowService } from './follow.service';
+import { FollowAiPanelComponent } from './follow-ai-panel.component';
 
 const NINJA_CHARACTER = /^https:\/\/poe\.ninja\/poe2\/profile\/[^/]+\/[^/]+\/character\/[^/]+$/;
 
@@ -21,7 +22,7 @@ type Popup = 'how' | 'change' | null;
 
 @Component({
   selector: 'app-follow-page',
-  imports: [TPipe, IconComponent, FollowStagesComponent, FollowGemsComponent, FollowDollComponent, FollowTreeComponent, FollowNotesComponent, FollowImportComponent, FollowHowtoComponent, FollowHowDialogComponent, FollowSwapDialogComponent],
+  imports: [TPipe, IconComponent, FollowStagesComponent, FollowGemsComponent, FollowDollComponent, FollowTreeComponent, FollowNotesComponent, FollowImportComponent, FollowHowtoComponent, FollowHowDialogComponent, FollowSwapDialogComponent, FollowAiPanelComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './follow-page.component.html',
   styleUrl: './follow-page.component.scss',
