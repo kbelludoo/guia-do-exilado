@@ -12,6 +12,7 @@ type
     hudY*: int32
     hudLocked*: bool
     restoreClipboard*: bool
+    ctrlWheelStash*: bool
     opacity*: uint8            ## 140..255
     selectedBuildId*: string
     tradeCookie*: string       ## Optional POESESSID=... (stored locally, sent only to pathofexile2.com)
@@ -30,6 +31,7 @@ proc defaultConfig*(): AppConfig =
     hudY: 24,
     hudLocked: true,
     restoreClipboard: true,
+    ctrlWheelStash: true,
     opacity: 235,
     selectedBuildId: "gemling-grenades",
   )
@@ -147,6 +149,7 @@ proc loadConfig*(repoRoot: string): AppConfig =
       if node.hasKey("hudY"): result.hudY = int32(node["hudY"].getInt(24))
       if node.hasKey("hudLocked"): result.hudLocked = node["hudLocked"].getBool(true)
       if node.hasKey("restoreClipboard"): result.restoreClipboard = node["restoreClipboard"].getBool(true)
+      if node.hasKey("ctrlWheelStash"): result.ctrlWheelStash = node["ctrlWheelStash"].getBool(true)
       if node.hasKey("opacity"): result.opacity = uint8(clamp(node["opacity"].getInt(235), 120, 255))
       if node.hasKey("selectedBuildId"): result.selectedBuildId = node["selectedBuildId"].getStr("gemling-grenades")
       if node.hasKey("tradeCookie"): result.tradeCookie = node["tradeCookie"].getStr("")
@@ -170,6 +173,7 @@ proc saveConfig*(cfg: AppConfig, repoRoot: string) =
     "hudY": cfg.hudY,
     "hudLocked": cfg.hudLocked,
     "restoreClipboard": cfg.restoreClipboard,
+    "ctrlWheelStash": cfg.ctrlWheelStash,
     "opacity": int(cfg.opacity),
     "selectedBuildId": cfg.selectedBuildId,
   }

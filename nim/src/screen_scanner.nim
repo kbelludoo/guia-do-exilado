@@ -385,6 +385,26 @@ proc cropBgraRect*(bgra: seq[uint8], w, h, rx, ry, rw, rh: int): seq[uint8] =
     let dstOff = row * cw * 4
     copyMem(addr result[dstOff], unsafeAddr bgra[srcOff], cw * 4)
 
+proc stashCellScreenRect*(
+  winW, winH, left, top: int,
+  quad = false,
+  offX = 0, offY = 0
+): tuple[ok: bool, x, y, w, h: float] =
+  ## Calcula o retângulo da célula `(left, top)` (1-based) do baú aberto (12×12 Normal ou 24×24 Quad).
+  ## Geometria proporcional 16:9 PoE 2 (referência 1440p: x=21, y=170, grid=844 px).
+  if winW < 640 or winH < 480 or left <= 0 or top <= 0:
+    return
+  let dim = if quad: 24 else: 12
+  let cLeft = clamp(left, 1, dim)
+  let cTop = clamp(top, 1, dim)
+  let scale = float(winH) / 1440.0
+  let vpX = max(0.0, (float(winW) - float(winH) * (16.0 / 9.0)) * 0.5)
+  let gridSize = 844.0 * scale
+  let cell = gridSize / float(dim)
+  let gx = vpX + 21.0 * scale + float(offX)
+  let gy = 170.0 * scale + float(offY)
+  (true, gx + float(cLeft - 1) * cell, gy + float(cTop - 1) * cell, cell, cell)
+
 proc formatExPrice*(exalted, divInEx: float): string =
   if exalted <= 0.0: return ""
   let d = if divInEx > 1.0: divInEx else: 120.0
@@ -800,6 +820,18 @@ proc matchTacticalOcrLines*(boxes: seq[OcrLineBox]): seq[TacticalOcrBadge] =
     ("cull players below", "BRICK: Cull 20% Vida!", "danger", "expedition"),
     ("hits cannot be evaded", "PERIGO: Sem Evasão!", "danger", "expedition"),
     ("cannot be leeched", "PERIGO: Sem Leech!", "warn", "expedition"),
+    # Sekhemas Floor / Room Planner OCR (Lailloken/Exile-UI style)
+    ("sacred water fountain", "Sala S: Água Sagrada", "good", "sekhemas-room"),
+    ("honour restore", "Sala S: Restaura Honour", "good", "sekhemas-room"),
+    ("merchant", "Sala A: Comprador (Boons)", "good", "sekhemas-room"),
+    ("golden key", "Sala A: Chave Dourada", "good", "sekhemas-room"),
+    ("silver key", "Sala B: Chave Prateada", "good", "sekhemas-room"),
+    ("bronze key", "Sala C: Chave Bronze", "warn", "sekhemas-room"),
+    ("pledge to balbala", "Sala: Pacto Balbala", "warn", "sekhemas-room"),
+    ("gauntlet", "Sala: Armadilhas (Cuidado)", "warn", "sekhemas-room"),
+    ("hourglass", "Sala: Ampulheta (Tempo)", "warn", "sekhemas-room"),
+    ("chalice", "Sala: Cálice (Rares)", "warn", "sekhemas-room"),
+    ("escape", "Sala: Fuga (Rápida)", "good", "sekhemas-room"),
   ]
   for b in boxes:
     let low = b.text.toLowerAscii().strip()

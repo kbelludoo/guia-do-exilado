@@ -74,6 +74,13 @@ type
     time*: DWORD
     dwExtraInfo*: uint
 
+  MSLLHOOKSTRUCT* {.pure.} = object
+    pt*: POINT
+    mouseData*: DWORD
+    flags*: DWORD
+    time*: DWORD
+    dwExtraInfo*: uint
+
   KEYBDINPUT* {.pure.} = object
     wVk*: WORD
     wScan*: WORD
@@ -270,6 +277,7 @@ const
   VK_H* = 0x48
 
   WH_KEYBOARD_LL* = 13'i32
+  WH_MOUSE_LL* = 14'i32
   WM_KEYDOWN* = 0x0100'u32
   WM_KEYUP* = 0x0101'u32
   WM_SYSKEYDOWN* = 0x0104'u32
@@ -281,7 +289,9 @@ const
   VK_SHIFT* = 0x10
   VK_RETURN* = 0x0D
   VK_ESCAPE* = 0x1B
+  VK_LEFT* = 0x25
   VK_UP* = 0x26
+  VK_RIGHT* = 0x27
   VK_DOWN* = 0x28
   VK_F3* = 0x72
   VK_F5* = 0x74

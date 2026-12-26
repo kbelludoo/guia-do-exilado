@@ -31,6 +31,11 @@ const ScreenScanHtmlPage* = """<!doctype html>
     background: rgba(54, 41, 8, 0.94);
     box-shadow: 0 0 8px rgba(246, 201, 69, 0.55);
   }
+  .inv-lbl.trash, .rit-lbl.trash {
+    opacity: 0.55;
+    border-color: rgba(140, 130, 115, 0.45);
+    color: #a89f90;
+  }
   .rit-lbl {
     position: fixed;
     padding: 1px 4px;
@@ -62,6 +67,7 @@ const ScreenScanHtmlPage* = """<!doctype html>
   .qb-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
   .qb-price { font-size: 14px; font-weight: 800; color: #ffe27a; }
   .qb-name { font-size: 11px; color: #d8cfc0; margin-top: 2px; }
+  .qb-stats { font-size: 10.5px; font-weight: 700; color: #9cd4ff; margin-top: 2px; }
   .qb-meta { font-size: 10.5px; color: #a99f8d; margin-top: 2px; }
   .qb-tags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
   .qb-tag { font-size: 10px; padding: 1px 5px; border-radius: 3px; background: #2b241c; border: 1px solid #9d7952; color: #f0c99a; }
@@ -103,6 +109,29 @@ const ScreenScanHtmlPage* = """<!doctype html>
   #qbCraft { margin-top: 5px; padding-top: 5px; border-top: 1px solid rgba(201,162,122,0.25); font-size: 10.5px; color: #d8cfc0; }
   .craft-row { display: flex; justify-content: space-between; gap: 6px; margin: 1px 0; }
   .craft-row.whit { color: #ffcf7a; font-weight: 700; }
+  #stashSpot {
+    position: fixed;
+    display: none;
+    pointer-events: none;
+    border: 2px solid #f6c945;
+    background: rgba(246, 201, 69, 0.16);
+    box-shadow: 0 0 14px rgba(246, 201, 69, 0.85), inset 0 0 8px rgba(246, 201, 69, 0.45);
+    border-radius: 3px;
+  }
+  #stashSpot.open { display: block; }
+  #stashSpotLbl {
+    position: absolute;
+    left: 0;
+    top: -20px;
+    padding: 1px 6px;
+    border-radius: 3px;
+    background: rgba(20, 18, 12, 0.95);
+    border: 1px solid #f6c945;
+    color: #ffe27a;
+    font-size: 10.5px;
+    font-weight: 700;
+    white-space: nowrap;
+  }
   #tradeDock {
     position: fixed;
     left: 14px;
@@ -209,6 +238,7 @@ const ScreenScanHtmlPage* = """<!doctype html>
 </head>
 <body>
 <div id="layer"></div>
+<div id="stashSpot"><span id="stashSpotLbl"></span></div>
 <div id="guideLayer" style="position:fixed;inset:0;pointer-events:none;display:none;"></div>
 <div id="questToast"></div>
 <div id="calibBox">
@@ -226,6 +256,7 @@ const ScreenScanHtmlPage* = """<!doctype html>
     <button class="btn" id="qbFilters" title="Abrir filtros de mods">Filtros</button>
   </div>
   <div class="qb-name" id="qbName"></div>
+  <div class="qb-stats" id="qbStats"></div>
   <div class="qb-meta" id="qbMeta"></div>
   <div class="qb-tags" id="qbTags"></div>
   <div id="qbCraft" style="display:none;"></div>
@@ -248,6 +279,7 @@ const ScreenScanHtmlPage* = """<!doctype html>
   </div>
   <div id="modList"></div>
   <div class="actions">
+    <button class="btn" id="btnPasteItem" title="Colar texto de item da área de transferência">Colar</button>
     <button class="btn" id="btnSearch">Buscar Preço</button>
     <button class="btn" id="btnOpenTrade" style="display:none;">Abrir Trade</button>
   </div>
@@ -281,7 +313,7 @@ function renderScan(d) {
     seenInv.add(k);
     let el = invEls.get(k);
     if (!el) { el = document.createElement('div'); el.className = 'inv-lbl'; layer.appendChild(el); invEls.set(k, el); }
-    el.className = 'inv-lbl' + (it.best ? ' best' : '');
+    el.className = 'inv-lbl' + (it.best ? ' best' : (it.exalted > 0 && it.exalted < 0.5 ? ' trash' : ''));
     el.style.left = Math.round(it.x + it.w / 2) + 'px';
     el.style.top = Math.round(it.y + it.h - 2) + 'px';
     el.textContent = it.label || '';
@@ -297,7 +329,7 @@ function renderScan(d) {
     seenRit.add(k);
     let el = ritEls.get(k);
     if (!el) { el = document.createElement('div'); el.className = 'rit-lbl'; layer.appendChild(el); ritEls.set(k, el); }
-    el.className = 'rit-lbl' + (it.best ? ' best' : '');
+    el.className = 'rit-lbl' + (it.best ? ' best' : (it.exalted > 0 && it.exalted < 0.5 ? ' trash' : ''));
     el.style.left = Math.round(it.x + it.w / 2) + 'px';
     el.style.top = Math.round(it.y + it.h - 2) + 'px';
     el.textContent = it.label || '';
@@ -364,6 +396,9 @@ function renderQuickPrice(d) {
   const qb = document.getElementById('quickBadge');
   document.getElementById('qbPrice').textContent = d.label || (d.ok ? '—' : 'Sem dados');
   document.getElementById('qbName').textContent = d.name || d.baseType || '';
+  const qbs = document.getElementById('qbStats');
+  qbs.textContent = d.quickStats || '';
+  qbs.style.display = d.quickStats ? 'block' : 'none';
   document.getElementById('qbMeta').textContent = d.range ? ('Faixa: ' + d.range) : (d.summary || '');
   const tags = document.getElementById('qbTags');
   tags.replaceChildren();
@@ -435,6 +470,15 @@ function renderWhispers(list) {
       b.onclick = () => post('/api/trade/whisper-action', { id: w.id, buyer: w.buyer, action: act });
       bt.appendChild(b);
     });
+    if (w.stashLeft > 0 && w.stashTop > 0) {
+      const locBtn = document.createElement('button'); locBtn.className = 'btn'; locBtn.textContent = '12×12';
+      locBtn.title = 'Destacar célula no baú normal (12×12)';
+      locBtn.onclick = () => post('/api/trade/whisper-locate', { left: w.stashLeft, top: w.stashTop, quad: false, tab: w.stashTab || '', item: w.item || '' });
+      const qBtn = document.createElement('button'); qBtn.className = 'btn'; qBtn.textContent = 'Quad';
+      qBtn.title = 'Destacar célula no baú Quad (24×24)';
+      qBtn.onclick = () => post('/api/trade/whisper-locate', { left: w.stashLeft, top: w.stashTop, quad: true, tab: w.stashTab || '', item: w.item || '' });
+      bt.appendChild(locBtn); bt.appendChild(qBtn);
+    }
     c.appendChild(hd); c.appendChild(mt); c.appendChild(bt);
     dock.appendChild(c);
   });
@@ -523,6 +567,25 @@ document.getElementById('btnRescan').onclick = async () => {
   const r = await post('/api/screen/scan', { ocr: true });
   if (r && r.ok) renderScan(r);
 };
+function renderStashLocate(d) {
+  const spot = document.getElementById('stashSpot');
+  if (!d || d.clear || !d.ok) {
+    spot.classList.remove('open');
+    return;
+  }
+  spot.style.left = Math.round(d.x) + 'px';
+  spot.style.top = Math.round(d.y) + 'px';
+  spot.style.width = Math.max(12, Math.round(d.w)) + 'px';
+  spot.style.height = Math.max(12, Math.round(d.h)) + 'px';
+  document.getElementById('stashSpotLbl').textContent = (d.tab ? d.tab + ' ' : '') + '(' + d.left + ',' + d.top + ')' + (d.item ? ' · ' + d.item : '');
+  spot.classList.add('open');
+}
+
+document.getElementById('btnPasteItem').onclick = async () => {
+  const r = await post('/api/screen/paste-item', {});
+  if (r && r.ok && r.customItem) renderItemPopup(r.customItem);
+  else if (r && r.error) document.getElementById('resBox').textContent = r.error;
+};
 document.getElementById('btnSearch').onclick = async () => {
   const pct = Number(document.getElementById('pctSlider').value || 80);
   document.getElementById('resBox').textContent = 'Consultando trade...';
@@ -551,6 +614,7 @@ async function poll() {
       else if (ev.ch === 'screen:calib') renderCalib(ev.data);
       else if (ev.ch === 'quest:scan') renderQuestToast(ev.data);
       else if (ev.ch === 'trade:whispers') renderWhispers(ev.data);
+      else if (ev.ch === 'trade:locate') renderStashLocate(ev.data);
     });
   } catch {}
 }

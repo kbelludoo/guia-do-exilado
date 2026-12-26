@@ -820,3 +820,102 @@ Item Level: 82
          " scan_rit_ms mean=", formatFloat(sumRit / 20.0, ffDecimal, 3),
          " p99=", formatFloat(tsRit[19], ffDecimal, 3),
          " max=", formatFloat(tsRit[19], ffDecimal, 3)
+
+  test "ecosystem best practices: stashCellScreenRect, Weapon DPS + Pseudo EleRes, Sekhemas rooms and CSV export":
+    # 1. Stash cell locator (12x12 vs 24x24 Quad, 1080p/1440p/ultrawide 3440x1440, clamp/invalid)
+    check not stashCellScreenRect(1920, 1080, 0, 1).ok
+    let s1440 = stashCellScreenRect(2560, 1440, 1, 1, quad = false)
+    let q1440 = stashCellScreenRect(2560, 1440, 1, 1, quad = true)
+    check s1440.ok and q1440.ok
+    check abs(s1440.w - q1440.w * 2.0) < 0.01
+    check abs(s1440.x - 21.0) < 0.01 and abs(s1440.y - 170.0) < 0.01
+    let sUw = stashCellScreenRect(3440, 1440, 12, 12, quad = false)
+    check sUw.ok and sUw.x > 440.0 # ultrawide pillarbox offset (3440 - 2560)/2 = 440
+    let sClamp = stashCellScreenRect(1920, 1080, 99, 99, quad = false)
+    check sClamp.ok and sClamp.x > 0.0
+
+    # 2. Weapon DPS + Pseudo Ele Res + equipment_filters query (EN & PT-BR)
+    let bowRaw = """
+Item Class: Bows
+Rarity: Rare
+Storm Bite
+Dualstring Bow
+--------
+Physical Damage: 100-200 (augmented)
+Elemental Damage: 30-70 (augmented)
+Attacks per Second: 1.50 (augmented)
+--------
+Item Level: 78
+--------
++40% to Fire Resistance
++35% to Cold Resistance
++12% to all Elemental Resistances
++22% to Chaos Resistance
++95 to maximum Life
++35 to Spirit
+"""
+    let bow = parseItemText(bowRaw)
+    let qs = summarizeItemQuickStats(bow)
+    check abs(qs.physDps - 225.0) < 0.5
+    check abs(qs.eleDps - 75.0) < 0.5
+    check abs(qs.totalDps - 300.0) < 0.5
+    check qs.totalEleRes == 111 # 40 + 35 + 12*3
+    check qs.chaosRes == 22 and qs.maxLife == 95 and qs.spirit == 35
+    check "DPS 300" in qs.label and "EleRes 111%" in qs.label
+
+    let ptRing = parseItemText("""
+Classe do Item: Anéis
+Raridade: Raro
+Anel do Vento
+Anel de Ametista
+--------
+Nível do Item: 75
+--------
++30% de Resistência a Fogo
++25% de Resistência a Raio
++10% a todas as Resistências Elementais
+""")
+    let ptQs = summarizeItemQuickStats(ptRing)
+    check ptQs.totalEleRes == 85 # 30 + 25 + 10*3
+
+    var emptyStats = initTable[string, string]()
+    var synMods = parseItemModsForCustomSearch(bow, emptyStats, emptyStats)
+    var foundDps = false; var foundPseudo = false
+    for i in 0 ..< synMods.len:
+      if synMods[i].statId == "__equip_dps":
+        synMods[i].enabled = true
+        foundDps = true
+      elif synMods[i].statId == "pseudo.pseudo_total_elemental_resistance":
+        synMods[i].enabled = true
+        foundPseudo = true
+    check foundDps and foundPseudo
+    let qDps = buildCustomTradeQuery(bow, synMods, 80)
+    check qDps["query"]["filters"]["equipment_filters"]["filters"]["dps"]["min"].getInt() == 240
+    var hasPseudoId = false
+    for f in qDps["query"]["stats"][0]["filters"]:
+      if f["id"].getStr("") == "pseudo.pseudo_total_elemental_resistance":
+        hasPseudoId = true
+        check f["value"]["min"].getInt() == 88 # floor(111 * 0.8)
+    check hasPseudoId
+
+    # 3. Sekhemas room planner OCR rules
+    let rooms = matchTacticalOcrLines(@[
+      OcrLineBox(text: "Merchant", x: 10, y: 10, w: 60, h: 16),
+      OcrLineBox(text: "Sacred Water Fountain", x: 80, y: 10, w: 120, h: 16),
+      OcrLineBox(text: "Gauntlet", x: 10, y: 40, w: 60, h: 16),
+      OcrLineBox(text: "Pledge to Balbala", x: 80, y: 40, w: 100, h: 16),
+    ])
+    check rooms.len == 4
+    check rooms[0].category == "sekhemas-room" and rooms[0].tone == "good"
+    check rooms[1].category == "sekhemas-room" and rooms[1].tone == "good"
+    check rooms[2].category == "sekhemas-room" and rooms[2].tone == "warn"
+    check rooms[3].category == "sekhemas-room" and rooms[3].tone == "warn"
+
+    # 4. CSV export escaping
+    var tel = initTelemetry(1_000'u64)
+    tel.onArea("g_map1", "Ridge, \"North\"", 79, false, 1_000'u64)
+    tel.onArea("g_town", "Hideout", 79, true, 61_000'u64)
+    let csv = telemetryHistoryCsv(tel)
+    check csv.startsWith("area_id,name,level,duration_sec,deaths,is_town\n")
+    check "\"Ridge, \"\"North\"\"\"" in csv
+    check ",60.0,0,false" in csv

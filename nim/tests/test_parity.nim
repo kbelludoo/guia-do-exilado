@@ -734,3 +734,50 @@ suite "Final 4 Polish Items (PoB Evaluator, Live Timers, Updater)":
 
     applyLoadedTradeAuth("other=1", "")
     check (not gAuthLoggedIn) and gAuthLastVerifyStatus == "no_cookie"
+
+  test "ecosystem IPC endpoints (whisper-locate, paste-item, telemetry history/export) and ctrlWheelStash config":
+    var st = OverlayState(
+      cfg: defaultConfig(),
+      obsPort: 0,
+      treePlan: defaultTreePlan(),
+      repoRoot: currentSourcePath().parentDir().parentDir().parentDir()
+    )
+    check st.cfg.ctrlWheelStash
+
+    let locRes = handleIpcRequest("POST", "/api/trade/whisper-locate",
+      """{"left":5,"top":3,"quad":true,"tab":"Sell","item":"Dusk Band"}""", st, nil)
+    check locRes.handled
+    let locJ = parseJson(locRes.body)
+    check locJ["ok"].getBool() and locJ["quad"].getBool()
+    check locJ["left"].getInt() == 5 and locJ["top"].getInt() == 3
+
+    let locBad = handleIpcRequest("POST", "/api/trade/whisper-locate", """{"left":0,"top":3}""", st, nil)
+    check locBad.handled and not parseJson(locBad.body)["ok"].getBool()
+
+    let locClr = handleIpcRequest("POST", "/api/trade/whisper-locate", """{"clear":true}""", st, nil)
+    check locClr.handled and parseJson(locClr.body)["clear"].getBool()
+
+    let pasteRes = handleIpcRequest("POST", "/api/screen/paste-item",
+      $(%*{"text": "Item Class: Rings\nRarity: Rare\nPaste Coil\nAmethyst Ring\n--------\nItem Level: 75\n--------\n+105 to maximum Life\n+38% to Fire Resistance\n+7 to Strength\n"}),
+      st, nil)
+    check pasteRes.handled
+    let pJ = parseJson(pasteRes.body)
+    check pJ["ok"].getBool()
+    check "EleRes 38%" in pJ["quickStats"].getStr()
+    check pJ["craft"]["ok"].getBool()
+
+    let hRes = handleIpcRequest("GET", "/api/poe2/telemetry/history", "", st, nil)
+    check hRes.handled and parseJson(hRes.body)["ok"].getBool()
+
+    let eRes = handleIpcRequest("POST", "/api/poe2/telemetry/export", "", st, nil)
+    check eRes.handled
+    let eJ = parseJson(eRes.body)
+    check eJ["ok"].getBool() and fileExists(eJ["path"].getStr())
+
+    # Zero innerHTML preserved after all UI additions
+    check "innerHTML" notin ScreenScanHtmlPage
+    check "outerHTML" notin ScreenScanHtmlPage
+    check "document.write" notin ScreenScanHtmlPage
+    check "renderStashLocate" in ScreenScanHtmlPage
+    check "btnPasteItem" in ScreenScanHtmlPage
+    check "qbStats" in ScreenScanHtmlPage

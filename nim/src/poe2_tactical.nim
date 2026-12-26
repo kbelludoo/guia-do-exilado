@@ -911,3 +911,16 @@ proc toJson*(t: SessionTelemetry, nowMs: uint64, divRate = 120.0): JsonNode =
     "divPerHour": round(divPerHr * 100.0) / 100.0,
     "recentZones": recArr,
   }
+
+proc csvEsc(s: string): string =
+  if ',' in s or '"' in s or '\n' in s or '\r' in s:
+    return "\"" & s.replace("\"", "\"\"") & "\""
+  s
+
+proc telemetryHistoryCsv*(t: SessionTelemetry): string =
+  ## Exporta o histórico recente de mapas/zonas em CSV UTF-8 (estilo PoE2MT / Juice Tools).
+  result = "area_id,name,level,duration_sec,deaths,is_town\n"
+  for r in t.recentZones:
+    result.add(csvEsc(r.areaId) & "," & csvEsc(r.name) & "," & $r.level & "," &
+               $(round(r.durationSec * 10.0) / 10.0) & "," & $r.deaths & "," &
+               (if r.isTown: "true" else: "false") & "\n")

@@ -228,3 +228,53 @@ proc parseItemText*(raw: string): ParsedItem =
     result.totalDps = (physAvg + eleAvg) * aps
 
   result.valid = result.name.len > 0 or result.itemClass.len > 0
+
+proc summarizeItemQuickStats*(item: ParsedItem): tuple[
+  totalDps, physDps, eleDps: float,
+  totalEleRes, chaosRes, maxLife, maxEs, spirit: int,
+  label: string
+] =
+  ## Calcula resumo compacto estilo Exiled-Exchange-2 / Sidekick:
+  ## DPS total (pDPS/eDPS) para armas e soma elemental (incluindo 3× All Ele Res) + Vida/ES/Caos/Spirit.
+  result.totalDps = item.totalDps
+  result.physDps = item.physDps
+  result.eleDps = item.eleDps
+  for rawLn in item.implicits & item.explicits:
+    let low = rawLn.strip().toLowerAscii()
+    let v = parseFirstInt(low)
+    if v <= 0: continue
+    if "to all elemental resistances" in low or "a todas as resistências elementais" in low or
+       "a todas as resistencias elementais" in low:
+      result.totalEleRes += v * 3
+    elif "to fire and cold resistances" in low or "to fire and lightning resistances" in low or
+         "to cold and lightning resistances" in low or
+         ("fogo e frio" in low) or ("fogo e raio" in low) or ("frio e raio" in low):
+      result.totalEleRes += v * 2
+    elif "to fire resistance" in low or "to cold resistance" in low or "to lightning resistance" in low or
+         "resistência a fogo" in low or "resistencia a fogo" in low or
+         "resistência a frio" in low or "resistencia a frio" in low or
+         "resistência a raio" in low or "resistencia a raio" in low:
+      result.totalEleRes += v
+    elif "to chaos resistance" in low or "resistência ao caos" in low or "resistencia ao caos" in low:
+      result.chaosRes += v
+    elif "to maximum life" in low or "de vida máxima" in low or "de vida maxima" in low:
+      result.maxLife += v
+    elif "to maximum energy shield" in low or "de escudo de energia máximo" in low or "de escudo de energia maximo" in low:
+      result.maxEs += v
+    elif "to spirit" in low or "de espírito" in low or "de espirito" in low:
+      result.spirit += v
+
+  var parts: seq[string] = @[]
+  if result.totalDps >= 1.0:
+    parts.add("DPS " & $int(result.totalDps + 0.5) & " (p" & $int(result.physDps + 0.5) & " / e" & $int(result.eleDps + 0.5) & ")")
+  if result.totalEleRes > 0:
+    parts.add("EleRes " & $result.totalEleRes & "%")
+  if result.chaosRes > 0:
+    parts.add("Chaos " & $result.chaosRes & "%")
+  if result.maxLife > 0:
+    parts.add("Life +" & $result.maxLife)
+  if result.maxEs > 0:
+    parts.add("ES +" & $result.maxEs)
+  if result.spirit > 0:
+    parts.add("Spirit +" & $result.spirit)
+  result.label = parts.join(" · ")

@@ -51,6 +51,8 @@ const
   ActScanScreen = 26
   ActScanQuests = 27
   ActQuickCtrlCPrice = 28
+  ActStashTabPrev = 29
+  ActStashTabNext = 30
   ActQuickRegex1 = 100
 
 var
@@ -67,6 +69,8 @@ var
   gTrayActive = false
   gExiting = false
   gHook: HHOOK = nil
+  gMouseHook: HHOOK = nil
+  gLastWheelTickMs: uint64 = 0
   gLastEnvPoeFocused = false
   gLastEnvPushMs: uint64 = 0
   gHudOnlyWithGame = false
@@ -777,6 +781,12 @@ proc dispatchHudAction(act: int) =
   of ActTreePanDown: gState.treePlan.cam.panY -= 25.0; discard InvalidateRect(gState.hwnd, nil, 0)
   of ActTreePanLeft: gState.treePlan.cam.panX += 25.0; discard InvalidateRect(gState.hwnd, nil, 0)
   of ActTreePanRight: gState.treePlan.cam.panX -= 25.0; discard InvalidateRect(gState.hwnd, nil, 0)
+  of ActStashTabPrev:
+    if isPoe2Focused():
+      sendKeyCombo([], WORD(VK_LEFT))
+  of ActStashTabNext:
+    if isPoe2Focused():
+      sendKeyCombo([], WORD(VK_RIGHT))
   of ActQuickRegex1 .. (ActQuickRegex1 + 8): applyRegexPreset(act - ActQuickRegex1)
   else: discard
   if gState.mode != prevMode:
@@ -1300,6 +1310,25 @@ proc main() =
   gHook = SetWindowsHookExW(WH_KEYBOARD_LL, kbHookProc, hInst, 0)
   defer:
     if gHook != nil: discard UnhookWindowsHookEx(gHook)
+
+  proc mouseHookProc(code: int32, wp: WPARAM, lp: LPARAM): LRESULT {.stdcall.} =
+    if code >= 0 and wp == WM_MOUSEWHEEL and not gKeyCapture and gState.cfg.ctrlWheelStash:
+      if isKeyDown(VK_CONTROL) and not isKeyDown(VK_SHIFT) and not isKeyDown(VK_MENU) and isPoe2Focused():
+        let ms = cast[ptr MSLLHOOKSTRUCT](lp)
+        let delta = int16((ms.mouseData shr 16) and 0xFFFF'u32)
+        let nowTick = GetTickCount64()
+        if delta != 0 and (nowTick - gLastWheelTickMs >= 40'u64):
+          gLastWheelTickMs = nowTick
+          let targetHwnd = if gHudHwnd != nil: gHudHwnd else: gState.hwnd
+          if targetHwnd != nil:
+            let act = if delta > 0: ActStashTabPrev else: ActStashTabNext
+            discard PostMessageW(targetHwnd, WM_APP_ACTION, WPARAM(act), 0)
+            return 1
+    CallNextHookEx(nil, code, wp, lp)
+
+  gMouseHook = SetWindowsHookExW(WH_MOUSE_LL, mouseHookProc, hInst, 0)
+  defer:
+    if gMouseHook != nil: discard UnhookWindowsHookEx(gMouseHook)
 
   discard SetTimer(gMainHwnd, TimerPollLogId, 400, nil)
   defer:

@@ -280,6 +280,7 @@ proc asyncQuickPriceWorker(req: AsyncPriceReq) {.thread.} =
       "fallbackOnline": pr.usedFallbackOnline,
       "ilvlMin": ilvlMin,
       "ritualAction": ritualAction,
+      "quickStats": summarizeItemQuickStats(item).label,
       "craft": craftNode
     })
     if payload.len > gAsyncPriceBuf.len:
@@ -518,6 +519,7 @@ proc runQuickCtrlCPrice*(st: var OverlayState, item: ParsedItem, curX, curY: int
     "fallbackOnline": fallbackOnline,
     "ilvlMin": ilvlMin,
     "ritualAction": ritualAction,
+    "quickStats": summarizeItemQuickStats(item).label,
     "craft": craftNode,
     "customItem": buildCustomItemJson(item)
   })
@@ -537,6 +539,7 @@ proc startQuickCtrlCPriceAsync*(st: var OverlayState, item: ParsedItem, curX, cu
   let divRate = if st.eco.divineInExalted > 0.0: st.eco.divineInExalted else: 120.0
   let ilvlMin = if needsIlvlMinFilter(item): item.itemLevel else: 0
   let craftNode = craftInspectToJson(inspectItemCraft(item, st.repoRoot))
+  let quickStatsLbl = summarizeItemQuickStats(item).label
   let rawLow = item.rawText.toLowerAscii()
   let isRit = ("tribute" in rawLow) or ("deferral cost" in rawLow) or ("omen of" in rawLow) or ("presságio" in rawLow)
 
@@ -556,6 +559,7 @@ proc startQuickCtrlCPriceAsync*(st: var OverlayState, item: ParsedItem, curX, cu
         "range": "", "warning": "", "fallbackOnline": false,
         "ilvlMin": ilvlMin,
         "ritualAction": (if isRit and ex >= 10.0: "DEFER / COMPRAR" else: ""),
+        "quickStats": quickStatsLbl,
         "craft": craftNode,
         "customItem": (if gStatsCacheLoaded: buildCustomItemJson(item) else: newJNull())
       }))
@@ -568,6 +572,7 @@ proc startQuickCtrlCPriceAsync*(st: var OverlayState, item: ParsedItem, curX, cu
     "label": "...", "summary": "Consultando Trade2...",
     "range": "", "warning": "", "fallbackOnline": false,
     "ilvlMin": ilvlMin, "ritualAction": "",
+    "quickStats": quickStatsLbl,
     "craft": craftNode,
     "customItem": (if gStatsCacheLoaded: buildCustomItemJson(item) else: newJNull())
   }))
@@ -1831,6 +1836,37 @@ proc handleIpcRequest*(meth, rawUrl, reqBody: string, st: var OverlayState,
     let cal = buildCalibJson(sw, sh)
     pushEvent("screen:calib", $cal)
     return (true, "200 OK", $(%*{"ok": true, "calib": cal}))
+  if meth == "POST" and urlPath == "/api/screen/paste-item":
+    try:
+      var raw = ""
+      if reqBody.strip().len > 0:
+        let j = parseJson(reqBody)
+        raw = j{"text"}.getStr("")
+      if raw.strip().len == 0:
+        raw = getClipboardUtf8()
+      if raw.strip().len == 0:
+        return (true, "200 OK", """{"ok":false,"error":"Área de transferência vazia."}""")
+      let parsed = parseItemText(raw)
+      if not parsed.valid:
+        return (true, "200 OK", """{"ok":false,"error":"Texto não parece ser um item do PoE 2."}""")
+      st.lastItem = parsed
+      let qs = summarizeItemQuickStats(parsed)
+      let craftNode = craftInspectToJson(inspectItemCraft(parsed, st.repoRoot))
+      let ci = buildCustomItemJson(parsed)
+      let payload = %*{
+        "ok": true,
+        "name": parsed.name,
+        "baseType": parsed.baseType,
+        "quickStats": qs.label,
+        "label": if qs.label.len > 0: parsed.name else: "Item colado",
+        "summary": "Colado localmente (Craft + Stats)",
+        "craft": craftNode,
+        "customItem": ci
+      }
+      pushEvent("screen:quick-price", $payload)
+      return (true, "200 OK", $payload)
+    except CatchableError as e:
+      return (true, "200 OK", $(%*{"ok": false, "error": e.msg}))
   if meth == "POST" and urlPath == "/api/trade/custom-search":
     var pct = 80
     var mods: seq[MatchedMod] = @[]
@@ -2354,6 +2390,7 @@ proc handleIpcRequest*(meth, rawUrl, reqBody: string, st: var OverlayState,
       if act == "dismiss":
         if foundIdx >= 0: gTradeWhispers.delete(foundIdx)
         pushTradeWhisperListEvent()
+        pushEvent("trade:locate", """{"clear":true}""")
         return (true, "200 OK", $(%*{"ok": true, "action": "dismiss"}))
       if buyer.len == 0:
         return (true, "200 OK", """{"ok":false,"error":"buyer vazio"}""")
@@ -2376,7 +2413,37 @@ proc handleIpcRequest*(meth, rawUrl, reqBody: string, st: var OverlayState,
       if act == "kick" and foundIdx >= 0:
         gTradeWhispers.delete(foundIdx)
         pushTradeWhisperListEvent()
+        pushEvent("trade:locate", """{"clear":true}""")
       return (true, "200 OK", $(%*{"ok": true, "action": act, "command": cmd}))
+    except CatchableError as e:
+      return (true, "200 OK", $(%*{"ok": false, "error": e.msg}))
+  if meth == "POST" and urlPath == "/api/trade/whisper-locate":
+    try:
+      let j = if reqBody.strip().len > 0: parseJson(reqBody) else: newJObject()
+      if j{"clear"}.getBool(false):
+        pushEvent("trade:locate", """{"clear":true}""")
+        return (true, "200 OK", """{"ok":true,"clear":true}""")
+      let leftC = j{"left"}.getInt(0)
+      let topC = j{"top"}.getInt(0)
+      let quad = j{"quad"}.getBool(false)
+      let tabName = j{"tab"}.getStr("")
+      let itemName = j{"item"}.getStr("")
+      let rect = getForegroundClientRect()
+      let sw = if rect.ok and rect.w >= 640: int(rect.w) else: max(800, int(GetSystemMetrics(0)))
+      let sh = if rect.ok and rect.h >= 480: int(rect.h) else: max(600, int(GetSystemMetrics(1)))
+      let cell = stashCellScreenRect(sw, sh, leftC, topC, quad)
+      if not cell.ok:
+        return (true, "200 OK", """{"ok":false,"error":"coordenadas de baú inválidas"}""")
+      let payload = $(%*{
+        "ok": true, "clear": false,
+        "x": cell.x, "y": cell.y, "w": cell.w, "h": cell.h,
+        "left": clamp(leftC, 1, (if quad: 24 else: 12)),
+        "top": clamp(topC, 1, (if quad: 24 else: 12)),
+        "quad": quad, "tab": tabName, "item": itemName
+      })
+      showOverlay(ovScreenScan, closeOthers = false)
+      pushEvent("trade:locate", payload)
+      return (true, "200 OK", payload)
     except CatchableError as e:
       return (true, "200 OK", $(%*{"ok": false, "error": e.msg}))
   if meth == "GET" and urlPath == "/api/patrimony/state":
@@ -2519,6 +2586,19 @@ proc handleIpcRequest*(meth, rawUrl, reqBody: string, st: var OverlayState,
   if meth == "POST" and urlPath == "/api/poe2/telemetry/reset":
     gSessionTelemetry = initTelemetry(GetTickCount64())
     return (true, "200 OK", $(%*{"ok": true, "telemetry": gSessionTelemetry.toJson(GetTickCount64())}))
+  if meth == "GET" and urlPath == "/api/poe2/telemetry/history":
+    let divRate = if st.eco.divineInExalted > 0.0: st.eco.divineInExalted else: 120.0
+    return (true, "200 OK", $(%*{"ok": true, "telemetry": gSessionTelemetry.toJson(GetTickCount64(), divRate)}))
+  if meth == "POST" and urlPath == "/api/poe2/telemetry/export":
+    try:
+      let dir = exportsDir()
+      createDir(dir)
+      let fp = dir / "poe2-runs.csv"
+      let csv = telemetryHistoryCsv(gSessionTelemetry)
+      writeFile(fp, "\xEF\xBB\xBF" & csv)
+      return (true, "200 OK", $(%*{"ok": true, "path": fp, "rows": gSessionTelemetry.recentZones.len}))
+    except CatchableError as e:
+      return (true, "200 OK", $(%*{"ok": false, "error": e.msg}))
   if meth == "POST" and urlPath == "/api/poe2/settings":
     try:
       let j = if reqBody.strip().len > 0: parseJson(reqBody) else: newJObject()

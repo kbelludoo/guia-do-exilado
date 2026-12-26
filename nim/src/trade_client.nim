@@ -582,6 +582,26 @@ proc parseItemModsForCustomSearch*(item: ParsedItem, statsPt, statsEn: Table[str
   for ln in item.explicits:
     if ln.strip().len > 0:
       result.add(resolveLine(ln, false))
+  # Pseudo / Weapon DPS synthetic filters (Exiled-Exchange-2 / Sidekick style, opt-in)
+  let qs = summarizeItemQuickStats(item)
+  if qs.totalDps >= 20.0 and item.rarity in [irMagic, irRare]:
+    result.add(MatchedMod(
+      text: "Total Weapon DPS: " & $int(round(qs.totalDps)),
+      statId: "__equip_dps",
+      value: round(qs.totalDps),
+      hasNumber: true,
+      isImplicit: false,
+      enabled: false
+    ))
+  if qs.totalEleRes >= 30:
+    result.add(MatchedMod(
+      text: "Pseudo Total Elemental Resistance: +" & $qs.totalEleRes & "%",
+      statId: "pseudo.pseudo_total_elemental_resistance",
+      value: float(qs.totalEleRes),
+      hasNumber: true,
+      isImplicit: false,
+      enabled: false
+    ))
 
 proc buildCustomTradeQuery*(item: ParsedItem, mods: seq[MatchedMod], pct: int, enName = "", enBaseType = "", statusOption = "securable"): JsonNode =
   ## Monta query oficial do Trade2 usando apenas mods selecionados com slider `pct` (ex.: 80%).
@@ -589,8 +609,19 @@ proc buildCustomTradeQuery*(item: ParsedItem, mods: seq[MatchedMod], pct: int, e
   let qBase = if enBaseType.len > 0: enBaseType else: item.baseType
   let clampedPct = clamp(pct, 0, 100)
   var statFilters = newJArray()
+  var equipFilters = newJObject()
   for m in mods:
     if not m.enabled or m.statId.len == 0: continue
+    if m.statId in ["__equip_dps", "__equip_pdps", "__equip_edps"]:
+      if m.hasNumber and m.value > 0.0 and clampedPct > 0:
+        let minVal = int(floor(m.value * float(clampedPct) / 100.0))
+        if minVal > 0:
+          let key = case m.statId
+            of "__equip_pdps": "pdps"
+            of "__equip_edps": "edps"
+            else: "dps"
+          equipFilters[key] = %*{"min": minVal}
+      continue
     var f = %*{"id": m.statId}
     if m.hasNumber and m.value > 0.0 and clampedPct > 0:
       let minVal = floor(m.value * float(clampedPct) / 100.0)
@@ -621,6 +652,10 @@ proc buildCustomTradeQuery*(item: ParsedItem, mods: seq[MatchedMod], pct: int, e
   elif qBase.len > 0:
     queryObj["type"] = %qBase
 
+  if equipFilters.len > 0:
+    if not queryObj.hasKey("filters"):
+      queryObj["filters"] = newJObject()
+    queryObj["filters"]["equipment_filters"] = %*{"filters": equipFilters}
   if item.waystoneTier > 0:
     if not queryObj.hasKey("filters"):
       queryObj["filters"] = newJObject()
