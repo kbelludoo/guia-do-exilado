@@ -4,6 +4,7 @@
 import std/[unittest, json, os, strutils, net, base64, times, atomics]
 import ../src/[win32, overlay_windows, lootfilter, ipc_handlers, overlay_ui, config, tree_overlay, obs_server, pob_lua_host, live_search, trade_auth, trade_client]
 import ../src/[inflate_pure, lua_table, pob_build_xml, poe2_tactical, page_scraper, pob_evaluator, updater, client_log, screen_scan_ui, item_parser, webui_server]
+import ../src/[economy_history, vouch_reminders, whiteboard, rewards_scan, screen_scanner, services_client]
 
 suite "Proportional Zoom & Overlay Specs (16 secondary overlays)":
   test "overlayZoom matches main/src/windowing/zoom.cjs formula":
@@ -13,7 +14,7 @@ suite "Proportional Zoom & Overlay Specs (16 secondary overlays)":
     check hudBaseSize("panel") == (440'i32, 360'i32)
     check hudBaseSize("bar") == (940'i32, 300'i32)
 
-  test "all 19 OverlayKind hashes map cleanly (16 official + 2 PoE 2 Tactical + 1 ScreenScan)":
+  test "all 21 OverlayKind hashes map cleanly (16 official + 2 PoE 2 Tactical + 1 ScreenScan + Whiteboard + Rewards)":
     var count = 0
     for k in OverlayKind:
       let sp = specFor(k)
@@ -22,7 +23,9 @@ suite "Proportional Zoom & Overlay Specs (16 secondary overlays)":
       let pk = parseOverlayKind($k)
       check pk.ok and pk.kind == k
       inc count
-    check count == 19
+    check count == 21
+    check parseOverlayKind("lousa").ok and parseOverlayKind("lousa").kind == ovWhiteboard
+    check parseOverlayKind("rscan").ok and parseOverlayKind("rscan").kind == ovRewards
 
 suite "IPC EventBus":
   test "pushes and streams events monotonically":
@@ -781,3 +784,455 @@ suite "Final 4 Polish Items (PoB Evaluator, Live Timers, Updater)":
     check "renderStashLocate" in ScreenScanHtmlPage
     check "btnPasteItem" in ScreenScanHtmlPage
     check "qbStats" in ScreenScanHtmlPage
+
+suite "v0.13.0 Full Parity (5 ported features)":
+  test "economy_history: slug, clean whitelist, cache TTL/force, 404/500/size cap and IPC":
+    check leagueSlug("Dawn of the Hunt!") == "dawn-of-the-hunt"
+    check leagueSlug("  Standard  ") == "standard"
+
+    let dirty = %*{
+      "v": 1,
+      "league": "Standard",
+      "hour": 12,
+      "updated": "2026-12-26T12:00:00Z",
+      "div": 120,
+      "chaos": 2.5,
+      "items": [
+        {"id": "div", "n": "Divine Orb", "c": "Currency", "img": "https://web.poecdn.com/div.png", "p": 120, "verdict": "strong", "s": [1, 2, newJNull()], "sv": [1, newJNull()]},
+        {"id": "evil", "n": "Bad", "img": "https://evil.example.com/x.png", "p": 1, "verdict": "unknown_v"}
+      ],
+      "pairs": [{"item": "div", "cur": "ex", "buy": 119, "sell": 121}],
+      "loops": [{"steps": ["a", "b"], "amounts": [1, newJNull()], "gain": 0.02}]
+    }
+    let cleaned = cleanEconomyHistory(dirty, "Standard")
+    check cleaned["items"].len == 2
+    check cleaned["items"][0]["img"].getStr() == "https://web.poecdn.com/div.png"
+    check cleaned["items"][0]["verdict"].getStr() == "strong"
+    check cleaned["items"][0]["s"][2].kind == JNull
+    check cleaned["items"][0]["sv"][1].getFloat() == 0.0
+    check cleaned["items"][1]["img"].getStr() == ""
+    check cleaned["items"][1]["verdict"].getStr() == "steady"
+    check cleanEconomyHistory(%*{"v": 2, "items": []}, "Standard").kind == JNull
+
+    clearEconomyHistoryCache()
+    var calls = 0
+    var mockStatus = 200
+    var mockBody = $dirty
+    gEconomyHistoryHttpOverride = proc(host, path: string): HttpResponse =
+      inc calls
+      HttpResponse(statusCode: mockStatus, body: mockBody)
+    defer:
+      gEconomyHistoryHttpOverride = nil
+      clearEconomyHistoryCache()
+
+    var st = OverlayState(cfg: defaultConfig(), obsPort: 0, treePlan: defaultTreePlan())
+    let r1 = handleIpcRequest("POST", "/api/price/history", """{"league":"Standard","force":false}""", st, nil)
+    check r1.handled and parseJson(r1.body)["ok"].getBool() and calls == 1
+    let r2 = handleIpcRequest("POST", "/api/price/history", """{"league":"Standard","force":false}""", st, nil)
+    check parseJson(r2.body)["ok"].getBool() and calls == 1 # cache hit
+    let r3 = handleIpcRequest("POST", "/api/price/history", """{"league":"Standard","force":true}""", st, nil)
+    check parseJson(r3.body)["ok"].getBool() and calls == 2 # force bypass
+
+    mockStatus = 404
+    mockBody = ""
+    let r404 = fetchEconomyHistory("No Data League", force = true)
+    check r404.ok and r404.data.kind == JNull
+
+    mockStatus = 500
+    let r500 = fetchEconomyHistory("Err League", force = true)
+    check not r500.ok and r500.error == "HTTP 500"
+
+    mockStatus = 200
+    mockBody = newString(EconomyHistoryMaxBytes + 1)
+    let rBig = fetchEconomyHistory("Big League", force = true)
+    check not rBig.ok and rBig.error == "file too large"
+
+  test "vouch_reminders: lifecycle, skew, persistence, validation, rating and IPC array contract":
+    let nowMs = int64(epochTime() * 1000.0)
+    let tmpDir = getTempDir() / "gde_vouch_test_" & $nowMs
+    createDir(tmpDir)
+    defer:
+      gServicesVouchHttpOverride = nil
+      gVouchRemindersLoaded = false
+      gVouchRemindersState = VouchReminderState()
+      try: removeDir(tmpDir) except CatchableError: discard
+
+    var stR = VouchReminderState(owner: "u1")
+    let req1 = VouchReminderItem(id: 101, character: "SellerOne", title: "Uber Boss", createdAt: nowMs - 1000, askedAt: nowMs - 1000)
+    let req2 = VouchReminderItem(id: 102, character: "SellerOne", title: "Carry 2", createdAt: nowMs - 500, askedAt: nowMs - 500)
+    stR = addReminder(stR, req1, false, "boss", nowMs)
+    stR = addReminder(stR, req2, false, "boss", nowMs)
+    let arrPc = remindersForPc(stR, nowMs)
+    check arrPc.kind == JArray and arrPc.len == 2
+
+    # Skew parsing
+    let sk = skewOfHttpDate("Sat, 26 Dec 2026 15:00:00 GMT", nowMs)
+    check sk.ok
+    stR = withReminderSkew(stR, true, 60_000'i64)
+    check remindersForPc(stR, nowMs)[0]["askedAt"].getBiggestInt() == req2.askedAt - 60_000'i64
+
+    # Persist & reload
+    saveRemindersToDisk(tmpDir, stR)
+    let reloaded = loadRemindersFromDisk(tmpDir, nowMs)
+    check reloaded.owner == "u1" and reloaded.items.len == 2
+
+    # Validation negatives
+    check not validateVouchPayload(101, 6, "ok").ok
+    check not validateVouchPayload(101, 0, "ok").ok
+    check not validateVouchPayload(101, 5, "visit https://spam.example").ok
+    check not validateVouchPayload(101, 5, "/invite bad").ok
+    check validateVouchPayload(101, 5, "Great fast service!").ok
+
+    # Rating success removes both requests for same seller
+    var rateCalls = 0
+    gServicesVouchHttpOverride = proc(bodyJson, bearerToken: string): HttpResponse =
+      inc rateCalls
+      HttpResponse(statusCode: 200, body: """{"ok":true}""")
+    var rSt = stR
+    let okRate = rateServiceReminder(rSt, tmpDir, 101, 5, "Fast carry!", nowMs, "pt-BR", "tok_12345678901234567890")
+    check okRate.ok and okRate.changed and rateCalls == 1
+    check remindersForPc(rSt, nowMs).len == 0
+
+    # Final error code ("already") dismisses reminder
+    var rSt2 = addReminder(VouchReminderState(owner: "u1"), VouchReminderItem(id: 202, character: "OtherGuy", title: "Craft", createdAt: nowMs - 100, askedAt: nowMs - 100), false, "craft", nowMs)
+    gServicesVouchHttpOverride = proc(bodyJson, bearerToken: string): HttpResponse =
+      HttpResponse(statusCode: 409, body: """{"code":"already"}""")
+    let alrRate = rateServiceReminder(rSt2, tmpDir, 202, 4, "ok", nowMs, "pt-BR", "tok_12345678901234567890")
+    check (not alrRate.ok) and alrRate.changed and alrRate.code == "already"
+    check remindersForPc(rSt2, nowMs).len == 0
+
+    # IPC contract: GET /api/services/reminders MUST return raw JSON array
+    gVouchRemindersState = addReminder(VouchReminderState(owner: "u1"), VouchReminderItem(id: 303, character: "IpcGuy", title: "Map", createdAt: nowMs - 100, askedAt: nowMs - 100), false, "maps", nowMs)
+    gVouchRemindersLoaded = true
+    var st = OverlayState(cfg: defaultConfig(), obsPort: 0, treePlan: defaultTreePlan())
+    let remRes = handleIpcRequest("GET", "/api/services/reminders", "", st, nil)
+    check remRes.handled and parseJson(remRes.body).kind == JArray and parseJson(remRes.body).len == 1
+    let disRes = handleIpcRequest("POST", "/api/services/reminder-dismiss", """{"id":303}""", st, nil)
+    check disRes.handled and parseJson(handleIpcRequest("GET", "/api/services/reminders", "", st, nil).body).len == 0
+
+    # IPC POST /api/services/reminder-rate (success + bad_input)
+    gVouchRemindersState = addReminder(VouchReminderState(owner: "u1"), VouchReminderItem(id: 404, character: "RateGuy", title: "Boss", createdAt: nowMs - 100, askedAt: nowMs - 100), false, "boss", nowMs)
+    gServicesVouchHttpOverride = proc(bodyJson, bearerToken: string): HttpResponse =
+      HttpResponse(statusCode: 200, body: """{"ok":true}""")
+    let rateBad = handleIpcRequest("POST", "/api/services/reminder-rate", """{"requestId":404,"stars":6,"text":"bad"}""", st, nil)
+    check rateBad.handled and (not parseJson(rateBad.body)["ok"].getBool()) and parseJson(rateBad.body)["code"].getStr() == "bad_input"
+    let rateOk = handleIpcRequest("POST", "/api/services/reminder-rate", """{"requestId":404,"stars":5,"text":"Great!"}""", st, nil)
+    check rateOk.handled and parseJson(rateOk.body)["ok"].getBool() and parseJson(rateOk.body)["data"].getBool()
+    check parseJson(handleIpcRequest("GET", "/api/services/reminders", "", st, nil).body).len == 0
+
+  test "whiteboard: prefs clean, PNG decode/validation, collision-safe save, rate limit and IPC":
+    let cleaned = cleanWhiteboardPrefs(%*{"color": "#EC6A5A", "width": 99, "medalAt": {"x": 1.8, "y": -0.3}, "collapsed": true, "extra": "drop"}, %*{"enabled": true})
+    check cleaned["color"].getStr() == "#ec6a5a"
+    check cleaned["width"].getInt() == WbWidthMax
+    check cleaned["medalAt"]["x"].getFloat() == 1.0
+    check cleaned["medalAt"]["y"].getFloat() == 0.0
+    check cleaned["collapsed"].getBool()
+    check not cleaned.hasKey("extra")
+    let badCol = cleanWhiteboardPrefs(%*{"color": "#000000"}, cleaned)
+    check badCol["color"].getStr() == "#ec6a5a"
+
+    # Minimal valid PNG header with IHDR 1x1
+    var pngBytes = "\x89PNG\r\n\x1a\n" & "\x00\x00\x00\x0DIHDR" & "\x00\x00\x00\x01\x00\x00\x00\x01\x08\x06\x00\x00\x00\x1F\x15\xC4\x89"
+    let validUrl = WbPngPrefix & encode(pngBytes)
+    let decOk = decodeWhiteboardPng(validUrl)
+    check decOk.ok and decOk.width == 1 and decOk.height == 1
+    check not decodeWhiteboardPng("data:image/jpeg;base64,AAAA").ok
+    check not decodeWhiteboardPng(WbPngPrefix & "not!base64").ok
+    check not decodeWhiteboardPng(WbPngPrefix & encode("NOT_A_PNG_DATA_AT_ALL_0123456")).ok
+
+    # Reject oversized PNG dimensions (> 8192) and > 25 MB base64 payload before decode
+    var hugePng = "\x89PNG\r\n\x1a\n" & "\x00\x00\x00\x0DIHDR" & "\x00\x00\x20\x01\x00\x00\x00\x01\x08\x06\x00\x00\x00\x00\x00\x00\x00"
+    check not decodeWhiteboardPng(WbPngPrefix & encode(hugePng)).ok
+    let hugeB64 = WbPngPrefix & repeat('A', ((WbMaxPngBytes * 4 + 2) div 3) + 16)
+    check not decodeWhiteboardPng(hugeB64).ok
+    check picturesDirPath().endsWith("Pictures")
+
+    let tmpDir = getTempDir() / "gde_wb_test_" & $int64(epochTime() * 1000.0)
+    createDir(tmpDir)
+    defer:
+      gWhiteboardSaveDirOverride = ""
+      try: removeDir(tmpDir) except CatchableError: discard
+    var lastMs = 0'u64
+    let s1 = saveWhiteboardPng(validUrl, tmpDir, "pt", 5000'u64, lastMs)
+    check s1.ok and s1.name.startsWith("lousa_") and s1.name.endsWith(".png") and ('\\' notin s1.name) and ('/' notin s1.name)
+    let sRl = saveWhiteboardPng(validUrl, tmpDir, "pt", 5500'u64, lastMs)
+    check not sRl.ok # rate limited within 2000ms
+    let s2 = saveWhiteboardPng(validUrl, tmpDir, "pt", 8000'u64, lastMs, ignoreRateLimit = true)
+    check s2.ok and fileExists(tmpDir / s1.name) and fileExists(tmpDir / s2.name)
+
+    var st = OverlayState(cfg: defaultConfig(), obsPort: 0, treePlan: defaultTreePlan())
+    let cfgFp = appDataDir() / "config.json"
+    let hadCfg = fileExists(cfgFp)
+    let origCfg = if hadCfg: readFile(cfgFp) else: ""
+    defer:
+      if hadCfg: writeFile(cfgFp, origCfg)
+      elif fileExists(cfgFp):
+        try: removeFile(cfgFp) except CatchableError: discard
+    let mRes = handleIpcRequest("POST", "/api/whiteboard/mode", """{"play":true}""", st, nil)
+    check mRes.handled and parseJson(mRes.body)["play"].getBool() and gWhiteboardPlayMode
+    let rRes = handleIpcRequest("POST", "/api/whiteboard/rects", """{"rects":[{"x":10,"y":20,"w":100,"h":40}]}""", st, nil)
+    check rRes.handled and parseJson(rRes.body)["ok"].getBool()
+    let pfRes = handleIpcRequest("POST", "/api/whiteboard/prefs", """{"color":"#9cc0f0","width":8,"collapsed":true}""", st, nil)
+    check pfRes.handled and parseJson(pfRes.body)["ok"].getBool() and parseJson(pfRes.body)["whiteboard"]["color"].getStr() == "#9cc0f0"
+    let rpRes = handleIpcRequest("POST", "/api/whiteboard/reset-position", "{}", st, nil)
+    check rpRes.handled and parseJson(rpRes.body)["ok"].getBool() and parseJson(rpRes.body)["whiteboard"]["medalAt"].kind == JNull
+    let clRes = handleIpcRequest("POST", "/api/whiteboard/close", "{}", st, nil)
+    check clRes.handled and parseJson(clRes.body)["ok"].getBool()
+
+    # Security: dirOverride in HTTP body must be ignored; Nim hook controls test dir
+    let evilDir = tmpDir / "should_not_exist"
+    gWhiteboardSaveDirOverride = tmpDir
+    let pRes = handleIpcRequest("POST", "/api/whiteboard/save-png", $(%*{"dataUrl": validUrl, "dirOverride": evilDir}), st, nil)
+    check pRes.handled
+    let pJ = parseJson(pRes.body)
+    check pJ["ok"].getBool() and ('/' notin pJ["name"].getStr()) and ('\\' notin pJ["name"].getStr()) and (".." notin pJ["name"].getStr())
+    check pJ.len == 2 and (not pJ.hasKey("path")) and (not pJ.hasKey("dir"))
+    check not dirExists(evilDir)
+
+  test "rewards_scan: sideBand, regions, classify ritual/well/remnant/none, well slot BGRA and IPC":
+    check sideBandPx(1920, 1080, "auto") == 0
+    check sideBandPx(3440, 1440, "auto") == 440
+    check sideBandPx(3440, 1440, "off") == 0
+
+    let pan = rewardsPanelRegion(1920, 1080, 0)
+    check pan.x == 0 and pan.y == 108 and pan.w == 1296 and pan.h == 713
+    let nam = rewardsNamesRegion(1920, 1080, 0)
+    check nam.x == 140 and nam.y == 140 and nam.w > 300
+
+    let ritLines = @[OcrLineBox(text: "FAVOURS", x: 560, y: 180, w: 130, h: 32)]
+    let ritCls = classifyRewardsScreen(ritLines, 1080, 0)
+    check ritCls.kind == "ritual" and ritCls.hasHeader
+    let grid = rewardsRitualGrid(ritCls.hasHeader, ritCls.header, 1920, 1080, 0)
+    check grid.cols == 12 and grid.rows == 10 and grid.cell > 50.0
+
+    let wellLines = @[
+      OcrLineBox(text: "Well of Souls", x: 540, y: 160, w: 180, h: 30),
+      OcrLineBox(text: "+80 to maximum Life", x: 530, y: 400, w: 200, h: 24),
+    ]
+    let wellCls = classifyRewardsScreen(wellLines, 1080, 0)
+    check wellCls.kind == "well" and wellCls.lines.len == 1
+    let sr = rewardsWellSlotRect(wellCls.header, 1920, 1080)
+    check sr.ok and sr.rect.w > 100 and sr.rect.h > 150
+    var fakeFrame = newSeq[uint8](1920 * 1080 * 4)
+    let slotJ = extractWellSlotJson(fakeFrame, 1920, 1080, wellCls.header)
+    check slotJ["w"].getInt() == RsSlotDstW and slotJ["h"].getInt() == RsSlotDstH
+    check decode(slotJ["bgraB64"].getStr()).len == RsSlotDstW * RsSlotDstH * 4
+    # Truncated / out-of-bounds slot returns JNull safely
+    check extractWellSlotJson(@[], 1920, 1080, wellCls.header).kind == JNull
+    check extractWellSlotJson(fakeFrame, 1920, 1080, OcrLineBox(text: "Edge", x: 1910, y: 1070, w: 10, h: 10)).kind == JNull
+
+    let remLines = @[
+      OcrLineBox(text: "3x Exalted Orb", x: 180, y: 260, w: 180, h: 24),
+      OcrLineBox(text: "2× Chaos Orb", x: 180, y: 300, w: 180, h: 24),
+    ]
+    check classifyRewardsScreen(remLines, 1080, 0).kind == "remnant"
+    check classifyRewardsScreen(@[OcrLineBox(text: "Random HUD text", x: 100, y: 100, w: 100, h: 20)], 1080, 0).kind == "none"
+
+    var st = OverlayState(cfg: defaultConfig(), obsPort: 0, treePlan: defaultTreePlan())
+    let pnt = handleIpcRequest("POST", "/api/rewards-scan/painted", "{}", st, nil)
+    check pnt.handled and gRewardsPainted
+    let dry = handleIpcRequest("POST", "/api/rewards-scan/trigger", """{"dryRun":true}""", st, nil)
+    check dry.handled and parseJson(dry.body)["kind"].getStr() == "none"
+    let rcl = handleIpcRequest("POST", "/api/rewards-scan/close", "{}", st, nil)
+    check rcl.handled and parseJson(rcl.body)["ok"].getBool()
+
+    # ovRewards must never steal focus (non-focusable spec)
+    check not specFor(ovRewards).focusable
+    check not specFor(ovWhiteboard).focusable
+
+  test "pob.damageSkills extraction, hotkey parser and NimBridgeJs v0.13.0 contracts":
+    let measured = %*{
+      "skills": [
+        {"id": "low", "identity": {"skill_name": "Default Attack"}, "metrics": {"CombinedDPS": 0.5}},
+        {"id": "s1", "identity": {"skill_name": "Lightning Arrow"}, "metrics": {"CombinedDPS": 42000.0}},
+        {"id": "s2", "identity": {"skill_name": "Skeletal Arsonist", "is_minion": true}, "metrics": {"Minion.CombinedDPS": 85000.0, "CombinedDPS": 120.0}},
+      ]
+    }
+    let outSk = extractDamageSkillsFromMeasured(measured)
+    check outSk.len == 2
+    check outSk[0]["id"].getStr() == "s2" and outSk[0]["dps"].getFloat() == 85000.0
+    check outSk[1]["id"].getStr() == "s1" and outSk[1]["dps"].getFloat() == 42000.0
+
+    let hk1 = parseHotkeyAccelerator("Ctrl+Shift+W")
+    check hk1.valid and hk1.ctrl and hk1.shift and (not hk1.alt) and hk1.vk == int32(ord('W'))
+    let hk2 = parseHotkeyAccelerator("Alt+F9")
+    check hk2.valid and hk2.alt and (not hk2.ctrl) and hk2.vk == 0x78
+    check not parseHotkeyAccelerator("").valid
+
+    # IPC POST /api/pob/damage-skills returns cached JSON or clean POB2_MISSING
+    var st = OverlayState(cfg: defaultConfig(), obsPort: 0, treePlan: defaultTreePlan())
+    gPobDamageSkillsCacheKey = ""
+    gPobDamageSkillsCacheJson = ""
+    let dsMiss = handleIpcRequest("POST", "/api/pob/damage-skills", """{"buildPath":""}""", st, nil)
+    check dsMiss.handled and (not parseJson(dsMiss.body)["ok"].getBool()) and parseJson(dsMiss.body)["code"].getStr() == "POB2_MISSING"
+
+    let tmpBuild = getTempDir() / "gde_ds_cache_test.xml"
+    writeFile(tmpBuild, "<PathOfBuilding2/>")
+    defer:
+      gPobDamageSkillsCacheKey = ""
+      gPobDamageSkillsCacheJson = ""
+      try: removeFile(tmpBuild) except CatchableError: discard
+    let mtime = getFileInfo(tmpBuild).lastWriteTime.toUnix()
+    gPobDamageSkillsCacheKey = tmpBuild & "|" & $mtime & "|MAP|||"
+    gPobDamageSkillsCacheJson = $(%*{"ok": true, "data": outSk})
+    let dsHit = handleIpcRequest("POST", "/api/pob/damage-skills", $(%*{"buildPath": tmpBuild, "context": "MAP"}), st, nil)
+    check dsHit.handled and parseJson(dsHit.body)["ok"].getBool() and parseJson(dsHit.body)["data"].len == 2
+
+    check "bgraB64" in NimBridgeJs
+    check "new Uint8Array(bin.length)" in NimBridgeJs
+    check "atob(p.slot.bgraB64)" in NimBridgeJs
+    check "/api/services/reminders" in NimBridgeJs
+    check "/api/whiteboard/prefs" in NimBridgeJs
+    check "/api/rewards-scan/painted" in NimBridgeJs
+    check "Array.isArray(r) ? r : []" in NimBridgeJs
+    check "/api/services/login-status" in NimBridgeJs
+
+  test "services_client: FIPS SHA-256, OAuth PKCE flow, DPAPI token and IPC list/me/requests/vouch":
+    check sha256Hex("abc") == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+    let v1 = makeOAuthVerifier()
+    let v2 = makeOAuthVerifier()
+    check v1.len >= 40 and v1 != v2
+    check oauthChallengeOf(v1) == sha256Base64Url(v1)
+    check parseOAuthDoneState("https://guia-servicos.zahduk.workers.dev/oauth/done?state=AbCdEfGh1234") == "AbCdEfGh1234"
+    check parseOAuthDoneState("http://guia-servicos.zahduk.workers.dev/oauth/done?state=AbCdEfGh1234") == ""
+    check parseOAuthDoneState("https://evil.example/oauth/done?state=AbCdEfGh1234") == ""
+    check parseOAuthDoneState("https://guia-servicos.zahduk.workers.dev/oauth/start?state=AbCdEfGh1234") == ""
+    check parseOAuthDoneState("https://guia-servicos.zahduk.workers.dev/oauth/done?state=short") == ""
+
+    let tmpDir = getTempDir() / "gde_svc_test_" & $int64(epochTime() * 1000.0)
+    createDir(tmpDir)
+    defer:
+      gServicesHttpOverride = nil
+      gServicesVouchHttpOverride = nil
+      gVouchRemindersLoaded = false
+      gVouchRemindersState = VouchReminderState()
+      try: removeDir(tmpDir) except CatchableError: discard
+    let fakeTok = "Tok_1234567890_ABCDEFGHIJ_klmn"
+    check saveServicesToken(tmpDir, fakeTok)
+    check loadServicesToken(tmpDir) == fakeTok
+    clearServicesToken(tmpDir)
+    check loadServicesToken(tmpDir) == ""
+
+    let nowMs = int64(epochTime() * 1000.0)
+    gServicesHttpOverride = proc(meth, path, body, bearer: string): HttpResponse =
+      if meth == "GET" and path.startsWith("/v1/services"):
+        return HttpResponse(statusCode: 200, body: """{"services":[{"id":55,"kind":"service","title":"Boss Carry","character":"CarrierEx"}],"at":1766760000000}""")
+      if meth == "GET" and path == "/v1/me":
+        return HttpResponse(statusCode: 200, body: """{"user":{"id":"999000111","name":"Tester"},"links":[],"services":[],"rep":null,"verifyUrl":null}""")
+      if meth == "GET" and path == "/v1/requests":
+        return HttpResponse(statusCode: 200, body: $(%*{"requests": [{"id": 777, "character": "CarrierEx", "title": "Boss Carry", "createdAt": nowMs - 1000, "vouched": false}]}))
+      HttpResponse(statusCode: 404, body: """{"error":"not_found"}""")
+    var st = OverlayState(cfg: defaultConfig(), obsPort: 0, treePlan: defaultTreePlan())
+    let lRes = handleIpcRequest("POST", "/api/services/list", """{"league":"Standard","kind":"service","force":true}""", st, nil)
+    check lRes.handled and parseJson(lRes.body)["ok"].getBool() and parseJson(lRes.body)["data"]["services"].len == 1
+    let meRes = handleIpcRequest("GET", "/api/services/me", "", st, nil)
+    check meRes.handled and parseJson(meRes.body)["ok"].getBool() and parseJson(meRes.body)["data"]["loggedIn"].getBool()
+    let rqRes = handleIpcRequest("POST", "/api/services/requests", "{}", st, nil)
+    check rqRes.handled and parseJson(rqRes.body)["ok"].getBool() and parseJson(rqRes.body)["data"].len == 1
+    # Sync populated vouch reminder
+    check parseJson(handleIpcRequest("GET", "/api/services/reminders", "", st, nil).body).len >= 1
+
+  test "real Win32 HWND exstyles for ovRewards (click-through) and ovWhiteboard (toggle/mode)":
+    proc isWinVisible(h: HWND): BOOL {.importc: "IsWindowVisible", stdcall, dynlib: "user32".}
+    let prevPort = gOverlayPort
+    gOverlayPort = 0 # avoid spawning WebView2 processes in unit test
+    defer:
+      destroyAllOverlays()
+      gOverlayPort = prevPort
+      gWhiteboardPlayMode = false
+
+    showOverlay(ovRewards, closeOthers = false)
+    let rHwnd = gOverlays[ovRewards].hwnd
+    check rHwnd != nil
+    let rEx = uint32(GetWindowLongW(rHwnd, GWL_EXSTYLE))
+    check (rEx and WS_EX_TRANSPARENT) != 0'u32
+    check (rEx and WS_EX_NOACTIVATE) != 0'u32
+    check (rEx and WS_EX_LAYERED) != 0'u32
+    check (rEx and WS_EX_TOPMOST) != 0'u32
+    check isWinVisible(rHwnd) != 0
+    hideOverlay(ovRewards)
+    check isWinVisible(rHwnd) == 0
+
+    var st = OverlayState(cfg: defaultConfig(), obsPort: 0, treePlan: defaultTreePlan())
+    let t1 = handleIpcRequest("POST", "/api/whiteboard/toggle", "{}", st, nil)
+    check t1.handled and parseJson(t1.body)["visible"].getBool()
+    let wHwnd = gOverlays[ovWhiteboard].hwnd
+    check wHwnd != nil and isWinVisible(wHwnd) != 0
+    check (uint32(GetWindowLongW(wHwnd, GWL_EXSTYLE)) and WS_EX_TRANSPARENT) == 0'u32
+
+    let pm = handleIpcRequest("POST", "/api/whiteboard/mode", """{"play":true}""", st, nil)
+    check pm.handled and parseJson(pm.body)["play"].getBool()
+    check (uint32(GetWindowLongW(wHwnd, GWL_EXSTYLE)) and WS_EX_TRANSPARENT) != 0'u32
+
+    let t2 = handleIpcRequest("POST", "/api/whiteboard/toggle", "{}", st, nil)
+    check t2.handled and (not parseJson(t2.body)["visible"].getBool())
+    check isWinVisible(wHwnd) == 0
+
+  test "real WinRT OCR PT-BR on 1920x1080 GDI frames (Ritual, Poco das Almas, Remnant)":
+    proc ocrTextOutW(hdc: HDC, x, y: int32, lpString: WideCString, c: int32): int32 {.importc: "TextOutW", stdcall, dynlib: "gdi32".}
+    proc ocrCreateDIBSection(hdc: HDC, pbmi: ptr BITMAPINFO, usage: UINT, ppvBits: ptr pointer, hSection: HANDLE, offset: DWORD): HBITMAP {.importc: "CreateDIBSection", stdcall, dynlib: "gdi32".}
+    proc ocrGdiFlush(): BOOL {.importc: "GdiFlush", stdcall, dynlib: "gdi32".}
+    proc makeFrame(lines: openArray[tuple[x, y: int32, text: string, size: int32]]): seq[uint8] =
+      const W = 1920
+      const H = 1080
+      var bmi: BITMAPINFO
+      bmi.bmiHeader.biSize = DWORD(sizeof(BITMAPINFOHEADER))
+      bmi.bmiHeader.biWidth = W
+      bmi.bmiHeader.biHeight = -H
+      bmi.bmiHeader.biPlanes = 1
+      bmi.bmiHeader.biBitCount = 32
+      bmi.bmiHeader.biCompression = BI_RGB
+      let scrDc = GetDC(nil)
+      let memDc = CreateCompatibleDC(scrDc)
+      var bits: pointer = nil
+      let dib = ocrCreateDIBSection(memDc, addr bmi, DIB_RGB_COLORS, addr bits, nil, 0)
+      doAssert dib != nil and bits != nil, "CreateDIBSection failed"
+      let oldBmp = SelectObject(memDc, dib)
+      var rc = RECT(left: 0, top: 0, right: W, bottom: H)
+      let bgBrush = CreateSolidBrush(rgb(0'u8, 0'u8, 0'u8))
+      discard FillRect(memDc, addr rc, bgBrush)
+      discard SetBkMode(memDc, TRANSPARENT_BK)
+      discard SetTextColor(memDc, rgb(255'u8, 255'u8, 255'u8))
+      for item in lines:
+        let font = CreateFontW(-item.size, 0, 0, 0, 700, 0, 0, 0, 1, 0, 0, 4, 0, newWideCString("Segoe UI"))
+        let oldFont = SelectObject(memDc, font)
+        let wt = newWideCString(item.text)
+        var u16Len = 0'i32
+        while uint16(wt[u16Len]) != 0'u16: inc u16Len
+        discard ocrTextOutW(memDc, item.x, item.y, wt, u16Len)
+        discard SelectObject(memDc, oldFont)
+        discard DeleteObject(font)
+      discard ocrGdiFlush()
+      result = newSeq[uint8](W * H * 4)
+      copyMem(addr result[0], bits, W * H * 4)
+      discard DeleteObject(bgBrush)
+      discard SelectObject(memDc, oldBmp)
+      discard DeleteObject(dib)
+      discard DeleteDC(memDc)
+      discard ReleaseDC(nil, scrDc)
+
+    let repoPub = currentSourcePath().parentDir().parentDir().parentDir() / "renderer" / "public"
+    let fRit = makeFrame([(x: 540'i32, y: 180'i32, text: "FAVORES", size: 40'i32)])
+    let rRit = analyzeRewardsCaptureBgra(fRit, 1920, 1080, "pt", repoPub)
+    echo "    [OCR_PT] ritual kind=" & rRit["kind"].getStr() & " err=" & rRit["error"].getStr()
+    check rRit["kind"].getStr() == "ritual"
+
+    let fWell = makeFrame([
+      (x: 500'i32, y: 180'i32, text: "Poço das Almas", size: 38'i32),
+      (x: 470'i32, y: 420'i32, text: "+80 de Vida Máxima", size: 28'i32),
+      (x: 470'i32, y: 470'i32, text: "+45% Resistência a Fogo", size: 28'i32),
+    ])
+    let rWell = analyzeRewardsCaptureBgra(fWell, 1920, 1080, "pt", repoPub)
+    echo "    [OCR_PT] well kind=" & rWell["kind"].getStr() & " lines=" & $rWell["lines"].len & " hasSlot=" & $(rWell.hasKey("slot"))
+    check rWell["kind"].getStr() == "well"
+    check rWell.hasKey("slot") and rWell["slot"]["w"].getInt() == RsSlotDstW and rWell["slot"]["h"].getInt() == RsSlotDstH
+
+    let fRem = makeFrame([
+      (x: 180'i32, y: 190'i32, text: "Combinações", size: 36'i32),
+      (x: 180'i32, y: 280'i32, text: "3x Orbe Exaltado", size: 28'i32),
+      (x: 180'i32, y: 340'i32, text: "2x Orbe do Caos", size: 28'i32),
+    ])
+    let rRem = analyzeRewardsCaptureBgra(fRem, 1920, 1080, "pt", repoPub)
+    echo "    [OCR_PT] remnant kind=" & rRem["kind"].getStr() & " lines=" & $rRem["lines"].len
+    check rRem["kind"].getStr() == "remnant"
+    check rRem["lines"].len >= 2

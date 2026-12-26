@@ -1,7 +1,7 @@
 ## PoB2 1:1 presentation & verdict engine over bridge.lua outputs.
 ## Mirrors main/src/pob/pob-evaluator.cjs and main/src/pob/pob-verdict.cjs.
 
-import std/[json, strutils, math, times]
+import std/[algorithm, json, strutils, math, times]
 import pob_lua_host
 
 const
@@ -428,3 +428,59 @@ proc evaluateItemWithLua*(h: var PobLuaHost, itemRaw, context, buildPath: string
     }
   })
   (true, "", outBody)
+
+proc pickFiniteMetric(metrics: JsonNode, keys: openArray[string]): tuple[ok: bool, val: float] =
+  if metrics == nil or metrics.kind != JObject: return (false, 0.0)
+  for k in keys:
+    if metrics.hasKey(k):
+      let n = metrics[k]
+      if n != nil and n.kind in {JInt, JFloat}:
+        let v = n.getFloat(0.0)
+        if v == v and v > -1e300 and v < 1e300:
+          return (true, v)
+  (false, 0.0)
+
+proc extractDamageSkillsFromMeasured*(measuredNode: JsonNode): JsonNode =
+  ## Extracts and sorts damaging skills from bridge.lua `measure_skills` output.
+  result = newJArray()
+  if measuredNode == nil or measuredNode.kind != JObject: return
+  var skillsNode = measuredNode{"skills"}
+  if (skillsNode == nil or skillsNode.kind != JArray) and measuredNode.hasKey("result"):
+    skillsNode = measuredNode["result"]{"skills"}
+  if (skillsNode == nil or skillsNode.kind != JArray) and measuredNode.hasKey("data"):
+    skillsNode = measuredNode["data"]{"skills"}
+  if skillsNode == nil or skillsNode.kind != JArray: return
+
+  type SkillRow = object
+    id: string
+    name: string
+    dps: float
+
+  var rows: seq[SkillRow] = @[]
+  for entry in skillsNode:
+    if entry == nil or entry.kind != JObject: continue
+    let id = entry{"id"}.getStr("")
+    if id.len == 0: continue
+    let ident = entry{"identity"}
+    let name = if ident != nil and ident.kind == JObject: ident{"skill_name"}.getStr("") else: ""
+    let isMinion = ident != nil and ident.kind == JObject and
+                   ident{"is_minion"} != nil and ident{"is_minion"}.kind == JBool and
+                   ident{"is_minion"}.getBool(false)
+    let metrics = entry{"metrics"}
+    var dpsVal = 0.0
+    if isMinion:
+      let mp = pickFiniteMetric(metrics, ["Minion.CombinedDPS", "Minion.TotalDPS", "Minion.TotalDotDPS", "CombinedDPS", "TotalDPS", "TotalDotDPS", "FullDPS"])
+      if mp.ok: dpsVal = mp.val
+    else:
+      let pp = pickFiniteMetric(metrics, ["CombinedDPS", "TotalDPS", "TotalDotDPS", "FullDPS"])
+      if pp.ok: dpsVal = pp.val
+    if dpsVal >= 1.0:
+      rows.add(SkillRow(id: id, name: name, dps: dpsVal))
+
+  rows.sort(proc(a, b: SkillRow): int =
+    if a.dps > b.dps: -1
+    elif a.dps < b.dps: 1
+    else: cmp(a.name, b.name)
+  )
+  for r in rows:
+    result.add(%*{"id": r.id, "name": r.name, "dps": r.dps})

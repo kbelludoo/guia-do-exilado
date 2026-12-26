@@ -382,6 +382,45 @@ proc clearWebView2Cookies*(host: var WebView2Host): bool =
   defer: discard vtblCall(cm, 2, ReleaseFn)(cm)
   vtblCall(cm, 10, DelAllFn)(cm) == S_OK
 
+proc setWebView2Cookie*(
+  host: var WebView2Host,
+  name, value, domain, path: string,
+  isSecure = true,
+  isHttpOnly = true,
+  sameSite = 1'i32, ## 0=None, 1=Lax, 2=Strict
+  expiresSec = 0.0
+): bool =
+  ## Creates and inserts/updates a cookie via ICoreWebView2_2::get_CookieManager.
+  if not host.ready or host.webview == nil: return false
+  type QiFn = proc(this: pointer, riid: ptr ComGuid, ppv: ptr pointer): HRESULT {.stdcall.}
+  type GetCmFn = proc(this: pointer, ppv: ptr pointer): HRESULT {.stdcall.}
+  type CreateCkFn = proc(this: pointer, name, value, domain, path: WideCString, ppv: ptr pointer): HRESULT {.stdcall.}
+  type PutDoubleFn = proc(this: pointer, v: float64): HRESULT {.stdcall.}
+  type PutBoolFn = proc(this: pointer, v: BOOL): HRESULT {.stdcall.}
+  type PutEnumFn = proc(this: pointer, v: int32): HRESULT {.stdcall.}
+  type AddOrUpdateFn = proc(this: pointer, ck: pointer): HRESULT {.stdcall.}
+  type ReleaseFn = proc(this: pointer): uint32 {.stdcall.}
+  var wv2: pointer = nil
+  var g2 = IID_CoreWebView2_2
+  if vtblCall(host.webview, 0, QiFn)(host.webview, addr g2, addr wv2) != S_OK or wv2 == nil:
+    return false
+  defer: discard vtblCall(wv2, 2, ReleaseFn)(wv2)
+  var cm: pointer = nil
+  if vtblCall(wv2, 66, GetCmFn)(wv2, addr cm) != S_OK or cm == nil:
+    return false
+  defer: discard vtblCall(cm, 2, ReleaseFn)(cm)
+  var ck: pointer = nil
+  if vtblCall(cm, 3, CreateCkFn)(cm, newWideCString(name), newWideCString(value),
+                                newWideCString(domain), newWideCString(path), addr ck) != S_OK or ck == nil:
+    return false
+  defer: discard vtblCall(ck, 2, ReleaseFn)(ck)
+  if expiresSec > 0.0:
+    discard vtblCall(ck, 9, PutDoubleFn)(ck, float64(expiresSec))
+  discard vtblCall(ck, 11, PutBoolFn)(ck, if isHttpOnly: 1 else: 0)
+  discard vtblCall(ck, 13, PutEnumFn)(ck, sameSite)
+  discard vtblCall(ck, 15, PutBoolFn)(ck, if isSecure: 1 else: 0)
+  vtblCall(cm, 6, AddOrUpdateFn)(cm, ck) == S_OK
+
 proc executeWebView2Script*(host: var WebView2Host, js: string, cb: ScriptCallback): bool =
   ## Runs JS inside the WebView2 page via ICoreWebView2::ExecuteScript (vtable slot 29).
   if not host.ready or host.webview == nil: return false

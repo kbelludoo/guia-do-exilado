@@ -25,6 +25,8 @@ type
     ovPoe2Kit = "poe2-kit"
     ovBossAlert = "boss-alert"
     ovScreenScan = "screen-scan"
+    ovWhiteboard = "whiteboard"
+    ovRewards = "rewards"
 
   OverlayPlacement* = enum
     plTopRight
@@ -158,6 +160,14 @@ proc specFor*(k: OverlayKind): OverlaySpec =
     OverlaySpec(hash: "screen-scan", title: "Guia do Exilado - Scan de Tela", className: "GuiaDoExiladoNimScreenScan",
       defaultW: 1920, defaultH: 1080, minW: 800, minH: 600, maxW: 3840, maxH: 2160,
       placement: plFullScreen, exclusive: false, focusable: true)
+  of ovWhiteboard:
+    OverlaySpec(hash: "whiteboard", title: "Guia do Exilado - Lousa", className: "GuiaDoExiladoNimWhiteboard",
+      defaultW: 1920, defaultH: 1080, minW: 800, minH: 600, maxW: 3840, maxH: 2160,
+      placement: plFullScreen, exclusive: false, focusable: false)
+  of ovRewards:
+    OverlaySpec(hash: "rewards", title: "Guia do Exilado - Recompensas", className: "GuiaDoExiladoNimRewards",
+      defaultW: 1920, defaultH: 1080, minW: 800, minH: 600, maxW: 3840, maxH: 2160,
+      placement: plFullScreen, exclusive: false, focusable: false)
 
 proc parseOverlayKind*(name: string): tuple[ok: bool, kind: OverlayKind] =
   let low = name.strip().toLowerAscii()
@@ -173,6 +183,8 @@ proc parseOverlayKind*(name: string): tuple[ok: bool, kind: OverlayKind] =
   of "poe2-kit", "poe2kit", "kit": (true, ovPoe2Kit)
   of "boss-alert", "boss": (true, ovBossAlert)
   of "screen-scan", "screenscan", "scan": (true, ovScreenScan)
+  of "whiteboard", "lousa": (true, ovWhiteboard)
+  of "rewards", "rewards-scan", "rscan": (true, ovRewards)
   else: (false, ovLayouts)
 
 var
@@ -196,6 +208,8 @@ var
   gOvOnHudDragEnd*: proc(x, y: int32) = nil
   gOvMainHwndRef*: HWND = nil
   gOvHudHwndRef*: HWND = nil
+  gWhiteboardPlayMode*: bool = false
+  gWhiteboardAway*: bool = false
 
 proc positionsFilePath(): string =
   let ad = getEnv("APPDATA")
@@ -353,7 +367,10 @@ proc ensureOverlay*(k: OverlayKind): HWND =
                 else:
                   "http://127.0.0.1:" & $gOverlayPort & "/?t=" & gOverlayToken & "#/" & sp.hash
       let wvDir = if gOverlayWvDir.len > 0: gOverlayWvDir else: getAppDir() / "webview2_data"
-      discard initWebView2(gOverlays[k].wv, hwnd, url, wvDir, transparentBg = (k == ovScreenScan))
+      discard initWebView2(gOverlays[k].wv, hwnd, url, wvDir, transparentBg = (k in [ovScreenScan, ovWhiteboard, ovRewards]))
+    if k == ovRewards:
+      setClickThrough(hwnd, true)
+      gOverlays[k].clickThroughActive = true
   hwnd
 
 proc closeNonPinnedExcept*(keep: OverlayKind) =
@@ -383,7 +400,16 @@ proc showOverlay*(k: OverlayKind, closeOthers = true) =
     discard SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0,
       SWP_NOMOVE or SWP_NOSIZE or SWP_SHOWWINDOW or (if sp.focusable: 0'u32 else: SWP_NOACTIVATE))
   gOverlays[k].visible = true
+  if k == ovRewards:
+    setClickThrough(hwnd, true)
+    gOverlays[k].clickThroughActive = true
   discard UpdateWindow(hwnd)
+
+proc setWhiteboardPlayMode*(play: bool) =
+  gWhiteboardPlayMode = play
+  if gOverlays[ovWhiteboard].hwnd != nil:
+    setClickThrough(gOverlays[ovWhiteboard].hwnd, play)
+    gOverlays[ovWhiteboard].clickThroughActive = play
 
 proc hideOverlay*(k: OverlayKind) =
   if gOverlays[k].hwnd == nil: return
@@ -469,6 +495,33 @@ proc updateOverlayHitTests*() =
     if wantThrough != sl.clickThroughActive:
       setClickThrough(sl.hwnd, wantThrough)
       sl.clickThroughActive = wantThrough
+
+  # Whiteboard: drawing mode captures all clicks; play mode passes through except over toolbar rects.
+  let wb = addr gOverlays[ovWhiteboard]
+  if wb.hwnd != nil and wb.visible:
+    if not gWhiteboardPlayMode:
+      if wb.clickThroughActive:
+        setClickThrough(wb.hwnd, false)
+        wb.clickThroughActive = false
+    else:
+      var pt: POINT
+      var rc: RECT
+      if GetCursorPos(addr pt) != 0 and GetWindowRect(wb.hwnd, addr rc) != 0:
+        let lx = float(pt.x - rc.left)
+        let ly = float(pt.y - rc.top)
+        var inside = false
+        for r in wb.rects:
+          if lx >= r.x - 8.0 and lx <= r.x + r.w + 8.0 and ly >= r.y - 8.0 and ly <= r.y + r.h + 8.0:
+            inside = true
+            break
+        if not inside and not wb.clickThroughActive and isKeyDown(0x01):
+          # Keep mouse while dragging the toolbar
+          discard
+        else:
+          let wantThrough = not inside
+          if wantThrough != wb.clickThroughActive:
+            setClickThrough(wb.hwnd, wantThrough)
+            wb.clickThroughActive = wantThrough
 
 proc isCursorOverOverlayRects*(k: OverlayKind): bool =
   let sl = addr gOverlays[k]

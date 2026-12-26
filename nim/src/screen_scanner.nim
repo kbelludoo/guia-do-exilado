@@ -677,15 +677,19 @@ proc matchPriceByName(rawName: string, priceByName: Table[string, float]): tuple
     return (bestKey, priceByName[bestKey])
   ("", 0.0)
 
+var gOcrSeq = 0
+
 proc runWindowsOcrLines*(
   bgra: seq[uint8],
   w, h, ox, oy: int,
-  timeoutMs = 4500
+  timeoutMs = 6000
 ): seq[OcrLineBox] =
   ## Executa OCR nativo do Windows (`Windows.Media.Ocr.OcrEngine`) em modo one-shot sobre o BMP temporário.
   if w <= 0 or h <= 0 or bgra.len < w * h * 4:
     return @[]
-  let bmpPath = getTempDir() / "gde_ocr_crop.bmp"
+  inc gOcrSeq
+  let tag = $getCurrentProcessId() & "_" & $gOcrSeq
+  let bmpPath = getTempDir() / ("gde_ocr_crop_" & tag & ".bmp")
   if not writeBmp32TopDown(bmpPath, bgra, w, h):
     return @[]
   defer:
@@ -729,7 +733,7 @@ try {
   if($null -ne $s){$s.Dispose()}
 }
 """
-  let psPath = getTempDir() / "gde_ocr_run.ps1"
+  let psPath = getTempDir() / ("gde_ocr_run_" & tag & ".ps1")
   try:
     writeFile(psPath, psScript)
   except CatchableError:

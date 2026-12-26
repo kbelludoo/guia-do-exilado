@@ -5,6 +5,7 @@ import std/[os, strutils, json, times, tables, locks, math]
 import win32, config, campaign, item_parser, trade_client, price_estimate, pob_bridge, pob_lua_host, trade_auth, follow_trade, trade_site
 import lootfilter, live_search, tree_overlay, overlay_ui, overlay_windows
 import lua_table, pob_build_xml, pob_trader_pipeline, poe2_tactical, page_scraper, pob_evaluator, updater, character_import, poe2_ai_advisor, mbvm_poe2_store, sell_valuator, screen_scanner, castles, client_log, craft_inspector
+import economy_history, vouch_reminders, whiteboard, rewards_scan, services_client
 
 type
   BusEvent* = object
@@ -79,6 +80,15 @@ var
   gStatsEnCache*: Table[string, string]
   gStatsCacheLoaded*: bool = false
   gIconSigsCache*: seq[IconSig]
+  gVouchRemindersState*: VouchReminderState
+  gVouchRemindersLoaded*: bool = false
+  gWhiteboardLastPngMs*: uint64 = 0
+  gWhiteboardSaveDirOverride*: string = "" ## Test-only Nim hook (never accepted from HTTP JSON)
+  gRewardsBusy*: bool = false
+  gRewardsPainted*: bool = false
+  gPobDamageSkillsCacheKey*: string = ""
+  gPobDamageSkillsCacheJson*: string = ""
+  gServicesListCache: Table[string, tuple[atMs: int64, data: JsonNode]]
 
 proc appDataDir*(): string
 proc pushEvent*(channel: string, payloadJson = "null")
@@ -1684,7 +1694,17 @@ proc handleIpcRequest*(meth, rawUrl, reqBody: string, st: var OverlayState,
   if meth == "POST" and urlPath == "/api/price/forget-failures":
     return (true, "200 OK", okTrue)
   if meth == "POST" and urlPath == "/api/price/history":
-    return (true, "200 OK", """{"ok":true,"data":null}""")
+    try:
+      let j = if reqBody.strip().len > 0: parseJson(reqBody) else: newJObject()
+      let cfgNode = readAppConfigNode()
+      let lg = resolveEffectiveLeague(j{"league"}.getStr(""), cfgNode, st)
+      let force = j{"force"}.getBool(false)
+      let res = fetchEconomyHistory(lg, force)
+      if res.ok:
+        return (true, "200 OK", $(%*{"ok": true, "data": res.data}))
+      return (true, "200 OK", $(%*{"ok": false, "error": res.error}))
+    except CatchableError as e:
+      return (true, "200 OK", $(%*{"ok": false, "error": e.msg}))
   if meth == "POST" and urlPath == "/api/price/ninja":
     try:
       let j = if reqBody.strip().len > 0: parseJson(reqBody) else: newJObject()
@@ -1977,6 +1997,8 @@ proc handleIpcRequest*(meth, rawUrl, reqBody: string, st: var OverlayState,
               discard gPobLuaHost.dispatchLuaRpc("set_active_item_set", $(%*{"item_set_id": j["itemSet"].getStr("")}))
             if j.hasKey("treeSet") and j["treeSet"].getStr("").len > 0:
               discard gPobLuaHost.dispatchLuaRpc("set_active_tree_set", $(%*{"tree_set_id": j["treeSet"].getStr("")}))
+            if j.hasKey("skill") and j["skill"].getStr("").len > 0:
+              discard gPobLuaHost.dispatchLuaRpc("set_main_skill", $(%*{"id": j["skill"].getStr("")}))
             return (true, "200 OK", unwrapLuaRpcResponse(lr.rawJson).normalizedJson)
         st.treePlan = if p.toLowerAscii().endsWith(".build"): loadPoe2BuildFile(p, max(1, st.progress.characterLevel))
                       else: importPobXml(readFile(p))
@@ -2005,11 +2027,54 @@ proc handleIpcRequest*(meth, rawUrl, reqBody: string, st: var OverlayState,
         discard gPobLuaHost.dispatchLuaRpc("set_active_item_set", $(%*{"item_set_id": j["itemSet"].getStr("")}))
       if j.hasKey("treeSet") and j["treeSet"].getStr("").len > 0:
         discard gPobLuaHost.dispatchLuaRpc("set_active_tree_set", $(%*{"tree_set_id": j["treeSet"].getStr("")}))
+      if j.hasKey("skill") and j["skill"].getStr("").len > 0:
+        discard gPobLuaHost.dispatchLuaRpc("set_main_skill", $(%*{"id": j["skill"].getStr("")}))
       let lr = gPobLuaHost.dispatchLuaRpc("get_build_info", "{}")
       if lr.ok: return (true, "200 OK", unwrapLuaRpcResponse(lr.rawJson).normalizedJson)
     return (true, "200 OK", """{"ok":true,"data":{}}""")
   if meth == "POST" and urlPath == "/api/pob/damage-skills":
-    return (true, "200 OK", """{"ok":true,"data":[]}""")
+    try:
+      let j = if reqBody.strip().len > 0: parseJson(reqBody) else: newJObject()
+      let buildPath = j{"buildPath"}.getStr(j{"build_path"}.getStr("")).strip()
+      let ctx = if j{"context"}.getStr("MAP").toUpperAscii() == "BOSS": "BOSS" else: "MAP"
+      let itemSet = j{"itemSet"}.getStr(j{"item_set"}.getStr(""))
+      let treeSet = j{"treeSet"}.getStr(j{"tree_set"}.getStr(""))
+      let loadout = j{"loadout"}.getStr("")
+      var mtime = 0'i64
+      if buildPath.len > 0 and fileExists(buildPath):
+        try: mtime = getFileInfo(buildPath).lastWriteTime.toUnix()
+        except CatchableError: discard
+      let cacheKey = buildPath & "|" & $mtime & "|" & ctx & "|" & itemSet & "|" & treeSet & "|" & loadout
+      if gPobDamageSkillsCacheKey == cacheKey and gPobDamageSkillsCacheJson.len > 0 and buildPath.len > 0:
+        return (true, "200 OK", gPobDamageSkillsCacheJson)
+      let pobDir = block:
+        let optP = j{"pobPath"}.getStr("").strip()
+        if optP.len > 0 and dirExists(optP): optP else: st.pobStatus.pobDir
+      if (st.pobStatus.installed or pobDir.len > 0) and bootPobLuaHost(gPobLuaHost, pobDir, st.repoRoot):
+        if buildPath.len > 0 and fileExists(buildPath):
+          let lp = %*{"path": buildPath, "context": ctx}
+          discard gPobLuaHost.dispatchLuaRpc("load_build", $lp)
+          if loadout.len > 0:
+            discard gPobLuaHost.dispatchLuaRpc("set_active_loadout", $(%*{"name": loadout}))
+          if itemSet.len > 0:
+            discard gPobLuaHost.dispatchLuaRpc("set_active_item_set", $(%*{"item_set_id": itemSet}))
+          if treeSet.len > 0:
+            discard gPobLuaHost.dispatchLuaRpc("set_active_tree_set", $(%*{"tree_set_id": treeSet}))
+        let mr = gPobLuaHost.dispatchLuaRpc("measure_skills", "{}")
+        if not mr.ok:
+          return (true, "200 OK", $(%*{"ok": false, "code": "LUA_ERROR", "error": mr.error}))
+        let unw = unwrapLuaRpcResponse(mr.rawJson)
+        if not unw.ok:
+          return (true, "200 OK", unw.normalizedJson)
+        let skillsArr = extractDamageSkillsFromMeasured(unw.data)
+        let resp = $(%*{"ok": true, "data": skillsArr})
+        if buildPath.len > 0:
+          gPobDamageSkillsCacheKey = cacheKey
+          gPobDamageSkillsCacheJson = resp
+        return (true, "200 OK", resp)
+      return (true, "200 OK", """{"ok":false,"code":"POB2_MISSING","error":"Path of Building 2 não encontrado."}""")
+    except CatchableError as e:
+      return (true, "200 OK", $(%*{"ok": false, "error": e.msg}))
   if meth == "POST" and urlPath == "/api/pob/evaluate":
     try:
       let j = parseJson(reqBody)
@@ -2336,8 +2401,126 @@ proc handleIpcRequest*(meth, rawUrl, reqBody: string, st: var OverlayState,
     return (true, "200 OK", """{"ok":false,"code":"cancelled"}""")
   if meth == "POST" and urlPath == "/api/character/stage":
     return (true, "200 OK", """{"ok":false,"code":"unsupported"}""")
-  if meth == "POST" and (urlPath == "/api/whiteboard/mode" or urlPath == "/api/whiteboard/save-png"):
-    return (true, "200 OK", """{"ok":false,"code":"offline"}""")
+  if meth == "POST" and urlPath == "/api/whiteboard/toggle":
+    if gOverlays[ovWhiteboard].visible:
+      hideOverlay(ovWhiteboard)
+      pushEvent("whiteboard:mode", """{"play":true}""")
+      return (true, "200 OK", """{"ok":true,"visible":false}""")
+    else:
+      gWhiteboardAway = false
+      setWhiteboardPlayMode(false)
+      showOverlay(ovWhiteboard, closeOthers = false)
+      pushEvent("whiteboard:show", """{"play":false}""")
+      pushEvent("whiteboard:mode", """{"play":false}""")
+      return (true, "200 OK", """{"ok":true,"visible":true}""")
+  if meth == "POST" and urlPath == "/api/whiteboard/mode":
+    let j = try: parseJson(reqBody) except CatchableError: newJObject()
+    let play = j{"play"}.getBool(false)
+    setWhiteboardPlayMode(play)
+    pushEvent("whiteboard:mode", $(%*{"play": play}))
+    return (true, "200 OK", $(%*{"ok": true, "play": play}))
+  if meth == "POST" and urlPath == "/api/whiteboard/rects":
+    try:
+      let j = parseJson(reqBody)
+      var rs: seq[OvHitRect] = @[]
+      if j.hasKey("rects") and j["rects"].kind == JArray:
+        for i in 0 ..< min(j["rects"].len, 10):
+          let r = j["rects"][i]
+          rs.add(OvHitRect(x: r{"x"}.getFloat(0.0), y: r{"y"}.getFloat(0.0),
+                           w: max(0.0, r{"w"}.getFloat(0.0)), h: max(0.0, r{"h"}.getFloat(0.0))))
+      setOverlayRects(ovWhiteboard, rs)
+    except CatchableError: discard
+    return (true, "200 OK", okTrue)
+  if meth == "POST" and urlPath == "/api/whiteboard/prefs":
+    try:
+      let j = if reqBody.strip().len > 0: parseJson(reqBody) else: newJObject()
+      let fp = appDataDir() / "config.json"
+      var node = readAppConfigNode()
+      if node == nil or node.kind != JObject: node = newJObject()
+      let nextWb = cleanWhiteboardPrefs(j, node{"whiteboard"})
+      node["whiteboard"] = nextWb
+      createDir(appDataDir())
+      writeFile(fp, $node)
+      let outJ = $node
+      pushEvent("config:changed", outJ)
+      if gOnAppConfigChanged != nil: gOnAppConfigChanged(outJ)
+      return (true, "200 OK", $(%*{"ok": true, "whiteboard": nextWb}))
+    except CatchableError as e:
+      return (true, "200 OK", $(%*{"ok": false, "error": e.msg}))
+  if meth == "POST" and urlPath == "/api/whiteboard/reset-position":
+    try:
+      let fp = appDataDir() / "config.json"
+      var node = readAppConfigNode()
+      if node == nil or node.kind != JObject: node = newJObject()
+      let nextWb = cleanWhiteboardPrefs(%*{"medalAt": newJNull(), "collapsed": false}, node{"whiteboard"})
+      node["whiteboard"] = nextWb
+      createDir(appDataDir())
+      writeFile(fp, $node)
+      let outJ = $node
+      pushEvent("config:changed", outJ)
+      if gOnAppConfigChanged != nil: gOnAppConfigChanged(outJ)
+      return (true, "200 OK", $(%*{"ok": true, "whiteboard": nextWb}))
+    except CatchableError as e:
+      return (true, "200 OK", $(%*{"ok": false, "error": e.msg}))
+  if meth == "POST" and urlPath == "/api/whiteboard/save-png":
+    try:
+      let j = if reqBody.strip().len > 0: parseJson(reqBody) else: newJObject()
+      let dataUrl = j{"dataUrl"}.getStr("")
+      # Security: HTTP caller never chooses the destination directory (Pictures only).
+      let targetDir = if gWhiteboardSaveDirOverride.len > 0: gWhiteboardSaveDirOverride else: picturesDirPath()
+      let ignoreRl = gWhiteboardSaveDirOverride.len > 0
+      let res = saveWhiteboardPng(dataUrl, targetDir, st.cfg.lang, GetTickCount64(), gWhiteboardLastPngMs, ignoreRl)
+      if res.ok and ('/' notin res.name) and ('\\' notin res.name) and (".." notin res.name):
+        return (true, "200 OK", $(%*{"ok": true, "name": res.name}))
+      return (true, "200 OK", """{"ok":false}""")
+    except CatchableError:
+      return (true, "200 OK", """{"ok":false}""")
+  if meth == "POST" and urlPath == "/api/whiteboard/close":
+    hideOverlay(ovWhiteboard)
+    return (true, "200 OK", okTrue)
+  if meth == "POST" and urlPath == "/api/rewards-scan/painted":
+    gRewardsPainted = true
+    return (true, "200 OK", okTrue)
+  if meth == "POST" and urlPath == "/api/rewards-scan/close":
+    if not gRewardsBusy:
+      hideOverlay(ovRewards)
+    return (true, "200 OK", okTrue)
+  if meth == "POST" and urlPath == "/api/rewards-scan/trigger":
+    if gRewardsBusy:
+      let busyJ = buildRewardsScanPayload("progress", step = "read", busy = true)
+      pushEvent("rscan:show", $busyJ)
+      return (true, "200 OK", $busyJ)
+    gRewardsBusy = true
+    try:
+      let j = if reqBody.strip().len > 0: parseJson(reqBody) else: newJObject()
+      if j{"dryRun"}.getBool(false):
+        let res = buildRewardsScanPayload("none", imgW = 1920, imgH = 1080)
+        return (true, "200 OK", $res)
+      let rect = getForegroundClientRect()
+      if not rect.ok or rect.w < 100 or rect.h < 100:
+        let errJ = buildRewardsScanPayload("error", error = "capture")
+        showOverlay(ovRewards, closeOthers = false)
+        pushEvent("rscan:show", $errJ)
+        return (true, "200 OK", $errJ)
+      let progJ = buildRewardsScanPayload("progress", step = "read")
+      showOverlay(ovRewards, closeOthers = false)
+      pushEvent("rscan:show", $progJ)
+      let bgra = captureScreenRectBgra(rect.x, rect.y, rect.w, rect.h)
+      let cfgNode = readAppConfigNode()
+      let uwMode = if cfgNode != nil and cfgNode.kind == JObject: cfgNode{"ui"}{"ultrawide"}.getStr("auto") else: "auto"
+      let res = analyzeRewardsCaptureBgra(bgra, int(rect.w), int(rect.h), st.cfg.lang, st.repoRoot / "renderer" / "public", uwMode,
+        proc(stepName: string) =
+          let sj = buildRewardsScanPayload("progress", step = stepName)
+          pushEvent("rscan:show", $sj)
+      )
+      pushEvent("rscan:show", $res)
+      return (true, "200 OK", $res)
+    except CatchableError as e:
+      let errJ = buildRewardsScanPayload("error", error = e.msg)
+      pushEvent("rscan:show", $errJ)
+      return (true, "200 OK", $errJ)
+    finally:
+      gRewardsBusy = false
   if meth == "POST" and urlPath == "/api/character/import":
     try:
       let j = parseJson(reqBody)
@@ -2367,8 +2550,278 @@ proc handleIpcRequest*(meth, rawUrl, reqBody: string, st: var OverlayState,
       return (true, "200 OK", castlesStateBody(st, "auto"))
     except CatchableError:
       return (true, "200 OK", castlesStateBody(st, "none"))
+  if meth == "POST" and urlPath == "/api/services/list":
+    try:
+      let j = if reqBody.strip().len > 0: parseJson(reqBody) else: newJObject()
+      let lg = j{"league"}.getStr(st.cfg.league).strip()
+      let kind = if j{"kind"}.getStr("service") == "sell": "sell" else: "service"
+      let force = j{"force"}.getBool(false)
+      let key = kind & "|" & lg
+      let nowMs = int64(epochTime() * 1000.0)
+      if not force and gServicesListCache.hasKey(key) and (nowMs - gServicesListCache[key].atMs) < ServicesListTtlMs:
+        return (true, "200 OK", $(%*{"ok": true, "data": gServicesListCache[key].data}))
+      let r = servicesApiCall("GET", "/v1/services?league=" & urlEnc(lg) & "&kind=" & kind, baseDir = appDataDir(), lang = st.cfg.lang)
+      if r.ok:
+        var outData = r.data.copy()
+        if not outData.hasKey("at"): outData["at"] = %nowMs
+        gServicesListCache[key] = (atMs: nowMs, data: outData)
+        return (true, "200 OK", $(%*{"ok": true, "data": outData}))
+      return (true, "200 OK", $(%*{"ok": false, "code": r.code, "error": r.error}))
+    except CatchableError as e:
+      return (true, "200 OK", $(%*{"ok": false, "code": "bad_input", "error": e.msg}))
   if meth == "GET" and urlPath == "/api/services/me":
+    let nowMs = int64(epochTime() * 1000.0)
+    if not gVouchRemindersLoaded:
+      gVouchRemindersState = loadRemindersFromDisk(appDataDir(), nowMs)
+      gVouchRemindersLoaded = true
+    let tok = loadServicesToken(appDataDir())
+    if tok.len == 0 and gServicesHttpOverride == nil:
+      let nextR = signOutReminders(gVouchRemindersState)
+      if nextR.owner != gVouchRemindersState.owner:
+        gVouchRemindersState = nextR
+        saveRemindersToDisk(appDataDir(), gVouchRemindersState)
+        pushEvent("services:reminders-changed", $remindersForPc(gVouchRemindersState, nowMs))
+      return (true, "200 OK", """{"ok":true,"data":{"loggedIn":false,"user":null,"links":[],"services":[],"rep":null,"verifyUrl":null}}""")
+    let r = servicesApiCall("GET", "/v1/me", auth = true, baseDir = appDataDir(), lang = st.cfg.lang)
+    if r.ok:
+      if r.dateHdr.len > 0:
+        let sk = skewOfHttpDate(r.dateHdr, nowMs)
+        if sk.ok: gVouchRemindersState = withReminderSkew(gVouchRemindersState, true, sk.skew)
+      let uid = r.data{"user"}{"id"}.getStr("")
+      if uid.len > 0:
+        let nextR = signInReminders(gVouchRemindersState, uid)
+        if nextR.owner != gVouchRemindersState.owner:
+          gVouchRemindersState = nextR
+          saveRemindersToDisk(appDataDir(), gVouchRemindersState)
+          pushEvent("services:reminders-changed", $remindersForPc(gVouchRemindersState, nowMs))
+      var dataObj = r.data.copy()
+      dataObj["loggedIn"] = %true
+      return (true, "200 OK", $(%*{"ok": true, "data": dataObj}))
+    if r.code == "login":
+      gVouchRemindersState = signOutReminders(gVouchRemindersState)
+      saveRemindersToDisk(appDataDir(), gVouchRemindersState)
+      return (true, "200 OK", """{"ok":true,"data":{"loggedIn":false,"user":null,"links":[],"services":[],"rep":null,"verifyUrl":null}}""")
+    return (true, "200 OK", $(%*{"ok": false, "code": r.code, "error": r.error}))
+  if meth == "POST" and urlPath == "/api/services/login":
+    openServicesLogin(appDataDir())
+    return (true, "200 OK", $(%*{"ok": true, "loginWinOpen": gSvcLoginOpen, "loggedIn": (loadServicesToken(appDataDir()).len > 0)}))
+  if meth == "GET" and urlPath == "/api/services/login-status":
+    return (true, "200 OK", $(%*{"ok": true, "data": {"loggedIn": (loadServicesToken(appDataDir()).len > 0), "loginWinOpen": gSvcLoginOpen, "lastError": gSvcLastError}}))
+  if meth == "POST" and urlPath == "/api/services/logout":
+    let j = try: (if reqBody.strip().len > 0: parseJson(reqBody) else: newJObject()) except CatchableError: newJObject()
+    let lr = logoutServices(appDataDir(), j{"anyway"}.getBool(false), st.cfg.lang)
+    if not lr.ok:
+      return (true, "200 OK", $(%*{"ok": false, "code": lr.code, "error": lr.error}))
+    gServicesListCache.clear()
+    let nowMs = int64(epochTime() * 1000.0)
+    if gVouchRemindersLoaded:
+      gVouchRemindersState = signOutReminders(gVouchRemindersState)
+      saveRemindersToDisk(appDataDir(), gVouchRemindersState)
+      pushEvent("services:reminders-changed", $remindersForPc(gVouchRemindersState, nowMs))
     return (true, "200 OK", """{"ok":true,"data":{"loggedIn":false,"user":null,"links":[],"services":[],"rep":null,"verifyUrl":null}}""")
+  if meth == "POST" and urlPath == "/api/services/add-link":
+    let r = servicesApiCall("POST", "/v1/links", reqBody, auth = true, baseDir = appDataDir(), lang = st.cfg.lang)
+    if not r.ok: return (true, "200 OK", $(%*{"ok": false, "code": r.code, "error": r.error}))
+    gServicesListCache.clear()
+    let me = servicesApiCall("GET", "/v1/me", auth = true, baseDir = appDataDir(), lang = st.cfg.lang)
+    if me.ok:
+      var d = me.data.copy(); d["loggedIn"] = %true
+      return (true, "200 OK", $(%*{"ok": true, "data": d}))
+    return (true, "200 OK", $(%*{"ok": false, "code": me.code, "error": me.error}))
+  if meth == "POST" and urlPath == "/api/services/remove-link":
+    let j = try: parseJson(reqBody) except CatchableError: newJObject()
+    let lid = cleanServiceId(j{"id"})
+    if lid <= 0: return (true, "200 OK", $(%*{"ok": false, "code": "bad_input", "error": servicesErrorText("bad_input", st.cfg.lang)}))
+    let r = servicesApiCall("DELETE", "/v1/links/" & $lid, auth = true, baseDir = appDataDir(), lang = st.cfg.lang)
+    if not r.ok: return (true, "200 OK", $(%*{"ok": false, "code": r.code, "error": r.error}))
+    gServicesListCache.clear()
+    let me = servicesApiCall("GET", "/v1/me", auth = true, baseDir = appDataDir(), lang = st.cfg.lang)
+    if me.ok:
+      var d = me.data.copy(); d["loggedIn"] = %true
+      return (true, "200 OK", $(%*{"ok": true, "data": d}))
+    return (true, "200 OK", $(%*{"ok": false, "code": me.code, "error": me.error}))
+  if meth == "POST" and urlPath == "/api/services/create":
+    let r = servicesApiCall("POST", "/v1/services", reqBody, auth = true, baseDir = appDataDir(), lang = st.cfg.lang)
+    if not r.ok: return (true, "200 OK", $(%*{"ok": false, "code": r.code, "error": r.error}))
+    gServicesListCache.clear()
+    let me = servicesApiCall("GET", "/v1/me", auth = true, baseDir = appDataDir(), lang = st.cfg.lang)
+    if me.ok:
+      var d = me.data.copy(); d["loggedIn"] = %true
+      return (true, "200 OK", $(%*{"ok": true, "data": d}))
+    return (true, "200 OK", $(%*{"ok": false, "code": me.code, "error": me.error}))
+  if meth == "POST" and urlPath == "/api/services/remove":
+    let j = try: parseJson(reqBody) except CatchableError: newJObject()
+    let sid = cleanServiceId(j{"id"})
+    if sid <= 0: return (true, "200 OK", $(%*{"ok": false, "code": "bad_input", "error": servicesErrorText("bad_input", st.cfg.lang)}))
+    let r = servicesApiCall("DELETE", "/v1/services/" & $sid, auth = true, baseDir = appDataDir(), lang = st.cfg.lang)
+    if not r.ok: return (true, "200 OK", $(%*{"ok": false, "code": r.code, "error": r.error}))
+    gServicesListCache.clear()
+    let me = servicesApiCall("GET", "/v1/me", auth = true, baseDir = appDataDir(), lang = st.cfg.lang)
+    if me.ok:
+      var d = me.data.copy(); d["loggedIn"] = %true
+      return (true, "200 OK", $(%*{"ok": true, "data": d}))
+    return (true, "200 OK", $(%*{"ok": false, "code": me.code, "error": me.error}))
+  if meth == "POST" and urlPath == "/api/services/renew":
+    let j = try: parseJson(reqBody) except CatchableError: newJObject()
+    let sid = cleanServiceId(j{"id"})
+    if sid <= 0: return (true, "200 OK", $(%*{"ok": false, "code": "bad_input", "error": servicesErrorText("bad_input", st.cfg.lang)}))
+    let r = servicesApiCall("POST", "/v1/services/" & $sid & "/renew", "{}", auth = true, baseDir = appDataDir(), lang = st.cfg.lang)
+    if not r.ok: return (true, "200 OK", $(%*{"ok": false, "code": r.code, "error": r.error}))
+    gServicesListCache.clear()
+    let me = servicesApiCall("GET", "/v1/me", auth = true, baseDir = appDataDir(), lang = st.cfg.lang)
+    if me.ok:
+      var d = me.data.copy(); d["loggedIn"] = %true
+      return (true, "200 OK", $(%*{"ok": true, "data": d}))
+    return (true, "200 OK", $(%*{"ok": false, "code": me.code, "error": me.error}))
+  if meth == "POST" and urlPath == "/api/services/requests":
+    let nowMs = int64(epochTime() * 1000.0)
+    if not gVouchRemindersLoaded:
+      gVouchRemindersState = loadRemindersFromDisk(appDataDir(), nowMs)
+      gVouchRemindersLoaded = true
+    let r = servicesApiCall("GET", "/v1/requests", auth = true, baseDir = appDataDir(), lang = st.cfg.lang)
+    if not r.ok: return (true, "200 OK", $(%*{"ok": false, "code": r.code, "error": r.error}))
+    if r.dateHdr.len > 0:
+      let sk = skewOfHttpDate(r.dateHdr, nowMs)
+      if sk.ok: gVouchRemindersState = withReminderSkew(gVouchRemindersState, true, sk.skew)
+    var reqArr = newJArray()
+    var syncList: seq[tuple[item: VouchReminderItem, vouched: bool]] = @[]
+    if r.data{"requests"} != nil and r.data["requests"].kind == JArray:
+      for el in r.data["requests"]:
+        if el.kind != JObject: continue
+        let rid = cleanServiceId(el{"id"})
+        if rid <= 0: continue
+        let ch = el{"character"}.getStr("")
+        let title = el{"title"}.getStr("")
+        let cAt = int64(el{"createdAt"}.getBiggestInt(nowMs))
+        let vouched = el{"vouched"}.getBool(false)
+        syncList.add((VouchReminderItem(id: rid, character: ch, title: title, createdAt: cAt, askedAt: cAt), vouched))
+        var cp = el.copy()
+        cp["createdAt"] = %(cAt - gVouchRemindersState.skew)
+        reqArr.add(cp)
+    if syncList.len > 0:
+      gVouchRemindersState = syncReminders(gVouchRemindersState, syncList, nowMs + gVouchRemindersState.skew)
+      saveRemindersToDisk(appDataDir(), gVouchRemindersState)
+      pushEvent("services:reminders-changed", $remindersForPc(gVouchRemindersState, nowMs))
+    return (true, "200 OK", $(%*{"ok": true, "data": reqArr}))
+  if meth == "POST" and urlPath == "/api/services/vouch":
+    let nowMs = int64(epochTime() * 1000.0)
+    if not gVouchRemindersLoaded:
+      gVouchRemindersState = loadRemindersFromDisk(appDataDir(), nowMs)
+      gVouchRemindersLoaded = true
+    try:
+      let j = parseJson(reqBody)
+      let rid = cleanServiceId(j{"requestId"})
+      let stars = j{"stars"}.getInt(0)
+      let txt = j{"text"}.getStr("")
+      let r = rateServiceReminder(gVouchRemindersState, appDataDir(), rid, stars, txt, nowMs, st.cfg.lang)
+      if r.changed:
+        pushEvent("services:reminders-changed", $remindersForPc(gVouchRemindersState, nowMs))
+      if not r.ok:
+        return (true, "200 OK", $(%*{"ok": false, "code": r.code, "error": r.error}))
+      let lr = servicesApiCall("GET", "/v1/requests", auth = true, baseDir = appDataDir(), lang = st.cfg.lang)
+      if lr.ok and lr.data{"requests"} != nil and lr.data["requests"].kind == JArray:
+        return (true, "200 OK", $(%*{"ok": true, "data": lr.data["requests"]}))
+      return (true, "200 OK", """{"ok":true,"data":[]}""")
+    except CatchableError as e:
+      return (true, "200 OK", $(%*{"ok": false, "code": "bad_input", "error": e.msg}))
+  if meth == "POST" and urlPath == "/api/services/request":
+    let nowMs = int64(epochTime() * 1000.0)
+    try:
+      let j = parseJson(reqBody)
+      let sid = cleanServiceId(j{"serviceId"})
+      let mode = j{"mode"}.getStr("whisper")
+      if sid <= 0:
+        return (true, "200 OK", $(%*{"ok": false, "code": "bad_input", "error": servicesErrorText("bad_input", st.cfg.lang)}))
+      var foundSvc: JsonNode = nil
+      for _, entry in gServicesListCache:
+        let sArr = entry.data{"services"}
+        if sArr != nil and sArr.kind == JArray:
+          for s in sArr:
+            if cleanServiceId(s{"id"}) == sid:
+              foundSvc = s
+              break
+        if foundSvc != nil: break
+      if foundSvc == nil:
+        return (true, "200 OK", $(%*{"ok": false, "code": "not_found", "error": servicesErrorText("not_found", st.cfg.lang)}))
+      let ch = sanitizeWhisperBuyer(foundSvc{"character"}.getStr(""))
+      let title = foundSvc{"title"}.getStr("").replace('\r', ' ').replace('\n', ' ')
+      if ch.len == 0:
+        return (true, "200 OK", $(%*{"ok": false, "code": "bad_input", "error": servicesErrorText("bad_input", st.cfg.lang)}))
+      let whisper = if st.cfg.lang.startsWith("en"):
+        "@" & ch & " Hi, I want to hire your \"" & title & "\" service (Guia do Exilado)."
+      else:
+        "@" & ch & " Olá, quero contratar seu serviço \"" & title & "\" (Guia do Exilado)."
+      var sentOk = false
+      var copiedOk = false
+      if mode == "copy":
+        copiedOk = setClipboardUtf8(whisper)
+      else:
+        if not isPoe2Focused():
+          return (true, "200 OK", $(%*{"ok": false, "code": "focus", "error": servicesErrorText("focus", st.cfg.lang)}))
+        sentOk = sendChatLine(whisper)
+      var recordedOk = false
+      var bodyJ = %*{"serviceId": sid}
+      if j.hasKey("qty") and j["qty"].kind in {JInt, JFloat}:
+        bodyJ["qty"] = j["qty"]
+      let rr = servicesApiCall("POST", "/v1/requests", $bodyJ, auth = true, baseDir = appDataDir(), lang = st.cfg.lang)
+      if rr.ok and rr.data{"request"} != nil and rr.data["request"].kind == JObject:
+        recordedOk = true
+        let reqObj = rr.data["request"]
+        if not gVouchRemindersLoaded:
+          gVouchRemindersState = loadRemindersFromDisk(appDataDir(), nowMs)
+          gVouchRemindersLoaded = true
+        let rid = cleanServiceId(reqObj{"id"})
+        if rid > 0:
+          gVouchRemindersState = askReminder(
+            gVouchRemindersState,
+            VouchReminderItem(id: rid, character: ch, title: title, createdAt: nowMs, askedAt: nowMs),
+            reqObj{"vouched"}.getBool(false),
+            foundSvc{"type"}.getStr(""),
+            nowMs + gVouchRemindersState.skew
+          )
+          saveRemindersToDisk(appDataDir(), gVouchRemindersState)
+          pushEvent("services:reminders-changed", $remindersForPc(gVouchRemindersState, nowMs))
+      return (true, "200 OK", $(%*{"ok": true, "data": {"sent": sentOk, "copied": copiedOk, "recorded": recordedOk}}))
+    except CatchableError as e:
+      return (true, "200 OK", $(%*{"ok": false, "code": "bad_input", "error": e.msg}))
+  if meth == "GET" and urlPath == "/api/services/reminders":
+    let nowMs = int64(epochTime() * 1000.0)
+    if not gVouchRemindersLoaded:
+      gVouchRemindersState = loadRemindersFromDisk(appDataDir(), nowMs)
+      gVouchRemindersLoaded = true
+    return (true, "200 OK", $remindersForPc(gVouchRemindersState, nowMs))
+  if meth == "POST" and urlPath == "/api/services/reminder-dismiss":
+    let nowMs = int64(epochTime() * 1000.0)
+    if not gVouchRemindersLoaded:
+      gVouchRemindersState = loadRemindersFromDisk(appDataDir(), nowMs)
+      gVouchRemindersLoaded = true
+    try:
+      let j = if reqBody.strip().len > 0: parseJson(reqBody) else: newJObject()
+      let rid = cleanServiceId(j{"id"})
+      if rid > 0'i64:
+        gVouchRemindersState = dismissReminder(gVouchRemindersState, rid)
+        saveRemindersToDisk(appDataDir(), gVouchRemindersState)
+        pushEvent("services:reminders-changed", $remindersForPc(gVouchRemindersState, nowMs))
+    except CatchableError: discard
+    return (true, "200 OK", okTrue)
+  if meth == "POST" and urlPath == "/api/services/reminder-rate":
+    let nowMs = int64(epochTime() * 1000.0)
+    if not gVouchRemindersLoaded:
+      gVouchRemindersState = loadRemindersFromDisk(appDataDir(), nowMs)
+      gVouchRemindersLoaded = true
+    try:
+      let j = if reqBody.strip().len > 0: parseJson(reqBody) else: newJObject()
+      let rid = cleanServiceId(j{"requestId"})
+      let stars = j{"stars"}.getInt(0)
+      let txt = j{"text"}.getStr("")
+      let r = rateServiceReminder(gVouchRemindersState, appDataDir(), rid, stars, txt, nowMs, st.cfg.lang)
+      if r.changed:
+        pushEvent("services:reminders-changed", $remindersForPc(gVouchRemindersState, nowMs))
+      if r.ok:
+        return (true, "200 OK", """{"ok":true,"data":true}""")
+      return (true, "200 OK", $(%*{"ok": false, "code": r.code, "error": r.error}))
+    except CatchableError as e:
+      return (true, "200 OK", $(%*{"ok": false, "code": "bad_input", "error": e.msg}))
   if urlPath.startsWith("/api/services/"):
     return (true, "200 OK", """{"ok":false,"code":"offline","error":"Servicos offline no modo Nim."}""")
   if meth == "GET" and urlPath == "/api/trade/whispers":

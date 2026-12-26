@@ -17,6 +17,54 @@ type
     selectedBuildId*: string
     tradeCookie*: string       ## Optional POESESSID=... (stored locally, sent only to pathofexile2.com)
 
+  HotkeyCombo* = object
+    valid*: bool
+    vk*: int32
+    ctrl*, alt*, shift*: bool
+
+proc parseHotkeyAccelerator*(accel: string): HotkeyCombo =
+  let raw = accel.strip()
+  if raw.len == 0: return HotkeyCombo()
+  var ctrl = false
+  var alt = false
+  var shift = false
+  var keyTok = ""
+  for part in raw.split('+'):
+    let tok = part.strip()
+    if tok.len == 0: continue
+    let low = tok.toLowerAscii()
+    case low
+    of "ctrl", "control", "commandorcontrol": ctrl = true
+    of "alt", "option": alt = true
+    of "shift": shift = true
+    else: keyTok = low
+  if keyTok.len == 0: return HotkeyCombo()
+  var vk = 0'i32
+  if keyTok.len == 1 and keyTok[0] in {'a'..'z'}:
+    vk = int32(ord(keyTok[0].toUpperAscii()))
+  elif keyTok.len == 1 and keyTok[0] in {'0'..'9'}:
+    vk = int32(ord(keyTok[0]))
+  elif keyTok.startsWith("f") and keyTok.len in 2..3:
+    try:
+      let fn = parseInt(keyTok[1 .. ^1])
+      if fn in 1..12: vk = int32(0x70 + fn - 1)
+    except CatchableError: discard
+  else:
+    case keyTok
+    of "tab": vk = 0x09
+    of "space": vk = 0x20
+    of "insert", "ins": vk = 0x2D
+    of "delete", "del": vk = 0x2E
+    of "home": vk = 0x24
+    of "end": vk = 0x23
+    of "pageup", "pgup": vk = 0x21
+    of "pagedown", "pgdn": vk = 0x22
+    of "capslock", "caps": vk = 0x14
+    of "escape", "esc": vk = 0x1B
+    else: vk = 0
+  if vk == 0: return HotkeyCombo()
+  HotkeyCombo(valid: true, vk: vk, ctrl: ctrl, alt: alt, shift: shift)
+
 const
   DefaultConfigFile* = "guia-nim-config.json"
   LogFileNames* = ["Client.txt", "KakaoClient.txt", "LatestClient.txt"]

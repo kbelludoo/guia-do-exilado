@@ -972,11 +972,11 @@ const NimBridgeJs* = """(function(){
       onMode: on('whiteboard:mode'),
       onKey: on('whiteboard:key'),
       setMode: (play) => { void postJson('/api/whiteboard/mode', { play: play === true }); },
-      setRects: () => {},
-      savePrefs: () => {},
-      resetPosition: () => {},
+      setRects: (rects) => { void postJson('/api/whiteboard/rects', { rects: Array.isArray(rects) ? rects : [] }); },
+      savePrefs: (prefs) => { void postJson('/api/whiteboard/prefs', prefs || {}); },
+      resetPosition: () => { void postJson('/api/whiteboard/reset-position', {}); },
       savePng: async (dataUrl) => postJson('/api/whiteboard/save-png', { dataUrl: String(dataUrl ?? '') }),
-      close: () => {},
+      close: () => { void postJson('/api/whiteboard/close', {}); },
     },
     stash: {
       onShow: on('stash:show'),
@@ -995,9 +995,19 @@ const NimBridgeJs* = """(function(){
       blur: () => { void postJson('/api/overlay/blur', { kind: 'runes' }); },
     },
     rewardsScan: {
-      onShow: on('rscan:show'),
-      painted: () => {},
-      close: () => {},
+      onShow: (cb) => on('rscan:show')((p) => {
+        if (p && p.slot && typeof p.slot.bgraB64 === 'string') {
+          try {
+            const bin = atob(p.slot.bgraB64);
+            const u8 = new Uint8Array(bin.length);
+            for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+            p = Object.assign({}, p, { slot: { w: p.slot.w, h: p.slot.h, bgra: u8 } });
+          } catch {}
+        }
+        cb(p);
+      }),
+      painted: () => { void postJson('/api/rewards-scan/painted', {}); },
+      close: () => { void postJson('/api/rewards-scan/close', {}); },
     },
     character: {
       import: async (input) => {
@@ -1126,7 +1136,23 @@ const NimBridgeJs* = """(function(){
         const j = await getJson('/api/services/me', null);
         return j && typeof j.ok === 'boolean' ? j : { ok: false, code: 'offline', error: 'Servicos offline no modo Nim.' };
       },
-      login: async () => postJson('/api/services/login', {}).then(j => j && j.ok ? j : { ok: false, code: 'offline', error: 'Servicos offline no modo Nim.' }),
+      login: async () => {
+        const r = await postJson('/api/services/login', {});
+        if (!r || !r.ok) return { ok: false, code: r?.code || 'offline', error: r?.error || 'Servicos offline no modo Nim.' };
+        const deadline = Date.now() + 300000;
+        while (Date.now() < deadline) {
+          await new Promise((res) => setTimeout(res, 1000));
+          const st = await getJson('/api/services/login-status', null);
+          if (st && st.ok && st.data) {
+            if (st.data.loggedIn) return getJson('/api/services/me', { ok: false, code: 'server', error: 'Falha ao carregar perfil.' });
+            if (st.data.loginWinOpen === false) {
+              const code = st.data.lastError || 'cancelled';
+              return { ok: false, code, error: code === 'cancelled' ? 'O login foi cancelado.' : 'Falha no login do Discord.' };
+            }
+          }
+        }
+        return { ok: false, code: 'cancelled', error: 'Tempo esgotado no login do Discord.' };
+      },
       logout: async () => postJson('/api/services/logout', {}).then(j => j && j.ok ? j : { ok: false, code: 'offline', error: 'Servicos offline no modo Nim.' }),
       addLink: async (character, account, league) => postJson('/api/services/add-link', { character: String(character ?? ''), account: String(account ?? ''), league: String(league ?? '') }).then(j => j && j.ok ? j : { ok: false, code: 'offline', error: 'Servicos offline no modo Nim.' }),
       removeLink: async (id) => postJson('/api/services/remove-link', { id: Number(id) }).then(j => j && j.ok ? j : { ok: false, code: 'offline', error: 'Servicos offline no modo Nim.' }),
@@ -1136,10 +1162,13 @@ const NimBridgeJs* = """(function(){
       request: async (serviceId, mode, qty) => postJson('/api/services/request', { serviceId: Number(serviceId), mode: mode === 'copy' ? 'copy' : 'whisper', qty: qty == null ? null : Number(qty) }).then(j => j && j.ok ? j : { ok: false, code: 'offline', error: 'Servicos offline no modo Nim.' }),
       requests: async () => postJson('/api/services/requests', {}).then(j => j && j.ok ? j : { ok: false, code: 'offline', error: 'Servicos offline no modo Nim.' }),
       vouch: async (requestId, stars, text) => postJson('/api/services/vouch', { requestId: Number(requestId), stars: Number(stars), text: String(text ?? '') }).then(j => j && j.ok ? j : { ok: false, code: 'offline', error: 'Servicos offline no modo Nim.' }),
-      reminders: async () => ({ ok: true, data: [] }),
+      reminders: async () => {
+        const r = await getJson('/api/services/reminders', []);
+        return Array.isArray(r) ? r : [];
+      },
       onReminders: on('services:reminders-changed'),
-      dismissReminder: async () => ({ ok: true }),
-      rateReminder: async () => ({ ok: false, code: 'offline', error: 'Servicos offline no modo Nim.' }),
+      dismissReminder: async (id) => { await postJson('/api/services/reminder-dismiss', { id: Number(id) || 0 }); },
+      rateReminder: async (id, stars, text) => postJson('/api/services/reminder-rate', { requestId: Number(id) || 0, stars: Number(stars) || 0, text: String(text ?? '') }),
     },
     patrimony: {
       state: async () => {

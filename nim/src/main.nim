@@ -4,7 +4,7 @@
 import std/[os, strutils, times, json, random, tables]
 import win32, config, client_log, campaign, item_parser, regex_engine
 import craft_engine, economy_stash, lootfilter, obs_server, tree_overlay, pob_bridge, pob_lua_host, trade_auth
-import svg_renderer, instill, live_search, overlay_ui, overlay_windows, ipc_handlers, webui_server, webview2_host, poe2_tactical, poe2_ai_advisor, sell_valuator, screen_scanner
+import svg_renderer, instill, live_search, overlay_ui, overlay_windows, ipc_handlers, webui_server, webview2_host, poe2_tactical, poe2_ai_advisor, sell_valuator, screen_scanner, services_client, vouch_reminders
 
 const
   AppVersion* = "0.9.4-nim.7"
@@ -53,6 +53,8 @@ const
   ActQuickCtrlCPrice = 28
   ActStashTabPrev = 29
   ActStashTabNext = 30
+  ActToggleWhiteboard = 31
+  ActRewardsScan = 32
   ActQuickRegex1 = 100
 
 var
@@ -85,6 +87,11 @@ var
   gScanEHeld = false
   gScanQHeld = false
   gCtrlCHeld = false
+  gWhiteboardEnabled = true
+  gWhiteboardHotkey: HotkeyCombo
+  gRewardsScanEnabled = false
+  gRewardsScanHotkey: HotkeyCombo
+  gLastRewardsScanTickMs: uint64 = 0
 
 proc defaultHudCoords(): tuple[x, y: int32] =
   let sw = max(800'i32, GetSystemMetrics(0))
@@ -195,6 +202,15 @@ proc syncFromAppConfigJson(cfgJson: string, reloadWatcher: bool, hasCliLogOverri
       let gn = j["ui"]{"gameNames"}.getStr("").strip().toLowerAscii()
       if gn == "pt" or gn == "en":
         gState.cfg.lang = gn
+    if j.hasKey("whiteboard") and j["whiteboard"].kind == JObject:
+      gWhiteboardEnabled = j["whiteboard"]{"enabled"}.getBool(true)
+      if not gWhiteboardEnabled and gOverlays[ovWhiteboard].visible:
+        hideOverlay(ovWhiteboard)
+    if j.hasKey("rewardsScan") and j["rewardsScan"].kind == JObject:
+      gRewardsScanEnabled = j["rewardsScan"]{"enabled"}.getBool(false)
+    if j.hasKey("hotkeys") and j["hotkeys"].kind == JObject:
+      gWhiteboardHotkey = parseHotkeyAccelerator(j["hotkeys"]{"whiteboard"}.getStr(""))
+      gRewardsScanHotkey = parseHotkeyAccelerator(j["hotkeys"]{"rewardsScan"}.getStr(""))
     let oldLog = gState.cfg.clientLogPath
     let oldChar = gState.cfg.character
     if j.hasKey("log") and j["log"].kind == JObject:
@@ -326,6 +342,30 @@ proc kbHookProc(code: int32, wp: WPARAM, lp: LPARAM): LRESULT {.stdcall.} =
         return 1
 
       if isPoe2Focused() and targetHwnd != nil:
+        if gWhiteboardEnabled and gWhiteboardHotkey.valid and
+           vk == gWhiteboardHotkey.vk and ctrl == gWhiteboardHotkey.ctrl and
+           alt == gWhiteboardHotkey.alt and shift == gWhiteboardHotkey.shift:
+          discard PostMessageW(targetHwnd, WM_APP_ACTION, WPARAM(ActToggleWhiteboard), 0)
+          return 1
+        elif gRewardsScanEnabled and gRewardsScanHotkey.valid and
+             vk == gRewardsScanHotkey.vk and ctrl == gRewardsScanHotkey.ctrl and
+             alt == gRewardsScanHotkey.alt and shift == gRewardsScanHotkey.shift:
+          if nowTick - gLastRewardsScanTickMs > 300'u64:
+            gLastRewardsScanTickMs = nowTick
+            discard PostMessageW(targetHwnd, WM_APP_ACTION, WPARAM(ActRewardsScan), 0)
+          return 1
+        elif gOverlays[ovWhiteboard].visible and not gWhiteboardPlayMode and vk == VK_ESCAPE:
+          setWhiteboardPlayMode(true)
+          pushEvent("whiteboard:mode", """{"play":true}""")
+          return 1
+        elif gOverlays[ovRewards].visible and vk == VK_ESCAPE:
+          hideOverlay(ovRewards)
+          return 1
+        elif gOverlays[ovWhiteboard].visible and not gWhiteboardPlayMode and ctrl and not alt and not shift and vk == ord('Z'):
+          pushEvent("whiteboard:key", "\"undo\"")
+        elif gOverlays[ovWhiteboard].visible and not gWhiteboardPlayMode and ctrl and not alt and not shift and vk == ord('Y'):
+          pushEvent("whiteboard:key", "\"redo\"")
+
         if vk == VK_F3 and not ctrl and not alt:
           discard PostMessageW(targetHwnd, WM_APP_ACTION, WPARAM(ActToggleMacros), 0); return 1
         elif vk == VK_F6 and not ctrl and not alt:
@@ -787,6 +827,12 @@ proc dispatchHudAction(act: int) =
   of ActStashTabNext:
     if isPoe2Focused():
       sendKeyCombo([], WORD(VK_RIGHT))
+  of ActToggleWhiteboard:
+    if gWhiteboardEnabled:
+      discard handleIpcRequest("POST", "/api/whiteboard/toggle", "{}", gState, nil)
+  of ActRewardsScan:
+    if gRewardsScanEnabled and isPoe2Focused():
+      discard handleIpcRequest("POST", "/api/rewards-scan/trigger", "{}", gState, nil)
   of ActQuickRegex1 .. (ActQuickRegex1 + 8): applyRegexPreset(act - ActQuickRegex1)
   else: discard
   if gState.mode != prevMode:
@@ -900,6 +946,7 @@ proc wndProc(hwnd: HWND, msg: UINT, wp: WPARAM, lp: LPARAM): LRESULT {.stdcall.}
     elif wp == TimerPollWebUiId:
       pollWebUiServer(gWebUi, gState, handleWebAction)
       pollTradeAuthCookies()
+      pollServicesLogin(appDataDir())
       pollAsyncQuickPrice()
       updateActiveDrag()
       syncHudWindowSize()
@@ -916,6 +963,20 @@ proc wndProc(hwnd: HWND, msg: UINT, wp: WPARAM, lp: LPARAM): LRESULT {.stdcall.}
           hideOverlay(ovScreenScan)
       let poeF = isPoe2Focused()
       applyHudFocusVisibility(poeF)
+      if gOverlays[ovWhiteboard].visible and not poeF and not gWhiteboardAway:
+        gWhiteboardAway = true
+        if gOverlays[ovWhiteboard].hwnd != nil:
+          discard ShowWindow(gOverlays[ovWhiteboard].hwnd, SW_HIDE)
+      elif gWhiteboardAway and poeF:
+        gWhiteboardAway = false
+        if gWhiteboardEnabled:
+          setWhiteboardPlayMode(true)
+          showOverlay(ovWhiteboard, closeOthers = false)
+          pushEvent("whiteboard:mode", """{"play":true}""")
+        else:
+          hideOverlay(ovWhiteboard)
+      if gOverlays[ovRewards].visible and not poeF:
+        hideOverlay(ovRewards)
       if poeF != gLastEnvPoeFocused or (nowTick - gLastEnvPushMs > 5000'u64):
         gLastEnvPoeFocused = poeF
         gLastEnvPushMs = nowTick
@@ -1142,6 +1203,16 @@ proc main() =
     gTradeAuthAccount = account
     pushEvent("trade:auth", $(%*{"loggedIn": loggedIn, "authenticated": loggedIn, "account": account}))
   loadTradeAuthFromDisk()
+  gServicesOnAuthDone = proc(userId: string) =
+    let nowMs = int64(epochTime() * 1000.0)
+    if not gVouchRemindersLoaded:
+      gVouchRemindersState = loadRemindersFromDisk(appDataDir(), nowMs)
+      gVouchRemindersLoaded = true
+    if userId.len > 0:
+      gVouchRemindersState = signInReminders(gVouchRemindersState, userId)
+      saveRemindersToDisk(appDataDir(), gVouchRemindersState)
+      pushEvent("services:reminders-changed", $remindersForPc(gVouchRemindersState, nowMs))
+  defer: closeServicesAuth()
   loadPoe2KitSettings()
   startWarmLeaguesAsync()
   gSessionTelemetry = initTelemetry(GetTickCount64())
