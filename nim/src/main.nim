@@ -4,7 +4,7 @@
 import std/[os, strutils, times, json, random, tables]
 import win32, config, client_log, campaign, item_parser, regex_engine
 import craft_engine, economy_stash, lootfilter, obs_server, tree_overlay, pob_bridge, pob_lua_host, trade_auth
-import svg_renderer, instill, live_search, overlay_ui, overlay_windows, ipc_handlers, webui_server, webview2_host, poe2_tactical, poe2_ai_advisor, sell_valuator, screen_scanner, services_client, vouch_reminders
+import svg_renderer, instill, live_search, overlay_ui, overlay_windows, ipc_handlers, webui_server, webview2_host, poe2_tactical, poe2_ai_advisor, sell_valuator, screen_scanner, services_client, vouch_reminders, author_filters
 
 const
   AppVersion* = "0.9.4-nim.7"
@@ -55,6 +55,7 @@ const
   ActStashTabNext = 30
   ActToggleWhiteboard = 31
   ActRewardsScan = 32
+  ActReloadBuildFilter = 33
   ActQuickRegex1 = 100
 
 var
@@ -75,6 +76,7 @@ var
   gLastWheelTickMs: uint64 = 0
   gLastEnvPoeFocused = false
   gLastEnvPushMs: uint64 = 0
+  gLastBuildFilterHourTickMs: uint64 = 0
   gHudOnlyWithGame = false
   gHudHiddenByFocus = false
   gHasCliLogOverride = false
@@ -148,7 +150,7 @@ proc showTrayMenu(hwnd: HWND) =
     if gHudVisible: "Ocultar HUD Overlay (Alt+H)" else: "Mostrar HUD Overlay (Alt+H)"))
   discard AppendMenuW(menu, MF_STRING, TrayCmdToggleLock, newWideCString(
     if gState.cfg.hudLocked: "Destravar HUD (Movel)" else: "Travar HUD (Click-through)"))
-  discard AppendMenuW(menu, MF_STRING, TrayCmdPoe2Kit, newWideCString("Kit Tático PoE 2 (Alt+E)"))
+  discard AppendMenuW(menu, MF_STRING, TrayCmdPoe2Kit, newWideCString("Kit Tático (Alt+E)"))
   discard AppendMenuW(menu, MF_SEPARATOR, 0, nil)
   discard AppendMenuW(menu, MF_STRING, TrayCmdExit, newWideCString("Sair"))
   var pt: POINT
@@ -263,10 +265,24 @@ proc processLogEvents() =
       case ev.kind
       of leArea:
         let prevArea = gState.progress.currentAreaId
+        let prevWasCombat = gSessionTelemetry.currentZoneId.len > 0 and not gSessionTelemetry.currentZoneIsTown
         gState.progress.onEnterArea(gState.campData, ev.areaId, ev.areaLevel, nowMs)
         let aName = areaName(gState.campData, ev.areaId)
         let isTown = (ev.areaId in gState.campData.areas and gState.campData.areas[ev.areaId].town)
-        gSessionTelemetry.onArea(ev.areaId, aName, ev.areaLevel, isTown, nowMs)
+        if not ev.initial and prevWasCombat and isTown and gSessionTelemetry.autoSnapshotEnabled and isPoe2Focused() and gIconSigsCache.len > 0:
+          let rect = getForegroundClientRect()
+          if rect.ok and rect.w >= 640 and rect.h >= 480:
+            let bgra = captureScreenRectBgra(rect.x, rect.y, rect.w, rect.h)
+            if bgra.len > 0:
+              let dr = if gState.eco.divineInExalted > 0.0: gState.eco.divineInExalted else: 120.0
+              let inv = scanInventoryBgra(bgra, int(rect.w), int(rect.h), gIconSigsCache, gState.eco.priceByName, dr, offX = gScanInvOffX, offY = gScanInvOffY)
+              var invTotalEx = 0.0
+              for it in inv: invTotalEx += it.exalted
+              let snap = gSessionTelemetry.recordMapAutoSnapshot(invTotalEx, nowMs)
+              if snap.recorded and snap.deltaEx > 0.0:
+                pushEvent("poe2:map-profit", $(%*{"zone": gSessionTelemetry.currentZoneName, "deltaEx": snap.deltaEx, "totalLootEx": gSessionTelemetry.totalLootEx}))
+        let divRate = if gState.eco.divineInExalted > 0.0: gState.eco.divineInExalted else: 120.0
+        gSessionTelemetry.onArea(ev.areaId, aName, ev.areaLevel, isTown, nowMs, divRate)
         if not ev.initial and gBossAlertsEnabled and ev.areaId != prevArea:
           let alert = bossAlertForArea(ev.areaId, gState.repoRoot)
           if alert{"hasAlert"}.getBool(false):
@@ -285,6 +301,8 @@ proc processLogEvents() =
           gState.progress.className = ev.className
           gState.progress.characterLevel = ev.level
           gSessionTelemetry.onLevel(ev.level)
+          if not ev.initial:
+            discard syncBuildFilterForState(gState, "level-up")
       of leDeath:
         if not ev.initial:
           inc gState.progress.deaths
@@ -384,8 +402,10 @@ proc kbHookProc(code: int32, wp: WPARAM, lp: LPARAM): LRESULT {.stdcall.} =
           discard PostMessageW(targetHwnd, WM_APP_ACTION, WPARAM(ActToggleTree), 0); return 1
         elif vk == VK_R and alt and not ctrl:
           discard PostMessageW(targetHwnd, WM_APP_ACTION, WPARAM(ActToggleRunes), 0); return 1
-        elif vk == VK_F and alt and not ctrl:
+        elif vk == VK_F and alt and not ctrl and not shift:
           discard PostMessageW(targetHwnd, WM_APP_ACTION, WPARAM(ActToggleFilter), 0); return 1
+        elif vk == VK_F and alt and shift and not ctrl:
+          discard PostMessageW(targetHwnd, WM_APP_ACTION, WPARAM(ActReloadBuildFilter), 0); return 1
         elif vk == VK_I and alt and not ctrl:
           discard PostMessageW(targetHwnd, WM_APP_ACTION, WPARAM(ActToggleInstill), 0); return 1
         elif vk == VK_S and alt and not ctrl:
@@ -468,7 +488,11 @@ proc executeAction(action: string, payloadIdx: int, payloadStr = "") =
   of "toggle_layouts_win":
     toggleLayoutWindow()
   of "toggle_poe2_kit":
-    toggleOverlay(ovPoe2Kit)
+    if gOverlays[ovPoe2Kit].visible: hideOverlay(ovPoe2Kit)
+    if gMainHwnd != nil:
+      discard ShowWindow(gMainHwnd, SW_SHOWNORMAL)
+      discard SetForegroundWindow(gMainHwnd)
+    pushEvent("poe2:open-kit", """{"toggle":true}""")
   of "close_layouts_win":
     closeLayoutWindow()
   of "drag_layouts_win":
@@ -702,13 +726,24 @@ proc dispatchHudAction(act: int) =
   of ActToggleHud:
     toggleHudVisibility()
   of ActTogglePoe2Kit:
-    toggleOverlay(ovPoe2Kit)
+    if gOverlays[ovPoe2Kit].visible: hideOverlay(ovPoe2Kit)
+    if gMainHwnd != nil:
+      discard ShowWindow(gMainHwnd, SW_SHOWNORMAL)
+      discard SetForegroundWindow(gMainHwnd)
+    pushEvent("poe2:open-kit", """{"toggle":true}""")
   of ActScanWaystone:
     let it = grabItemFromGameOrClip()
     let ws = if isTabletText(it.rawText): analyzeTabletText(it.rawText)
              else: analyzeWaystoneText(it.rawText, gWaystoneProfile)
     gLastWaystoneJson = $ws
-    showOverlay(ovPoe2Kit, closeOthers = false)
+    if isPoe2Focused():
+      showOverlay(ovPoe2Kit, closeOthers = false)
+    else:
+      if gOverlays[ovPoe2Kit].visible: hideOverlay(ovPoe2Kit)
+      if gMainHwnd != nil:
+        discard ShowWindow(gMainHwnd, SW_SHOWNORMAL)
+        discard SetForegroundWindow(gMainHwnd)
+      pushEvent("poe2:open-kit", """{"tab":"ws"}""")
     pushEvent("poe2:waystone", gLastWaystoneJson)
   of ActScanScreen:
     if gOverlays[ovScreenScan].visible:
@@ -827,6 +862,14 @@ proc dispatchHudAction(act: int) =
   of ActStashTabNext:
     if isPoe2Focused():
       sendKeyCombo([], WORD(VK_RIGHT))
+  of ActReloadBuildFilter:
+    if isPoe2Focused():
+      let sent = sendChatLine("/itemfilter GuiaDoExilado_Build")
+      gScreenScanShownMs = GetTickCount64()
+      discard GetCursorPos(addr gScreenScanAnchorPt)
+      gScreenScanIdleTimeoutMs = 4500'u64
+      showOverlay(ovScreenScan, closeOthers = false)
+      pushEvent("lootfilter:build-toast", $(%*{"message": (if sent: "Filtro da build recarregado (/itemfilter GuiaDoExilado_Build)" else: "Falha ao enviar /itemfilter GuiaDoExilado_Build")}))
   of ActToggleWhiteboard:
     if gWhiteboardEnabled:
       discard handleIpcRequest("POST", "/api/whiteboard/toggle", "{}", gState, nil)
@@ -946,6 +989,7 @@ proc wndProc(hwnd: HWND, msg: UINT, wp: WPARAM, lp: LPARAM): LRESULT {.stdcall.}
     elif wp == TimerPollWebUiId:
       pollWebUiServer(gWebUi, gState, handleWebAction)
       pollTradeAuthCookies()
+      pollAuthorFilterWindow(appDataDir())
       pollServicesLogin(appDataDir())
       pollAsyncQuickPrice()
       updateActiveDrag()
@@ -977,6 +1021,11 @@ proc wndProc(hwnd: HWND, msg: UINT, wp: WPARAM, lp: LPARAM): LRESULT {.stdcall.}
           hideOverlay(ovWhiteboard)
       if gOverlays[ovRewards].visible and not poeF:
         hideOverlay(ovRewards)
+      if gLastBuildFilterHourTickMs == 0'u64:
+        gLastBuildFilterHourTickMs = nowTick
+      elif nowTick - gLastBuildFilterHourTickMs >= 3_600_000'u64:
+        gLastBuildFilterHourTickMs = nowTick
+        discard syncBuildFilterForState(gState, "hourly-price-sync")
       if poeF != gLastEnvPoeFocused or (nowTick - gLastEnvPushMs > 5000'u64):
         gLastEnvPoeFocused = poeF
         gLastEnvPushMs = nowTick
@@ -1002,7 +1051,11 @@ proc wndProc(hwnd: HWND, msg: UINT, wp: WPARAM, lp: LPARAM): LRESULT {.stdcall.}
       discard ShowWindow(hwnd, SW_SHOWNORMAL)
       discard SetForegroundWindow(hwnd)
     of TrayCmdPoe2Kit:
-      toggleOverlay(ovPoe2Kit)
+      if gOverlays[ovPoe2Kit].visible: hideOverlay(ovPoe2Kit)
+      if gMainHwnd != nil:
+        discard ShowWindow(gMainHwnd, SW_SHOWNORMAL)
+        discard SetForegroundWindow(gMainHwnd)
+      pushEvent("poe2:open-kit", """{"toggle":true}""")
     of TrayCmdToggleHud:
       toggleHudVisibility()
     of TrayCmdToggleLock:
@@ -1103,8 +1156,17 @@ proc initAppState(clientLogOverride, langOverride, buildFileOverride: string) =
       discard
   gWatcher = initWatcher(gState.cfg.clientLogPath, gState.cfg.character)
   processLogEvents()
+  gOnBuildFilterUpdatedToast = proc(msg: string) =
+    if isPoe2Focused():
+      gScreenScanShownMs = GetTickCount64()
+      discard GetCursorPos(addr gScreenScanAnchorPt)
+      gScreenScanIdleTimeoutMs = 6000'u64
+      showOverlay(ovScreenScan, closeOthers = false)
+      pushEvent("lootfilter:build-toast", $(%*{"message": msg}))
   if buildFileOverride.len > 0 and fileExists(buildFileOverride):
     gState.treePlan = loadPoe2BuildFile(buildFileOverride, max(1, gState.progress.characterLevel))
+  if gState.cfg.clientLogPath.len > 0 or buildFileOverride.len > 0:
+    discard syncBuildFilterForState(gState, "startup")
   gState.ensureLayoutSvgLoaded()
 
 proc runSmokeTest(buildFileOverride: string) =

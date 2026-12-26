@@ -6,6 +6,7 @@ import win32, config, campaign, item_parser, trade_client, price_estimate, pob_b
 import lootfilter, live_search, tree_overlay, overlay_ui, overlay_windows
 import lua_table, pob_build_xml, pob_trader_pipeline, poe2_tactical, page_scraper, pob_evaluator, updater, character_import, poe2_ai_advisor, mbvm_poe2_store, sell_valuator, screen_scanner, castles, client_log, craft_inspector
 import economy_history, vouch_reminders, whiteboard, rewards_scan, services_client
+import patrimony, author_filters, build_lootfilter
 
 type
   BusEvent* = object
@@ -88,10 +89,58 @@ var
   gRewardsPainted*: bool = false
   gPobDamageSkillsCacheKey*: string = ""
   gPobDamageSkillsCacheJson*: string = ""
+  gBuildFilterCfg*: BuildFilterConfig = defaultBuildFilterConfig()
+  gBuildFilterCfgLoaded*: bool = false
+  gOnBuildFilterUpdatedToast*: proc(msg: string) = nil
   gServicesListCache: Table[string, tuple[atMs: int64, data: JsonNode]]
 
 proc appDataDir*(): string
 proc pushEvent*(channel: string, payloadJson = "null")
+
+proc readAppConfigNode*(): JsonNode
+
+proc resolveCurrentCharLevel*(st: OverlayState): int =
+  if st.progress.characterLevel > 0:
+    return st.progress.characterLevel
+  if gLastFollowStateJson.len > 1:
+    try:
+      let fs = parseJson(gLastFollowStateJson)
+      let lv = fs{"level"}.getInt(0)
+      if lv > 0: return lv
+    except CatchableError:
+      discard
+  let cfgNode = readAppConfigNode()
+  if cfgNode != nil and cfgNode.kind == JObject:
+    let lv = cfgNode{"character"}{"level"}.getInt(0)
+    if lv > 0: return lv
+  1
+
+proc ensureBuildFilterCfgLoaded*() =
+  if not gBuildFilterCfgLoaded:
+    gBuildFilterCfg = loadBuildFilterConfig(appDataDir())
+    gBuildFilterCfgLoaded = true
+
+proc buildFilterInputsForState*(st: OverlayState): tuple[prof: BuildFilterProfile, prices: Table[string, float]] =
+  let lv = resolveCurrentCharLevel(st)
+  let ad = appDataDir()
+  let bld = readActiveFollowBuild(lv)
+  let extras = readActiveFollowExtras(ad, lv)
+  var prof = extractBuildFilterProfile(bld, st.treePlan, lv, extras)
+  let lg = if st.cfg.league.strip().len > 0: st.cfg.league.strip() else: "Standard"
+  let merged = mergeEconomyHistoryPrices(st.eco.priceByName, cachedEconomyHistory(lg))
+  prof.livePricesCount = merged.prices.len
+  (prof, merged.prices)
+
+proc syncBuildFilterForState*(st: OverlayState, reason = "auto", forceEvenIfDisabled = false): JsonNode =
+  ensureBuildFilterCfgLoaded()
+  if not forceEvenIfDisabled and not gBuildFilterCfg.enabled:
+    return %*{"ok": true, "skipped": true, "reason": "disabled"}
+  let inp = buildFilterInputsForState(st)
+  result = syncBuildLootFilter(appDataDir(), "", inp.prof, inp.prices, gBuildFilterCfg, reason)
+  if result{"changed"}.getBool(false):
+    pushEvent("lootfilter:build-updated", $result)
+    if reason != "manual" and gOnBuildFilterUpdatedToast != nil:
+      gOnBuildFilterUpdatedToast(result{"message"}.getStr("Filtro da build atualizado — aperte Alt+Shift+F para recarregar"))
 
 proc ensureTradeStatsCaches*() =
   if gStatsCacheLoaded: return
@@ -1506,6 +1555,7 @@ proc handleIpcRequest*(meth, rawUrl, reqBody: string, st: var OverlayState,
             discard setFollowActiveId(fj{"id"}.getStr("nim-refreshed"))
             gFollowStoppedFlag = false
             pushEvent("follow:changed", $fj)
+            discard syncBuildFilterForState(st, "follow-refresh")
             let changed = ($fj != raw)
             return (true, "200 OK", """{"ok":true,"data":{"build":""" & $fj & ""","changed":""" & $changed & "}}")
         return (true, "200 OK", """{"ok":true,"data":{"build":""" & raw & ""","changed":false}}""")
@@ -1514,14 +1564,18 @@ proc handleIpcRequest*(meth, rawUrl, reqBody: string, st: var OverlayState,
   if meth == "POST" and urlPath == "/api/follow/stage-skip":
     try:
       let j = parseJson(reqBody)
-      return (true, "200 OK", updateActiveFollowStage(j{"stageId"}.getStr(""), true, j{"skipped"}.getBool(false), false, newJNull()))
+      let res = updateActiveFollowStage(j{"stageId"}.getStr(""), true, j{"skipped"}.getBool(false), false, newJNull())
+      discard syncBuildFilterForState(st, "follow-stage-skip")
+      return (true, "200 OK", res)
     except CatchableError:
       return (true, "200 OK", """{"ok":false,"error":"invalid"}""")
   if meth == "POST" and urlPath == "/api/follow/stage-level":
     try:
       let j = parseJson(reqBody)
       let lvNode = if j.hasKey("level"): j["level"] else: newJNull()
-      return (true, "200 OK", updateActiveFollowStage(j{"stageId"}.getStr(""), false, false, true, lvNode))
+      let res = updateActiveFollowStage(j{"stageId"}.getStr(""), false, false, true, lvNode)
+      discard syncBuildFilterForState(st, "follow-stage-level")
+      return (true, "200 OK", res)
     except CatchableError:
       return (true, "200 OK", """{"ok":false,"error":"invalid"}""")
   if meth == "POST" and urlPath == "/api/follow/from-profile":
@@ -1530,6 +1584,7 @@ proc handleIpcRequest*(meth, rawUrl, reqBody: string, st: var OverlayState,
       if saveFollowBuildFile("nim-profile", fj) and setFollowActiveId("nim-profile"):
         gFollowStoppedFlag = false
         pushEvent("follow:changed", $fj)
+        discard syncBuildFilterForState(st, "follow-profile")
         return (true, "200 OK", """{"ok":true,"data":""" & $fj & "}")
     return (true, "200 OK", """{"ok":false,"error":"not-found"}""")
   if meth == "GET" and urlPath == "/api/follow/state":
@@ -1889,10 +1944,12 @@ proc handleIpcRequest*(meth, rawUrl, reqBody: string, st: var OverlayState,
       return (true, "200 OK", $(%*{"ok": false, "error": e.msg}))
   if meth == "POST" and urlPath == "/api/trade/custom-search":
     var pct = 80
+    var weighted = false
     var mods: seq[MatchedMod] = @[]
     try:
       let j = parseJson(reqBody)
       pct = clamp(j{"pct"}.getInt(80), 0, 100)
+      weighted = j{"weighted"}.getBool(false)
       let arr = j{"mods"}
       if arr != nil and arr.kind == JArray:
         for el in arr:
@@ -1907,12 +1964,13 @@ proc handleIpcRequest*(meth, rawUrl, reqBody: string, st: var OverlayState,
     except CatchableError:
       return (true, "200 OK", """{"ok":false,"error":"JSON inválido"}""")
     let lg = if st.cfg.league.len > 0: st.cfg.league else: "Standard"
-    let sr = searchCustomTrade(st.lastItem, mods, pct, lg, st.cfg.tradeCookie, "", "", st.eco.priceByName)
+    let sr = searchCustomTrade(st.lastItem, mods, pct, lg, st.cfg.tradeCookie, "", "", st.eco.priceByName, weighted = weighted)
     var listArr = newJArray()
     for ls in sr.listings:
       listArr.add(%*{"amount": ls.amount, "currency": ls.currency, "account": ls.account, "whisper": ls.whisper})
     return (true, "200 OK", $(%*{
       "ok": sr.ok,
+      "weighted": weighted,
       "total": sr.total,
       "summary": sr.summary,
       "searchUrl": sr.searchUrl,
@@ -2900,12 +2958,19 @@ proc handleIpcRequest*(meth, rawUrl, reqBody: string, st: var OverlayState,
     except CatchableError as e:
       return (true, "200 OK", $(%*{"ok": false, "error": e.msg}))
   if meth == "GET" and urlPath == "/api/patrimony/state":
+    let cfgNode = readAppConfigNode()
+    let acc = resolvePatrimonyAccount(cfgNode, gTradeAuthAccount)
+    let lg = resolveEffectiveLeague("", cfgNode, st)
     let divRate = if st.eco.divineInExalted > 0.0: st.eco.divineInExalted else: 120.0
     let tel = gSessionTelemetry.toJson(GetTickCount64(), divRate)
-    return (true, "200 OK", $(%*{"ok": true, "account": gTradeAuthAccount, "league": st.cfg.league,
-      "reading": false, "source": "local_inventory_snapshots", "telemetry": tel,
-      "totalLootEx": tel["totalLootEx"], "lastInvEx": tel["lastInvEx"],
-      "exPerMap": tel["exPerMap"], "exPerHour": tel["exPerHour"], "divPerHour": tel["divPerHour"]}))
+    var resNode = getPatrimonyState(appDataDir(), acc, lg)
+    resNode["telemetry"] = tel
+    resNode["totalLootEx"] = tel["totalLootEx"]
+    resNode["lastInvEx"] = tel["lastInvEx"]
+    resNode["exPerMap"] = tel["exPerMap"]
+    resNode["exPerHour"] = tel["exPerHour"]
+    resNode["divPerHour"] = tel["divPerHour"]
+    return (true, "200 OK", $resNode)
   if meth == "POST" and urlPath == "/api/patrimony/snapshot":
     try:
       let j = parseJson(reqBody)
@@ -2916,13 +2981,83 @@ proc handleIpcRequest*(meth, rawUrl, reqBody: string, st: var OverlayState,
     let divRate = if st.eco.divineInExalted > 0.0: st.eco.divineInExalted else: 120.0
     return (true, "200 OK", $(%*{"ok": true, "telemetry": gSessionTelemetry.toJson(GetTickCount64(), divRate)}))
   if meth == "POST" and urlPath == "/api/patrimony/refresh":
-    return (true, "200 OK", """{"ok":false,"code":"offline","error":"Patrimonio offline no modo Nim.","data":{"account":"","league":"","reading":false,"progress":null,"saved":null,"readyAt":0}}""")
+    let cfgNode = readAppConfigNode()
+    let acc = resolvePatrimonyAccount(cfgNode, gTradeAuthAccount)
+    let lg = resolveEffectiveLeague("", cfgNode, st)
+    let ck = activeTradeCookie(st.cfg.tradeCookie)
+    let res = refreshPatrimony(appDataDir(), acc, lg, ck, patNowMs(), proc(p: JsonNode) =
+      pushEvent("patrimony:progress", $p)
+    )
+    return (true, "200 OK", $res)
   if meth == "POST" and urlPath == "/api/patrimony/set-tabs":
-    return (true, "200 OK", """{"account":"","league":"","reading":false,"progress":null,"saved":null,"readyAt":0}""")
+    let cfgNode = readAppConfigNode()
+    let acc = resolvePatrimonyAccount(cfgNode, gTradeAuthAccount)
+    let lg = resolveEffectiveLeague("", cfgNode, st)
+    var offArr = newJArray()
+    try:
+      let j = if reqBody.strip().len > 0: parseJson(reqBody) else: newJObject()
+      if j.kind == JObject and j.hasKey("off") and j["off"].kind == JArray:
+        offArr = j["off"]
+    except CatchableError:
+      discard
+    return (true, "200 OK", $setPatrimonyTabs(appDataDir(), acc, lg, offArr))
   if meth == "POST" and urlPath == "/api/patrimony/cancel":
+    cancelPatrimony()
     return (true, "200 OK", okTrue)
-  if urlPath.startsWith("/api/lootfilter/author-"):
-    return (true, "200 OK", """{"ok":false,"code":"offline","error":"Filtros de autor indisponiveis no modo Nim."}""")
+  if meth == "POST" and urlPath == "/api/lootfilter/author-list":
+    var mode = "cache"
+    try:
+      let j = if reqBody.strip().len > 0: parseJson(reqBody) else: newJObject()
+      mode = j{"mode"}.getStr("cache")
+    except CatchableError:
+      return (true, "200 OK", """{"error":"invalid"}""")
+    let ck = activeTradeCookie(st.cfg.tradeCookie)
+    let loggedIn = gTradeAuthLoggedIn or ("POESESSID=" in ck)
+    return (true, "200 OK", $authorListAction(appDataDir(), mode, ck, loggedIn))
+  if meth == "POST" and urlPath == "/api/lootfilter/author-check":
+    let ck = activeTradeCookie(st.cfg.tradeCookie)
+    let loggedIn = gTradeAuthLoggedIn or ("POESESSID=" in ck)
+    return (true, "200 OK", $authorCheckAction(appDataDir(), ck, loggedIn))
+  if meth == "POST" and urlPath == "/api/lootfilter/author-open":
+    var id = ""
+    try:
+      let j = if reqBody.strip().len > 0: parseJson(reqBody) else: newJObject()
+      id = j{"id"}.getStr("")
+    except CatchableError:
+      return (true, "200 OK", """{"error":"invalid"}""")
+    let ck = activeTradeCookie(st.cfg.tradeCookie)
+    let loggedIn = gTradeAuthLoggedIn or ("POESESSID=" in ck)
+    return (true, "200 OK", $authorOpenAction(appDataDir(), id, loggedIn))
+  if meth == "GET" and urlPath == "/api/lootfilter/build-status":
+    ensureBuildFilterCfgLoaded()
+    let inp = buildFilterInputsForState(st)
+    return (true, "200 OK", $buildFilterStatusJson(appDataDir(), inp.prof, gBuildFilterCfg))
+  if meth == "POST" and urlPath == "/api/lootfilter/build-sync":
+    ensureBuildFilterCfgLoaded()
+    var applyChat = false
+    try:
+      let j = if reqBody.strip().len > 0: parseJson(reqBody) else: newJObject()
+      if j.hasKey("enabled"): gBuildFilterCfg.enabled = j["enabled"].getBool(true)
+      if j.hasKey("strictMode"): gBuildFilterCfg.strictMode = j["strictMode"].getBool(true)
+      if j.hasKey("minExalted"): gBuildFilterCfg.minExalted = max(0.0, j["minExalted"].getFloat(1.0))
+      applyChat = j{"applyChat"}.getBool(false)
+      discard saveBuildFilterConfig(appDataDir(), gBuildFilterCfg)
+    except CatchableError:
+      discard
+    let res = syncBuildFilterForState(st, "manual", forceEvenIfDisabled = true)
+    if applyChat and res{"ok"}.getBool(false):
+      if isPoe2Focused():
+        res["sent"] = %sendChatLine(BuildFilterReloadCmd)
+      else:
+        discard setClipboardUtf8(BuildFilterReloadCmd)
+        res["sent"] = %false
+        res["copied"] = %true
+    return (true, "200 OK", $res)
+  if meth == "POST" and urlPath == "/api/lootfilter/build-reload":
+    let sent = if isPoe2Focused(): sendChatLine(BuildFilterReloadCmd) else: false
+    if not sent:
+      discard setClipboardUtf8(BuildFilterReloadCmd)
+    return (true, "200 OK", $(%*{"ok": true, "sent": sent, "copied": (not sent), "command": BuildFilterReloadCmd}))
 
   # ---- LootFilter complete API ----
   if meth == "GET" and urlPath == "/api/lootfilter/status":
@@ -3039,6 +3174,16 @@ proc handleIpcRequest*(meth, rawUrl, reqBody: string, st: var OverlayState,
   if meth == "POST" and urlPath == "/api/poe2/telemetry/reset":
     gSessionTelemetry = initTelemetry(GetTickCount64())
     return (true, "200 OK", $(%*{"ok": true, "telemetry": gSessionTelemetry.toJson(GetTickCount64())}))
+  if meth == "POST" and urlPath == "/api/poe2/telemetry/auto-snapshot":
+    try:
+      let j = if reqBody.strip().len > 0: parseJson(reqBody) else: newJObject()
+      if j.kind == JObject and j.hasKey("enabled"):
+        gSessionTelemetry.autoSnapshotEnabled = j["enabled"].getBool(true)
+    except CatchableError:
+      discard
+    let divRate = if st.eco.divineInExalted > 0.0: st.eco.divineInExalted else: 120.0
+    return (true, "200 OK", $(%*{"ok": true, "autoSnapshotEnabled": gSessionTelemetry.autoSnapshotEnabled,
+      "telemetry": gSessionTelemetry.toJson(GetTickCount64(), divRate)}))
   if meth == "GET" and urlPath == "/api/poe2/telemetry/history":
     let divRate = if st.eco.divineInExalted > 0.0: st.eco.divineInExalted else: 120.0
     return (true, "200 OK", $(%*{"ok": true, "telemetry": gSessionTelemetry.toJson(GetTickCount64(), divRate)}))

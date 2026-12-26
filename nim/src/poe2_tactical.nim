@@ -16,6 +16,8 @@ type
     durationSec*: float
     deaths*: int
     isTown*: bool
+    lootEx*: float
+    divPerHr*: float
 
   SessionTelemetry* = object
     sessionStartMs*: uint64
@@ -37,6 +39,10 @@ type
     totalLootEx*: float
     lastInvEx*: float
     snapshotsCount*: int
+    zoneStartLootEx*: float
+    lastMapLootEx*: float
+    autoSnapshotEnabled*: bool
+    lastAutoSnapshotMs*: uint64
 
   ModRule = object
     needle: string
@@ -47,105 +53,105 @@ type
 
 const
   WaystoneRules = [
-    ModRule(needle: "reflect", label: "Reflect de Dano", severity: "brick", profiles: "all",
+    ModRule(needle: "reflect", label: "Reflexão de Dano", severity: "brick", profiles: "all",
       note: "Risco de morte instantânea ao atacar."),
     ModRule(needle: "cannot regenerate", label: "Sem Regeneração (Vida/Mana)", severity: "brick", profiles: "all,life,es",
-      note: "Desliga regen de Vida/ES/Mana — exige leech ou frascos."),
+      note: "Desliga a regeneração de Vida/Escudo de Energia/Mana — exige roubo ou frascos."),
     ModRule(needle: "no regeneration", label: "Sem Regeneração", severity: "brick", profiles: "all,life,es",
       note: "Sem recuperação passiva."),
     ModRule(needle: "maximum resistances", label: "-Resistência Máxima", severity: "brick", profiles: "all",
       note: "Aumenta drasticamente o dano elemental recebido."),
-    ModRule(needle: "elemental weakness", label: "Elemental Weakness", severity: "high", profiles: "all",
+    ModRule(needle: "elemental weakness", label: "Fraqueza Elemental", severity: "high", profiles: "all",
       note: "Verifique se suas resistências estão com folga acima de 75%."),
     ModRule(needle: "penetrate", label: "Penetração Elemental", severity: "high", profiles: "all",
-      note: "Ignora parte do cap de resistência — letal em bosses."),
+      note: "Ignora parte do limite de resistência — letal contra chefes."),
     ModRule(needle: "critical strike", label: "Crítico + Dano Crítico", severity: "high", profiles: "all",
-      note: "Risco alto de one-shot com packs raros."),
+      note: "Risco alto de morte em um golpe contra grupos raros."),
     ModRule(needle: "extra damage as", label: "Dano Extra Elemental/Caos", severity: "high", profiles: "all",
-      note: "Multiplica dano de projéteis e slams."),
-    ModRule(needle: "temporal chains", label: "Temporal Chains", severity: "high", profiles: "all",
-      note: "Reduz muito velocidade de ação/movimento."),
-    ModRule(needle: "enfeeble", label: "Enfeeble", severity: "medium", profiles: "all",
-      note: "Corta dano e precisão."),
-    ModRule(needle: "vulnerability", label: "Vulnerability", severity: "high", profiles: "all,evasion,es",
+      note: "Multiplica dano de projéteis e golpes pesados."),
+    ModRule(needle: "temporal chains", label: "Correntes Temporais", severity: "high", profiles: "all",
+      note: "Reduz muito a velocidade de ação e movimento."),
+    ModRule(needle: "enfeeble", label: "Enfraquecimento", severity: "medium", profiles: "all",
+      note: "Reduz dano e precisão."),
+    ModRule(needle: "vulnerability", label: "Vulnerabilidade", severity: "high", profiles: "all,evasion,es",
       note: "Aumenta dano físico recebido e sangramento."),
     ModRule(needle: "less recovery", label: "Menos Recuperação", severity: "high", profiles: "life,es,minion",
-      note: "Reduz regen, leech e frascos."),
-    ModRule(needle: "less armour", label: "Menos Armour", severity: "medium", profiles: "armour",
-      note: "Enfraquece mitigação física."),
-    ModRule(needle: "less evasion", label: "Menos Evasion", severity: "medium", profiles: "evasion",
-      note: "Aumenta chance de ser atingido."),
-    ModRule(needle: "less energy shield", label: "Menos Energy Shield", severity: "high", profiles: "es",
-      note: "Reduz pool efetivo de ES."),
+      note: "Reduz regeneração, roubo de vida e frascos."),
+    ModRule(needle: "less armour", label: "Menos Armadura", severity: "medium", profiles: "armour",
+      note: "Enfraquece a mitigação física."),
+    ModRule(needle: "less evasion", label: "Menos Evasão", severity: "medium", profiles: "evasion",
+      note: "Aumenta a chance de ser atingido."),
+    ModRule(needle: "less energy shield", label: "Menos Escudo de Energia", severity: "high", profiles: "es",
+      note: "Reduz o total efetivo de Escudo de Energia."),
     ModRule(needle: "poison on hit", label: "Veneno ao Acertar", severity: "medium", profiles: "all,es",
-      note: "Cuidado com Chaos Res baixa."),
+      note: "Cuidado se a Resistência ao Caos estiver baixa."),
     ModRule(needle: "bleed on hit", label: "Sangramento ao Acertar", severity: "medium", profiles: "all,evasion",
-      note: "Tenha charm/frasco contra bleed."),
-    ModRule(needle: "stun", label: "Chance de Stun", severity: "medium", profiles: "es,evasion",
-      note: "Pode travar em packs rápidos."),
+      note: "Tenha patuá ou frasco contra sangramento."),
+    ModRule(needle: "stun", label: "Chance de Atordoamento", severity: "medium", profiles: "es,evasion",
+      note: "Pode travar o personagem em grupos rápidos."),
     ModRule(needle: "burning ground", label: "Chão em Chamas", severity: "medium", profiles: "es",
-      note: "Impede recarga de Energy Shield."),
+      note: "Impede a recarga do Escudo de Energia."),
     ModRule(needle: "chilled ground", label: "Chão Congelado", severity: "medium", profiles: "all",
-      note: "Reduz velocidade de movimento."),
+      note: "Reduz a velocidade de movimento."),
     ModRule(needle: "monsters are faster", label: "Monstros Rápidos", severity: "medium", profiles: "all",
-      note: "Aumenta pressão em ataques corpo a corpo."),
+      note: "Aumenta a pressão em combates corpo a corpo."),
     ModRule(needle: "projectiles", label: "Projéteis Extras", severity: "high", profiles: "all",
-      note: "Muito perigoso em corredores (shotgun)."),
-    ModRule(needle: "waystone drop", label: "Bônus de Waystones", severity: "reward", profiles: "all",
-      note: "Bom para sustentar o Atlas."),
+      note: "Muito perigoso em corredores (múltiplos impactos)."),
+    ModRule(needle: "waystone drop", label: "Bônus de Pedras de Caminho", severity: "reward", profiles: "all",
+      note: "Bom para sustentar a progressão no Atlas."),
     ModRule(needle: "rarity of items", label: "Raridade de Itens", severity: "reward", profiles: "all",
-      note: "Aumenta qualidade dos drops."),
+      note: "Aumenta a qualidade das quedas."),
     ModRule(needle: "quantity of items", label: "Quantidade de Itens", severity: "reward", profiles: "all",
-      note: "Aumenta volume de drops."),
-    ModRule(needle: "pack size", label: "Tamanho dos Packs", severity: "reward", profiles: "all",
-      note: "Mais monstros = mais XP e currency."),
+      note: "Aumenta o volume de quedas."),
+    ModRule(needle: "pack size", label: "Tamanho dos Grupos", severity: "reward", profiles: "all",
+      note: "Mais monstros = mais XP e moedas."),
     # PT-BR equivalents & Abyssal / Desecrated modifiers (0.2-0.4 / 1.0)
-    ModRule(needle: "reflet", label: "Reflect de Dano", severity: "brick", profiles: "all",
+    ModRule(needle: "reflet", label: "Reflexão de Dano", severity: "brick", profiles: "all",
       note: "Risco de morte instantânea ao atacar."),
     ModRule(needle: "não podem regenerar", label: "Sem Regeneração (Vida/Mana)", severity: "brick", profiles: "all,life,es",
-      note: "Desliga regen de Vida/ES/Mana — exige leech ou frascos."),
+      note: "Desliga a regeneração de Vida/Escudo de Energia/Mana — exige roubo ou frascos."),
     ModRule(needle: "nao podem regenerar", label: "Sem Regeneração (Vida/Mana)", severity: "brick", profiles: "all,life,es",
-      note: "Desliga regen de Vida/ES/Mana — exige leech ou frascos."),
+      note: "Desliga a regeneração de Vida/Escudo de Energia/Mana — exige roubo ou frascos."),
     ModRule(needle: "sem regeneração", label: "Sem Regeneração", severity: "brick", profiles: "all,life,es",
       note: "Sem recuperação passiva."),
     ModRule(needle: "resistências máximas", label: "-Resistência Máxima", severity: "brick", profiles: "all",
       note: "Aumenta drasticamente o dano elemental recebido."),
-    ModRule(needle: "fraqueza elemental", label: "Elemental Weakness", severity: "high", profiles: "all",
+    ModRule(needle: "fraqueza elemental", label: "Fraqueza Elemental", severity: "high", profiles: "all",
       note: "Verifique se suas resistências estão com folga acima de 75%."),
     ModRule(needle: "penetram", label: "Penetração Elemental", severity: "high", profiles: "all",
-      note: "Ignora parte do cap de resistência — letal em bosses."),
+      note: "Ignora parte do limite de resistência — letal contra chefes."),
     ModRule(needle: "golpe crítico", label: "Crítico + Dano Crítico", severity: "high", profiles: "all",
-      note: "Risco alto de one-shot com packs raros."),
+      note: "Risco alto de morte em um golpe contra grupos raros."),
     ModRule(needle: "dano extra como", label: "Dano Extra Elemental/Caos", severity: "high", profiles: "all",
-      note: "Multiplica dano de projéteis e slams."),
+      note: "Multiplica dano de projéteis e golpes pesados."),
     ModRule(needle: "projéteis adicionais", label: "Projéteis Extras", severity: "high", profiles: "all",
-      note: "Muito perigoso em corredores (shotgun)."),
+      note: "Muito perigoso em corredores (múltiplos impactos)."),
     ModRule(needle: "menos recuperação", label: "Menos Recuperação", severity: "high", profiles: "life,es,minion",
-      note: "Reduz regen, leech e frascos."),
-    ModRule(needle: "menos armadura", label: "Menos Armour", severity: "medium", profiles: "armour",
-      note: "Enfraquece mitigação física."),
-    ModRule(needle: "menos evasão", label: "Menos Evasion", severity: "medium", profiles: "evasion",
-      note: "Aumenta chance de ser atingido."),
-    ModRule(needle: "menos escudo de energia", label: "Menos Energy Shield", severity: "high", profiles: "es",
-      note: "Reduz pool efetivo de ES."),
+      note: "Reduz regeneração, roubo de vida e frascos."),
+    ModRule(needle: "menos armadura", label: "Menos Armadura", severity: "medium", profiles: "armour",
+      note: "Enfraquece a mitigação física."),
+    ModRule(needle: "menos evasão", label: "Menos Evasão", severity: "medium", profiles: "evasion",
+      note: "Aumenta a chance de ser atingido."),
+    ModRule(needle: "menos escudo de energia", label: "Menos Escudo de Energia", severity: "high", profiles: "es",
+      note: "Reduz o total efetivo de Escudo de Energia."),
     ModRule(needle: "envenenar ao acertar", label: "Veneno ao Acertar", severity: "medium", profiles: "all,es",
-      note: "Cuidado com Chaos Res baixa."),
+      note: "Cuidado se a Resistência ao Caos estiver baixa."),
     ModRule(needle: "sangramento ao acertar", label: "Sangramento ao Acertar", severity: "medium", profiles: "all,evasion",
-      note: "Tenha charm/frasco contra bleed."),
+      note: "Tenha patuá ou frasco contra sangramento."),
     ModRule(needle: "chão em chamas", label: "Chão em Chamas", severity: "medium", profiles: "es",
-      note: "Impede recarga de Energy Shield."),
+      note: "Impede a recarga do Escudo de Energia."),
     ModRule(needle: "chão congelado", label: "Chão Congelado", severity: "medium", profiles: "all",
-      note: "Reduz velocidade de movimento."),
-    ModRule(needle: "desecrated", label: "Mod Desecrated (Abyss)", severity: "high", profiles: "all",
-      note: "Inimigos fortalecidos por Abyss — maior risco e drops melhores."),
-    ModRule(needle: "abyssal", label: "Abyssal (Rise of the Abyssals)", severity: "reward", profiles: "all",
-      note: "Adiciona fissuras e recompensas de Abyssal Jewels/Desecrated."),
-    ModRule(needle: "tamanho dos grupos", label: "Tamanho dos Packs", severity: "reward", profiles: "all",
-      note: "Mais monstros = mais XP e currency."),
+      note: "Reduz a velocidade de movimento."),
+    ModRule(needle: "desecrated", label: "Mod Profanado (Abismo)", severity: "high", profiles: "all",
+      note: "Inimigos fortalecidos pelo Abismo — maior risco e melhores quedas."),
+    ModRule(needle: "abyssal", label: "Abissal (Ascensão dos Abissais)", severity: "reward", profiles: "all",
+      note: "Adiciona fissuras e recompensas de Joias Abissais e mods Profanados."),
+    ModRule(needle: "tamanho dos grupos", label: "Tamanho dos Grupos", severity: "reward", profiles: "all",
+      note: "Mais monstros = mais XP e moedas."),
     ModRule(needle: "raridade de itens", label: "Raridade de Itens", severity: "reward", profiles: "all",
-      note: "Aumenta qualidade dos drops."),
+      note: "Aumenta a qualidade das quedas."),
     ModRule(needle: "quantidade de itens", label: "Quantidade de Itens", severity: "reward", profiles: "all",
-      note: "Aumenta volume de drops."),
+      note: "Aumenta o volume de quedas."),
   ]
 
 proc extractPct(line, key: string): int =
@@ -260,7 +266,7 @@ proc analyzeWaystoneText*(rawText: string, profile = "all"): JsonNode =
     "ok": true,
     "isWaystone": isWaystone,
     "isTablet": false,
-    "name": if itemName.len > 0: itemName else: "Waystone",
+    "name": if itemName.len > 0: itemName else: "Pedra de Caminho",
     "profile": prof,
     "tier": tier,
     "waystoneDrop": wsDrop,
@@ -326,22 +332,22 @@ proc analyzeTabletText*(rawText: string): JsonNode =
     elif "pack size" in low or "tamanho dos grupos" in low:
       let v = extractPct(ln, if "pack size" in low: "pack size" else: "tamanho dos grupos")
       packSize += v; score += v * 2
-      modsArr.add(%*{"text": ln, "label": "Pack Size", "severity": "reward", "affectsProfile": true, "note": "Mais monstros e XP."})
+      modsArr.add(%*{"text": ln, "label": "Tamanho dos Grupos", "severity": "reward", "affectsProfile": true, "note": "Mais monstros e experiência."})
     elif "additional" in low or "extra" in low or "adicional" in low or "adicionais" in low or "omen" in low or "defer" in low or "logbook" in low:
       score += 18
-      modsArr.add(%*{"text": ln, "label": "Bônus " & tabletType, "severity": "reward", "affectsProfile": true, "note": "Escala recompensa da mecânica."})
+      modsArr.add(%*{"text": ln, "label": "Bônus " & tabletType, "severity": "reward", "affectsProfile": true, "note": "Escala a recompensa da mecânica."})
 
   if uses >= 8: score += 15
   elif uses >= 4: score += 8
   let tip = case tabletType
-    of "Ritual": "Priorize Omens de craft (Whittling/Erasure) e Audience with the King; use Defer se faltar Tribute."
-    of "Abyss": "Foque em mods Desecrated/Abyssal e Abyssal Jewels de alto tier."
-    of "Breach": "Otimize Pack Size e velocidade de clear para farmar Splinters e Xesht."
-    of "Expedition": "Use com Logbooks e priorize Dannig (troca) e Tujen (currency); evite Remnants brick."
-    of "Delirium": "Combina com Pack Size alto para maximizar Simulacrum Splinters."
-    of "Overseer": "Excelente em mapas de boss para sustento de Waystones T15/T16."
-    of "Irradiated": "+1 nível de área — ótimo para bases ilvl 82+ e XP endgame."
-    else: "Slot junto de Waystones com 3/6 mods para desbloquear até 3 slots de Tablet."
+    of "Ritual": "Priorize Presságios de artesanato (Whittling/Erasure) e Audiência com o Rei; use Adiar se faltar Tributo."
+    of "Abyss": "Foque em mods Profanados/Abissais e Joias Abissais de alto nível."
+    of "Breach": "Otimize o tamanho dos grupos e a velocidade de limpeza para obter Fragmentos e Xesht."
+    of "Expedition": "Use com Diários de Bordo e priorize Dannig (troca) e Tujen (moedas); evite Remanescentes inviáveis."
+    of "Delirium": "Combina com alto tamanho de grupos para maximizar Fragmentos do Simulacro."
+    of "Overseer": "Excelente em mapas de chefe para sustentar Pedras de Caminho T15/T16."
+    of "Irradiated": "+1 nível de área — ótimo para bases de nível 82+ e experiência no endgame."
+    else: "Encaixe junto de Pedras de Caminho com 3/6 mods para liberar até 3 espaços de Tabuleta."
 
   let verdict = if score >= 55: "PREMIUM"
                 elif score >= 25: "GOOD"
@@ -350,7 +356,7 @@ proc analyzeTabletText*(rawText: string): JsonNode =
     "ok": true,
     "isWaystone": false,
     "isTablet": true,
-    "name": if name.len > 0: name else: tabletType & " Precursor Tablet",
+    "name": if name.len > 0: name else: "Tabuleta Precursora (" & tabletType & ")",
     "tabletType": tabletType,
     "usesRemaining": uses,
     "quantity": qty,
@@ -369,41 +375,41 @@ proc getTrialsGuideJson*(): JsonNode =
     "sekhemas": {
       "honourResCap": 75,
       "relicPriority": [
-        "Honour Resistance (meta: 75% cap o mais cedo possível)",
-        "Maximum Honour (multiplica sua margem de erro)",
-        "Defences / Boss damage (encurta lutas de piso)",
-        "Merchant offers / Sacred Water (compra mais Boons)"
+        "Resistência à Honra (meta: limite de 75% o mais cedo possível)",
+        "Honra Máxima (multiplica sua margem de erro)",
+        "Defesas / Dano contra Chefes (encurta as lutas de andar)",
+        "Ofertas do Mercador / Água Sagrada (permite comprar mais Bênçãos)"
       ],
       "boons": [
-        {"name": "Hare Foot", "tier": "S", "effect": "+40% Movement Speed — facilita desviar de tudo."},
-        {"name": "Silver Tongue", "tier": "S", "effect": "50% de desconto no Merchant."},
-        {"name": "Moment of Peace", "tier": "S", "effect": "Imune a dano após receber hit (janela de segurança)."},
-        {"name": "Honed Blade", "tier": "A", "effect": "+50% de dano contra monstros."},
-        {"name": "Rusted Mallet", "tier": "A", "effect": "Inimigos ficam com menos vida/mais lentos."},
-        {"name": "Breeze", "tier": "A", "effect": "Reduz cooldowns e melhora mobilidade."},
-        {"name": "Scrying Crystal", "tier": "B", "effect": "Revela salas à frente no mapa."},
+        {"name": "Pé de Lebre (Hare Foot)", "tier": "S", "effect": "+40% de Velocidade de Movimento — facilita desviar de tudo."},
+        {"name": "Língua de Prata (Silver Tongue)", "tier": "S", "effect": "50% de desconto no Mercador."},
+        {"name": "Momento de Paz (Moment of Peace)", "tier": "S", "effect": "Imune a dano após receber golpe (janela de segurança)."},
+        {"name": "Lâmina Afiada (Honed Blade)", "tier": "A", "effect": "+50% de dano contra monstros."},
+        {"name": "Martelo Enferrujado (Rusted Mallet)", "tier": "A", "effect": "Inimigos ficam com menos vida e mais lentos."},
+        {"name": "Brisa (Breeze)", "tier": "A", "effect": "Reduz recargas e melhora a mobilidade."},
+        {"name": "Cristal de Vidência (Scrying Crystal)", "tier": "B", "effect": "Revela as salas à frente no mapa."},
       ],
       "afflictions": [
-        {"name": "Deceptive Mirror", "tier": "RUN-ENDER", "effect": "Você pode ser mandado para sala aleatória (pode forçar outro debuff mortal)."},
-        {"name": "Unknown Rooms / Veil", "tier": "AVOID", "effect": "Esconde salas e aflições futuras."},
-        {"name": "Hungry Fangs", "tier": "AVOID", "effect": "Inimigos drenam mais Honour e atacam rápido."},
-        {"name": "Unseen Strike", "tier": "CAUTION", "effect": "Dano de hits fica mais alto se Honour Res < 75%."},
-        {"name": "Glass Shard", "tier": "RUN-ENDER", "effect": "Próximo hit causa dano severo de Honour."},
-        {"name": "Corrosive Concoction", "tier": "CAUTION", "effect": "Reduz efetividade de recuperação."},
-        {"name": "Shattered Shield", "tier": "AVOID", "effect": "Sem defesas (Armour/ES/Evasion) — brutal em pisos 3/4."},
-        {"name": "Empty Pockets", "tier": "FREE", "effect": "Perde Sacred Water (aceitável perto do boss final)."},
+        {"name": "Espelho Enganoso (Deceptive Mirror)", "tier": "RUN-ENDER", "effect": "Pode enviar você para uma sala aleatória e forçar outra aflição fatal."},
+        {"name": "Salas Desconhecidas / Véu", "tier": "AVOID", "effect": "Esconde salas e aflições futuras."},
+        {"name": "Presas Famintas (Hungry Fangs)", "tier": "AVOID", "effect": "Inimigos drenam mais Honra e atacam mais rápido."},
+        {"name": "Golpe Invisível (Unseen Strike)", "tier": "CAUTION", "effect": "Dano de golpes fica mais alto se a Resistência à Honra for menor que 75%."},
+        {"name": "Estilhaço de Vidro (Glass Shard)", "tier": "RUN-ENDER", "effect": "O próximo golpe causa dano severo de Honra."},
+        {"name": "Mistura Corrosiva (Corrosive Concoction)", "tier": "CAUTION", "effect": "Reduz a efetividade da recuperação."},
+        {"name": "Escudo Despedaçado (Shattered Shield)", "tier": "AVOID", "effect": "Remove defesas (Armadura/Escudo/Evasão) — brutal nos andares 3 e 4."},
+        {"name": "Bolsos Vazios (Empty Pockets)", "tier": "FREE", "effect": "Perde Água Sagrada (aceitável perto do chefe final)."},
       ],
     },
     "chaos": {
       "mods": [
-        {"name": "Ruin / Stalking Shade", "tier": "LETHAL", "effect": "Sombra imortal aplica Ruin (7 stacks = derrota imediata)."},
-        {"name": "Blood Globules", "tier": "HIGH", "effect": "Esferas perseguem e explodem causando dano físico pesado."},
-        {"name": "Impending Doom", "tier": "LETHAL", "effect": "Anéis gigantes de explosão que limitam toda a arena."},
-        {"name": "Volatile Fiends", "tier": "HIGH", "effect": "Monstros explodem após morrer — letal para melee."},
-        {"name": "Resistant Monsters", "tier": "MEDIUM", "effect": "Prolonga muito a rodada."},
-        {"name": "Enraged Boss", "tier": "HIGH", "effect": "Boss final fica bem mais agressivo."},
-        {"name": "Less Recovery", "tier": "MEDIUM", "effect": "Cuidado em builds sem leech ou frascos rápidos."},
-        {"name": "Shielding / Hasted", "tier": "FREE", "effect": "Gerenciável na maioria das builds de campanha/endgame."},
+        {"name": "Ruína / Sombra Perseguidora", "tier": "LETHAL", "effect": "Sombra imortal aplica Ruína (7 acúmulos = derrota imediata)."},
+        {"name": "Glóbulos de Sangue", "tier": "HIGH", "effect": "Esferas perseguem e explodem causando dano físico pesado."},
+        {"name": "Perdição Iminente", "tier": "LETHAL", "effect": "Anéis gigantes de explosão que limitam toda a arena."},
+        {"name": "Demônios Voláteis", "tier": "HIGH", "effect": "Monstros explodem após morrer — letal para corpo a corpo."},
+        {"name": "Monstros Resistentes", "tier": "MEDIUM", "effect": "Prolonga bastante a rodada."},
+        {"name": "Chefe Enfurecido", "tier": "HIGH", "effect": "O chefe final fica muito mais agressivo."},
+        {"name": "Menos Recuperação", "tier": "MEDIUM", "effect": "Cuidado em builds sem roubo de vida ou frascos rápidos."},
+        {"name": "Escudo / Acelerados", "tier": "FREE", "effect": "Gerenciável na maioria das builds de campanha e endgame."},
       ]
     }
   }
@@ -411,38 +417,38 @@ proc getTrialsGuideJson*(): JsonNode =
 proc getSpiritCatalogJson*(): JsonNode =
   %*{
     "questSources": [
-      {"id": "freythorn", "label": "King in the Mists (Ato 1 - Freythorn)", "spirit": 30},
-      {"id": "azak_bog", "label": "Ignagduk (Ato 3 - Azak Bog)", "spirit": 30},
-      {"id": "cruel_end", "label": "Cruel / Campanha completa (+40)", "spirit": 40},
+      {"id": "freythorn", "label": "Rei nas Névoas (Ato 1 — Freythorn)", "spirit": 30},
+      {"id": "azak_bog", "label": "Ignagduk, a Bruxa do Pântano (Ato 3 — Pântano de Azak)", "spirit": 30},
+      {"id": "cruel_end", "label": "Campanha completa / Cruel (+40)", "spirit": 40},
     ],
     "skills": [
-      {"id": "herald_ash", "name": "Herald of Ash / Ice / Thunder", "cost": 30, "kind": "buff"},
-      {"id": "wind_dancer", "name": "Wind Dancer / Ghost Dance", "cost": 30, "kind": "defense"},
-      {"id": "grim_feast", "name": "Grim Feast", "cost": 30, "kind": "defense"},
-      {"id": "raging_spirits", "name": "Raging Spirits", "cost": 30, "kind": "minion"},
-      {"id": "blasphemy", "name": "Blasphemy", "cost": 60, "kind": "aura"},
-      {"id": "blink", "name": "Blink", "cost": 60, "kind": "utility"},
-      {"id": "cast_on", "name": "Cast on Freeze / Shock / Crit", "cost": 60, "kind": "trigger"},
-      {"id": "archmage", "name": "Archmage", "cost": 100, "kind": "buff"},
-      {"id": "skel_arsonist", "name": "Skeletal Arsonist (por unidade)", "cost": 39, "kind": "minion"},
-      {"id": "skel_sniper", "name": "Skeletal Sniper (por unidade)", "cost": 36, "kind": "minion"},
-      {"id": "skel_reaver", "name": "Skeletal Reaver (por unidade)", "cost": 34, "kind": "minion"},
-      {"id": "skel_cleric", "name": "Skeletal Cleric (por unidade)", "cost": 32, "kind": "minion"},
-      {"id": "skel_frost", "name": "Skeletal Frost Mage (por unidade)", "cost": 38, "kind": "minion"},
-      {"id": "skel_brute", "name": "Skeletal Brute (por unidade)", "cost": 48, "kind": "minion"},
+      {"id": "herald_ash", "name": "Arauto das Cinzas / Gelo / Trovão (Herald)", "cost": 30, "kind": "buff"},
+      {"id": "wind_dancer", "name": "Dançarino do Vento / Dança Fantasma", "cost": 30, "kind": "defense"},
+      {"id": "grim_feast", "name": "Banquete Sombrio (Grim Feast)", "cost": 30, "kind": "defense"},
+      {"id": "raging_spirits", "name": "Espíritos Furiosos (Raging Spirits)", "cost": 30, "kind": "minion"},
+      {"id": "blasphemy", "name": "Blasfêmia (Blasphemy)", "cost": 60, "kind": "aura"},
+      {"id": "blink", "name": "Teleporte (Blink)", "cost": 60, "kind": "utility"},
+      {"id": "cast_on", "name": "Conjurar ao Congelar / Chocar / Crítico", "cost": 60, "kind": "trigger"},
+      {"id": "archmage", "name": "Arquimago (Archmage)", "cost": 100, "kind": "buff"},
+      {"id": "skel_arsonist", "name": "Esqueleto Incendiário (por unidade)", "cost": 39, "kind": "minion"},
+      {"id": "skel_sniper", "name": "Esqueleto Atirador (por unidade)", "cost": 36, "kind": "minion"},
+      {"id": "skel_reaver", "name": "Esqueleto Ceifador (por unidade)", "cost": 34, "kind": "minion"},
+      {"id": "skel_cleric", "name": "Esqueleto Clérigo (por unidade)", "cost": 32, "kind": "minion"},
+      {"id": "skel_frost", "name": "Mago de Gelo Esqueleto (por unidade)", "cost": 38, "kind": "minion"},
+      {"id": "skel_brute", "name": "Brutamontes Esqueleto (por unidade)", "cost": 48, "kind": "minion"},
     ],
     "uncutBreakpoints": [
-      {"gemLv": 1, "charLv": 1, "where": "Ato 1 - Riverbank / Clearfell"},
-      {"gemLv": 3, "charLv": 6, "where": "Ato 1 - Cemetery / Hunting Grounds"},
-      {"gemLv": 5, "charLv": 14, "where": "Ato 1 fim / Ato 2 início"},
-      {"gemLv": 7, "charLv": 22, "where": "Ato 2 - Titan / Deshar"},
-      {"gemLv": 9, "charLv": 31, "where": "Ato 3 - Venom Crypts / Ruins"},
-      {"gemLv": 11, "charLv": 41, "where": "Ato 3 fim / Ato 4 início"},
-      {"gemLv": 13, "charLv": 52, "where": "Endgame - Waystones T1–T3"},
-      {"gemLv": 15, "charLv": 64, "where": "Endgame - Waystones T5–T8"},
-      {"gemLv": 17, "charLv": 72, "where": "Endgame - Waystones T10–T12"},
-      {"gemLv": 19, "charLv": 84, "where": "Endgame - Waystones T15+"},
-      {"gemLv": 20, "charLv": 90, "where": "Endgame - Pinnacles / T16+"},
+      {"gemLv": 1, "charLv": 1, "where": "Ato 1 — Margem / Clearfell"},
+      {"gemLv": 3, "charLv": 6, "where": "Ato 1 — Cemitério / Campos de Caça"},
+      {"gemLv": 5, "charLv": 14, "where": "Fim do Ato 1 / Início do Ato 2"},
+      {"gemLv": 7, "charLv": 22, "where": "Ato 2 — Titã / Deshar"},
+      {"gemLv": 9, "charLv": 31, "where": "Ato 3 — Criptas do Veneno / Ruínas"},
+      {"gemLv": 11, "charLv": 41, "where": "Fim do Ato 3 / Início do Ato 4"},
+      {"gemLv": 13, "charLv": 52, "where": "Endgame — Pedras de Caminho T1–T3"},
+      {"gemLv": 15, "charLv": 64, "where": "Endgame — Pedras de Caminho T5–T8"},
+      {"gemLv": 17, "charLv": 72, "where": "Endgame — Pedras de Caminho T10–T12"},
+      {"gemLv": 19, "charLv": 84, "where": "Endgame — Pedras de Caminho T15+"},
+      {"gemLv": 20, "charLv": 90, "where": "Endgame — Chefes de Ápice / T16+"},
     ]
   }
 
@@ -507,192 +513,192 @@ proc bossAlertForArea*(areaId: string, repoRoot = ""): JsonNode =
   let a = areaId.strip().toLowerAscii()
   if a == "g1_12":
     return %*{
-      "hasAlert": true, "areaId": a, "bossName": "King in the Mists (Freythorn)",
-      "threatLevel": "MEDIUM", "recommendedRes": "Chaos / Cold 25%+",
-      "mechanics": ["Totens de debuff roxo — destrua/saia do raio", "Evite ficar parado nas poças"],
-      "rewards": ["Gembloom Skull (+30 Spirit permanente)"]
+      "hasAlert": true, "areaId": a, "bossName": "Rei nas Névoas (Freythorn)",
+      "threatLevel": "MEDIUM", "recommendedRes": "Caos / Gelo 25%+",
+      "mechanics": ["Totens de penalidade roxos — destrua ou saia do raio", "Evite ficar parado nas poças"],
+      "rewards": ["Crânio Gembloom (+30 de Espírito permanente)"]
     }
   if a == "g1_13_2":
     return %*{
-      "hasAlert": true, "areaId": a, "bossName": "The Executioner (Ogham Village)",
-      "threatLevel": "MEDIUM", "recommendedRes": "Fire 25%+",
-      "mechanics": ["Guilhotina no chão — dodge roll para as costas", "Onda de fogo circular"],
+      "hasAlert": true, "areaId": a, "bossName": "O Carrasco (Vila de Ogham)",
+      "threatLevel": "MEDIUM", "recommendedRes": "Fogo 25%+",
+      "mechanics": ["Guilhotina no chão — role para as costas do chefe", "Onda circular de fogo"],
       "rewards": ["Acesso à Mansão de Ogham"]
     }
   if a == "g1_15":
     return %*{
-      "hasAlert": true, "areaId": a, "bossName": "Candlemass & Count Geonor",
-      "threatLevel": "HIGH", "recommendedRes": "Cold 50%+ (obrigatório na fase 2)",
-      "mechanics": ["Candlemass dá +20 Max Life permanente", "Geonor Fase 2: névoa + lobos e estocada — rode em círculo"],
-      "rewards": ["+20 Max Life permanente", "Fechamento do Ato 1"]
+      "hasAlert": true, "areaId": a, "bossName": "Candlemass e Conde Geonor",
+      "threatLevel": "HIGH", "recommendedRes": "Gelo 50%+ (essencial na fase 2)",
+      "mechanics": ["Candlemass concede +20 de Vida Máxima permanente", "Geonor Fase 2: névoa com lobos e estocada — circule sem parar"],
+      "rewards": ["+20 de Vida Máxima permanente", "Conclusão do Ato 1"]
     }
   if a == "g2_2":
     return %*{
-      "hasAlert": true, "areaId": a, "bossName": "Balbala, the Traitor",
-      "threatLevel": "HIGH", "recommendedRes": "Chaos / Poison 25%+",
-      "mechanics": ["Fase invisível: procure a moeda/sombra no chão para interromper", "Evite o gás verde acumulado"],
-      "rewards": ["Djinn Barya (desbloqueia Trial of the Sekhemas)"]
+      "hasAlert": true, "areaId": a, "bossName": "Balbala, a Traidora",
+      "threatLevel": "HIGH", "recommendedRes": "Caos / Veneno 25%+",
+      "mechanics": ["Fase invisível: procure a moeda ou sombra no chão para interromper", "Evite o gás verde acumulado"],
+      "rewards": ["Djinn Barya (libera a Prova dos Sekhemas)"]
     }
   if a == "g2_7":
     return %*{
-      "hasAlert": true, "areaId": a, "bossName": "Zalmarath, the Colossus",
-      "threatLevel": "HIGH", "recommendedRes": "Fire / Phys 40%+",
-      "mechanics": ["Laser frontal — esconda-se atrás da adaga cravada no chão", "Golpes de braço nas bordas da arena"],
-      "rewards": ["Relic da campanha Ato 2"]
+      "hasAlert": true, "areaId": a, "bossName": "Zalmarath, o Colosso",
+      "threatLevel": "HIGH", "recommendedRes": "Fogo / Físico 40%+",
+      "mechanics": ["Laser frontal — proteja-se atrás da adaga cravada no chão", "Golpes de braço nas bordas da arena"],
+      "rewards": ["Relíquia da campanha do Ato 2"]
     }
   if a == "g2_12":
     return %*{
-      "hasAlert": true, "areaId": a, "bossName": "Jamanra, the Abomination",
-      "threatLevel": "HIGH", "recommendedRes": "Lightning 50%+",
+      "hasAlert": true, "areaId": a, "bossName": "Jamanra, a Abominação",
+      "threatLevel": "HIGH", "recommendedRes": "Raio 50%+",
       "mechanics": ["Tempestade de areia: fique atrás do escudo da Asala", "Lanças e pilares elétricos no chão"],
-      "rewards": ["Fechamento do Ato 2"]
+      "rewards": ["Conclusão do Ato 2"]
     }
   if a == "g2_13":
     return %*{
-      "hasAlert": true, "areaId": a, "bossName": "Trial of the Sekhemas",
-      "threatLevel": "HIGH", "recommendedRes": "Honour Res 75% (Relics)",
-      "mechanics": ["Priorize Boons de velocidade/desconto", "Evite Glass Shard, Shattered Shield e Deceptive Mirror"],
-      "rewards": ["Pontos de Ascendancy"]
+      "hasAlert": true, "areaId": a, "bossName": "Prova dos Sekhemas",
+      "threatLevel": "HIGH", "recommendedRes": "Resistência à Honra 75% (Relíquias)",
+      "mechanics": ["Priorize Bênçãos de velocidade e desconto", "Evite Estilhaço de Vidro, Escudo Despedaçado e Espelho Enganoso"],
+      "rewards": ["Pontos de Ascendência"]
     }
   if a == "g3_7":
     return %*{
-      "hasAlert": true, "areaId": a, "bossName": "Ignagduk, the Bog Witch",
-      "threatLevel": "MEDIUM", "recommendedRes": "Fire 50%+",
-      "mechanics": ["Vassoura em linha reta com rastro de fogo", "Totens explosivos"],
-      "rewards": ["Gemrot Skull (+30 Spirit permanente)"]
+      "hasAlert": true, "areaId": a, "bossName": "Ignagduk, a Bruxa do Pântano",
+      "threatLevel": "MEDIUM", "recommendedRes": "Fogo 50%+",
+      "mechanics": ["Investida em linha reta deixando rastro de fogo", "Totens explosivos"],
+      "rewards": ["Crânio Gemrot (+30 de Espírito permanente)"]
     }
   if a == "g3_10_airlock":
     return %*{
-      "hasAlert": true, "areaId": a, "bossName": "Temple of Chaos (Ultimatum)",
-      "threatLevel": "HIGH", "recommendedRes": "Chaos / Phys 50%+",
-      "mechanics": ["Evite Ruin / Stalking Shade e Impending Doom", "Prefira mods de vida/velocidade controláveis"],
-      "rewards": ["Pontos de Ascendancy / Soul Cores"]
+      "hasAlert": true, "areaId": a, "bossName": "Templo do Caos (Ultimato)",
+      "threatLevel": "HIGH", "recommendedRes": "Caos / Físico 50%+",
+      "mechanics": ["Evite Ruína / Sombra Perseguidora e Perdição Iminente", "Prefira modificadores de vida ou velocidade controláveis"],
+      "rewards": ["Pontos de Ascendência / Núcleos de Alma"]
     }
   if a == "g3_14":
     return %*{
       "hasAlert": true, "areaId": a, "bossName": "Viper Napuatzi",
-      "threatLevel": "HIGH", "recommendedRes": "Chaos / Poison 40%+",
-      "mechanics": ["Fila de soldados com lanças verdes — dodge na fresta", "Chuva de veneno no centro da arena"],
-      "rewards": ["Progresso crítico Ato 3"]
+      "threatLevel": "HIGH", "recommendedRes": "Caos / Veneno 40%+",
+      "mechanics": ["Fileira de soldados com lanças verdes — desvie pelas frestas", "Chuva de veneno no centro da arena"],
+      "rewards": ["Progresso crítico do Ato 3"]
     }
   if a == "g3_17":
     return %*{
-      "hasAlert": true, "areaId": a, "bossName": "Doryani, Royal Thaumaturge",
+      "hasAlert": true, "areaId": a, "bossName": "Doryani, Taumaturgo Real",
       "threatLevel": "HIGH", "recommendedRes": "Tri-Elemental 60%+",
-      "mechanics": ["Laser giratório no centro", "Fase meca com esferas elétricas e slam de fogo"],
-      "rewards": ["Fechamento do Ato 3"]
+      "mechanics": ["Laser giratório no centro", "Fase mecânica com esferas elétricas e impacto de fogo"],
+      "rewards": ["Conclusão do Ato 3"]
     }
   if a == "g4_11_2":
     return %*{
-      "hasAlert": true, "areaId": a, "bossName": "Heart of the Tribe (Ato 4)",
-      "threatLevel": "HIGH", "recommendedRes": "Tri-Elemental 70%+ / Chaos 30%+",
-      "mechanics": ["Ataques de área amplos — mantenha mobilidade", "Verifique frascos de bleed/freeze"],
-      "rewards": ["Progresso Ato 4"]
+      "hasAlert": true, "areaId": a, "bossName": "Coração da Tribo (Ato 4)",
+      "threatLevel": "HIGH", "recommendedRes": "Tri-Elemental 70%+ / Caos 30%+",
+      "mechanics": ["Ataques amplos em área — mantenha mobilidade constante", "Verifique frascos contra sangramento e congelamento"],
+      "rewards": ["Progresso do Ato 4"]
     }
   if a == "g_endgame_town":
     return %*{
-      "hasAlert": true, "areaId": a, "bossName": "Ziggurat Refuge (Endgame Atlas)",
-      "threatLevel": "LOW", "recommendedRes": "Cap Elemental 75% / Chaos positiva",
-      "mechanics": ["Use Alt+W em cima de Waystones para checar mods perigosos", "Acompanhe mapas/h na aba Sessão"],
-      "rewards": ["Sustento de Waystones & Pinnacles"]
+      "hasAlert": true, "areaId": a, "bossName": "Refúgio do Zigurate (Atlas Endgame)",
+      "threatLevel": "LOW", "recommendedRes": "Limite Elemental 75% / Caos positiva",
+      "mechanics": ["Use Alt+W sobre Pedras de Caminho para checar riscos", "Acompanhe mapas/h e lucro na aba Sessão e Lucro"],
+      "rewards": ["Sustento de Pedras de Caminho e Chefes de Ápice"]
     }
   if "arbiter" in a:
     return %*{
-      "hasAlert": true, "areaId": a, "bossName": "The Arbiter of Ash (Pinnacle)",
-      "threatLevel": "PINNACLE", "recommendedRes": "Fire 75%+ (max res ideal)",
+      "hasAlert": true, "areaId": a, "bossName": "O Árbitro das Cinzas (Ápice)",
+      "threatLevel": "PINNACLE", "recommendedRes": "Fogo 75%+ (resistência máxima ideal)",
       "mechanics": ["Corredores de fogo em sequência — mova-se antes da explosão", "Série de círculos seguros consecutivos"],
-      "rewards": ["Drops Pinnacle / Atlas Boss points"]
+      "rewards": ["Quedas de Ápice / Pontos de Chefe do Atlas"]
     }
   if "xesht" in a:
     return %*{
-      "hasAlert": true, "areaId": a, "bossName": "Xesht, We That Are One (Breach Pinnacle)",
-      "threatLevel": "PINNACLE", "recommendedRes": "Chaos / Lightning 75%+",
-      "mechanics": ["Mãos caindo do céu com telegraph no chão", "Esferas roxas em espiral"],
-      "rewards": ["Breach Atlas points / Uniques"]
+      "hasAlert": true, "areaId": a, "bossName": "Xesht, Nós Que Somos Um (Ápice da Fenda)",
+      "threatLevel": "PINNACLE", "recommendedRes": "Caos / Raio 75%+",
+      "mechanics": ["Mãos caindo do céu com aviso no chão", "Esferas roxas em espiral"],
+      "rewards": ["Pontos de Atlas da Fenda / Itens Únicos"]
     }
   if "olroth" in a:
     return %*{
-      "hasAlert": true, "areaId": a, "bossName": "Olroth, Origin of the Fall (Expedition Pinnacle)",
-      "threatLevel": "PINNACLE", "recommendedRes": "Cold / Phys 75%+",
-      "mechanics": ["Slam com ondas de gelo", "Fase de invulnerabilidade — limpe adds"],
-      "rewards": ["Expedition Atlas points / Uniques"]
+      "hasAlert": true, "areaId": a, "bossName": "Olroth, Origem da Queda (Ápice da Expedição)",
+      "threatLevel": "PINNACLE", "recommendedRes": "Gelo / Físico 75%+",
+      "mechanics": ["Impacto pesado com ondas de gelo", "Fase invulnerável — elimine os monstros auxiliares"],
+      "rewards": ["Pontos de Atlas da Expedição / Itens Únicos"]
     }
   if "simulacrum" in a:
     return %*{
-      "hasAlert": true, "areaId": a, "bossName": "Simulacrum (Delirium Pinnacle)",
-      "threatLevel": "PINNACLE", "recommendedRes": "Tri-Elemental 75%+ / Chaos 75%",
-      "mechanics": ["Ondas crescentes com Kosis/Omniphobia", "Cuidado com sobreposição de mods"],
-      "rewards": ["Delirium Atlas points"]
+      "hasAlert": true, "areaId": a, "bossName": "Simulacro (Ápice do Delírio)",
+      "threatLevel": "PINNACLE", "recommendedRes": "Tri-Elemental 75%+ / Caos 75%",
+      "mechanics": ["Ondas crescentes com Kosis e Omniphobia", "Cuidado com sobreposição de modificadores"],
+      "rewards": ["Pontos de Atlas do Delírio"]
     }
   if "king_ritual" in a or "audience" in a:
     return %*{
-      "hasAlert": true, "areaId": a, "bossName": "The King in the Mists (Ritual Pinnacle)",
-      "threatLevel": "PINNACLE", "recommendedRes": "Chaos 75% / Cold 75%+",
-      "mechanics": ["Debuff vermelho: pare de se mover; debuff roxo: continue se movendo", "Fase de labirinto com wisps — siga o caminho iluminado"],
-      "rewards": ["Ritual Atlas points", "Ingenuity / Omens raros"]
+      "hasAlert": true, "areaId": a, "bossName": "Rei nas Névoas (Ápice do Ritual)",
+      "threatLevel": "PINNACLE", "recommendedRes": "Caos 75% / Gelo 75%+",
+      "mechanics": ["Marca vermelha: pare de se mover; marca roxa: continue andando", "Fase de labirinto com luzes — siga o caminho iluminado"],
+      "rewards": ["Pontos de Atlas do Ritual", "Ingenuity / Presságios raros"]
     }
   if "vaal_temple" in a or "atziri" in a:
     return %*{
-      "hasAlert": true, "areaId": a, "bossName": "Atziri / Temple of Vaal (Fate of the Vaal)",
-      "threatLevel": "PINNACLE", "recommendedRes": "Fire / Lightning 75%+ / Chaos 75%",
-      "mechanics": ["Flameblasts duplos no chão — nunca fique no centro", "Fase de espelho/clones — não acerte o clone com espelho (reflect)"],
-      "rewards": ["Drops do Templo Vaal", "Salas corrompidas / Double Corrupt"]
+      "hasAlert": true, "areaId": a, "bossName": "Atziri / Templo Vaal (Destino dos Vaal)",
+      "threatLevel": "PINNACLE", "recommendedRes": "Fogo / Raio 75%+ / Caos 75%",
+      "mechanics": ["Explosões duplas de chama — nunca fique no centro", "Fase de clones — não acerte o clone com espelho (reflexão)"],
+      "rewards": ["Quedas do Templo Vaal", "Salas corrompidas / Dupla Corrupção"]
     }
   if "abyss_pinnacle" in a or "abyssal_depths" in a:
     return %*{
-      "hasAlert": true, "areaId": a, "bossName": "Abyssal Depths (Rise of the Abyssals)",
-      "threatLevel": "PINNACLE", "recommendedRes": "Chaos 75% / Phys mitigação alta",
-      "mechanics": ["Fissuras com ondas necromânticas — saia das linhas verdes no chão", "Priorize fechar as fissuras rapidamente"],
-      "rewards": ["Abyssal Atlas points", "Preserved Bones / Desecrated mods"]
+      "hasAlert": true, "areaId": a, "bossName": "Profundezas Abissais (Ascensão dos Abissais)",
+      "threatLevel": "PINNACLE", "recommendedRes": "Caos 75% / alta mitigação física",
+      "mechanics": ["Fissuras com ondas necromânticas — saia das linhas verdes", "Priorize fechar as fissuras rapidamente"],
+      "rewards": ["Pontos de Atlas do Abismo", "Ossos Preservados / Mods Profanados"]
     }
   if "stone_citadel" in a:
     return %*{
-      "hasAlert": true, "areaId": a, "bossName": "Stone Citadel — Doryani (Uber)",
-      "threatLevel": "PINNACLE", "recommendedRes": "Tri-Elemental 75%+ / Chaos 75%",
-      "mechanics": ["Laser giratório central", "Fase meca com esferas elétricas e slam de fogo"],
-      "rewards": ["Ancient Crisis Fragment (Arbiter)"]
+      "hasAlert": true, "areaId": a, "bossName": "Cidadela de Pedra — Doryani (Uber)",
+      "threatLevel": "PINNACLE", "recommendedRes": "Tri-Elemental 75%+ / Caos 75%",
+      "mechanics": ["Laser giratório central", "Fase mecânica com esferas elétricas e impacto de fogo"],
+      "rewards": ["Fragmento da Crise Antiga (Árbitro)"]
     }
   if "copper_citadel" in a:
     return %*{
-      "hasAlert": true, "areaId": a, "bossName": "Copper Citadel — Jamanra (Uber)",
-      "threatLevel": "PINNACLE", "recommendedRes": "Lightning 75%+ / Phys alto",
-      "mechanics": ["Tempestade de areia: esconda-se atrás do escudo da Asala", "Pilares e lanças elétricas"],
-      "rewards": ["Faded Crisis Fragment (Arbiter)"]
+      "hasAlert": true, "areaId": a, "bossName": "Cidadela de Cobre — Jamanra (Uber)",
+      "threatLevel": "PINNACLE", "recommendedRes": "Raio 75%+ / mitigação física alta",
+      "mechanics": ["Tempestade de areia: proteja-se atrás do escudo da Asala", "Pilares e lanças elétricas"],
+      "rewards": ["Fragmento da Crise Desbotada (Árbitro)"]
     }
   if "iron_citadel" in a:
     return %*{
-      "hasAlert": true, "areaId": a, "bossName": "Iron Citadel — Count Geonor (Uber)",
-      "threatLevel": "PINNACLE", "recommendedRes": "Cold 75%+ (max res ideal)",
+      "hasAlert": true, "areaId": a, "bossName": "Cidadela de Ferro — Conde Geonor (Uber)",
+      "threatLevel": "PINNACLE", "recommendedRes": "Gelo 75%+ (resistência máxima ideal)",
       "mechanics": ["Névoa com lobos e estocadas — circule sem parar"],
-      "rewards": ["Weathered Crisis Fragment (Arbiter)"]
+      "rewards": ["Fragmento da Crise Desgastada (Árbitro)"]
     }
   if "tangmazu" in a:
     return %*{
-      "hasAlert": true, "areaId": a, "bossName": "Tangmazu, the Raven Trickster (Delirium Pinnacle)",
-      "threatLevel": "PINNACLE", "recommendedRes": "Tri-Elemental 75%+ / Chaos 75%",
+      "hasAlert": true, "areaId": a, "bossName": "Tangmazu, o Trapaceiro do Corvo (Ápice do Delírio)",
+      "threatLevel": "PINNACLE", "recommendedRes": "Tri-Elemental 75%+ / Caos 75%",
       "mechanics": ["Ilusões e clones com dano explosivo", "Mantenha mobilidade constante no espelho"],
-      "rewards": ["Delirium Pinnacle drops / Raven's Reflection"]
+      "rewards": ["Quedas do Ápice do Delírio / Reflexo do Corvo"]
     }
   if "kulemak" in a or "well_of_souls" in a:
     return %*{
-      "hasAlert": true, "areaId": a, "bossName": "Vessel of Kulemak (Abyss Pinnacle)",
-      "threatLevel": "PINNACLE", "recommendedRes": "Chaos 75% / Phys alto",
-      "mechanics": ["Fissuras necromânticas e ondas de área amplas", "Priorize fechar os totens/fissuras"],
-      "rewards": ["Abyss Atlas points / Desecrated high-tier"]
+      "hasAlert": true, "areaId": a, "bossName": "Receptáculo de Kulemak (Ápice do Abismo)",
+      "threatLevel": "PINNACLE", "recommendedRes": "Caos 75% / mitigação física alta",
+      "mechanics": ["Fissuras necromânticas e ondas amplas em área", "Priorize fechar totens e fissuras"],
+      "rewards": ["Pontos de Atlas do Abismo / Mods Profanados altos"]
     }
   if "zarokh" in a:
     return %*{
-      "hasAlert": true, "areaId": a, "bossName": "Zarokh, the Temporal (Sekhemas Pinnacle)",
-      "threatLevel": "PINNACLE", "recommendedRes": "Honour Res 75% (Relics) / Cold-Lightning 75%",
-      "mechanics": ["Ampulhetas no chão — colete todas antes do fim do tempo", "Ataques temporais com telegraph longo"],
-      "rewards": ["4ª Ascendancy / Temporalis / Relíquias raras"]
+      "hasAlert": true, "areaId": a, "bossName": "Zarokh, o Temporal (Ápice dos Sekhemas)",
+      "threatLevel": "PINNACLE", "recommendedRes": "Resistência à Honra 75% / Gelo-Raio 75%",
+      "mechanics": ["Ampulhetas no chão — colete todas antes do tempo acabar", "Ataques temporais com longo aviso visual"],
+      "rewards": ["4ª Ascendência / Temporalis / Relíquias raras"]
     }
   if "trialmaster" in a:
     return %*{
-      "hasAlert": true, "areaId": a, "bossName": "The Trialmaster (Trial of Chaos Pinnacle)",
-      "threatLevel": "PINNACLE", "recommendedRes": "Tri-Elemental 75%+ / Chaos 75%",
-      "mechanics": ["Pausa de tempo — saia da linha dos ataques", "Cuidado com mods acumulados de Ruin e Impending Doom"],
-      "rewards": ["4ª Ascendancy / Adorned / Soul Cores raros"]
+      "hasAlert": true, "areaId": a, "bossName": "Mestre das Provas — Trialmaster (Ápice do Caos)",
+      "threatLevel": "PINNACLE", "recommendedRes": "Tri-Elemental 75%+ / Caos 75%",
+      "mechanics": ["Pausa de tempo — saia da linha dos ataques", "Cuidado com acúmulos de Ruína e Perdição Iminente"],
+      "rewards": ["4ª Ascendência / Adorned / Núcleos de Alma raros"]
     }
 
   # Lookup dinâmico em atlas-maps.json (97 mapas do Atlas PoE 2)
@@ -712,15 +718,15 @@ proc bossAlertForArea*(areaId: string, repoRoot = ""): JsonNode =
           break
     if hitKey.len > 0:
       let entry = gAtlasMapsById[hitKey]
-      let bLabel = if entry.boss.len > 0: entry.boss else: "Boss do Mapa"
+      let bLabel = if entry.boss.len > 0: entry.boss else: "Chefe do Mapa"
       return %*{
         "hasAlert": true,
         "areaId": a,
         "bossName": entry.name & " — " & bLabel,
         "threatLevel": "MEDIUM",
-        "recommendedRes": "Cap Elemental 75% / Chaos positiva",
-        "mechanics": ["Derrotar o boss conclui o mapa no Atlas 1.0", "Use Alt+W na Waystone antes de abrir"],
-        "rewards": ["Conclusão do mapa", "Drops de Waystone / Precursor Tablet"]
+        "recommendedRes": "Limite Elemental 75% / Caos positiva",
+        "mechanics": ["Derrotar o chefe conclui o mapa no Atlas", "Use Alt+W na Pedra de Caminho antes de abrir"],
+        "rewards": ["Conclusão do mapa", "Queda de Pedras de Caminho / Tabuleta Precursora"]
       }
 
   %*{"hasAlert": false, "areaId": a}
@@ -733,48 +739,48 @@ proc allBossAlertsJson*(): JsonNode =
 proc getCraft2GuideJson*(): JsonNode =
   %*{
     "omens": [
-      {"name": "Omen of Whittling", "use": "Chaos Orb remove o mod de menor nível (tier mais baixo)."},
-      {"name": "Omen of Sinistral Erasure", "use": "Chaos Orb remove apenas um Prefixo."},
-      {"name": "Omen of Dextral Erasure", "use": "Chaos Orb remove apenas um Sufixo."},
-      {"name": "Omen of Sinistral Exaltation", "use": "Exalted Orb adiciona apenas um Prefixo."},
-      {"name": "Omen of Dextral Exaltation", "use": "Exalted Orb adiciona apenas um Sufixo."},
-      {"name": "Omen of Sinistral Annulment", "use": "Orb of Annulment remove apenas um Prefixo."},
-      {"name": "Omen of Dextral Annulment", "use": "Orb of Annulment remove apenas um Sufixo."},
-      {"name": "Omen of Greater Exaltation", "use": "Exalted Orb adiciona 2 modificadores."},
-      {"name": "Omen of Coronation", "use": "Regal Orb garante o mod de maior peso (ou combinação alta)."},
+      {"name": "Presságio do Desbaste (Omen of Whittling)", "use": "Orbe do Caos remove o modificador de menor nível (tier mais baixo)."},
+      {"name": "Presságio da Rasura Sinistral", "use": "Orbe do Caos remove apenas um Prefixo."},
+      {"name": "Presságio da Rasura Dextral", "use": "Orbe do Caos remove apenas um Sufixo."},
+      {"name": "Presságio da Exaltação Sinistral", "use": "Orbe Exaltado adiciona apenas um Prefixo."},
+      {"name": "Presságio da Exaltação Dextral", "use": "Orbe Exaltado adiciona apenas um Sufixo."},
+      {"name": "Presságio da Anulação Sinistral", "use": "Orbe da Anulação remove apenas um Prefixo."},
+      {"name": "Presságio da Anulação Dextral", "use": "Orbe da Anulação remove apenas um Sufixo."},
+      {"name": "Presságio da Grande Exaltação", "use": "Orbe Exaltado adiciona 2 modificadores."},
+      {"name": "Presságio da Coroação", "use": "Orbe Régio garante modificador de maior peso ou combinação forte."},
     ],
     "runes": [
-      {"name": "Iron Rune", "weapon": "+20% Physical Damage", "armour": "+20% Armour/Evasion/ES"},
-      {"name": "Glacial Rune", "weapon": "Adds Cold Damage", "armour": "+12% Cold Resistance"},
-      {"name": "Desert Rune", "weapon": "Adds Fire Damage", "armour": "+12% Fire Resistance"},
-      {"name": "Storm Rune", "weapon": "Adds Lightning Damage", "armour": "+12% Lightning Resistance"},
-      {"name": "Soul Core of Azcapa", "weapon": "+15 Spirit", "armour": "+10% IIR (Raridade)"},
-      {"name": "Soul Core of Tacati", "weapon": "Chance to Poison", "armour": "+7% Chaos Resistance"},
-      {"name": "Soul Core of Jiquani", "weapon": "Leech Life on Hit", "armour": "+2% Max Life"},
+      {"name": "Runa de Ferro", "weapon": "+20% de Dano Físico", "armour": "+20% de Armadura/Evasão/Escudo"},
+      {"name": "Runa Glacial", "weapon": "Adiciona Dano de Gelo", "armour": "+12% Resistência a Gelo"},
+      {"name": "Runa do Deserto", "weapon": "Adiciona Dano de Fogo", "armour": "+12% Resistência a Fogo"},
+      {"name": "Runa da Tempestade", "weapon": "Adiciona Dano de Raio", "armour": "+12% Resistência a Raio"},
+      {"name": "Núcleo de Alma de Azcapa", "weapon": "+15 de Espírito", "armour": "+10% Raridade de Itens"},
+      {"name": "Núcleo de Alma de Tacati", "weapon": "Chance de Envenenar", "armour": "+7% Resistência ao Caos"},
+      {"name": "Núcleo de Alma de Jiquani", "weapon": "Roubo de Vida ao Acertar", "armour": "+2% de Vida Máxima"},
     ],
     "vaalOutcomes": [
-      {"outcome": "Sem alteração visual", "chance": "~25%", "note": "Item fica Corrupted sem mudar mods."},
-      {"outcome": "Implicit Corrupted (Enchant)", "chance": "~25%", "note": "Pode dar socket extra, +1 level ou resistência."},
-      {"outcome": "Reroll de magnitude (Sanctified/Overroll)", "chance": "~25%", "note": "Pode escalar até ~1.22x ou reduzir valores."},
-      {"outcome": "Brick (re-roll raro aleatório)", "chance": "~25%", "note": "Perde os mods originais em um raro aleatório."},
+      {"outcome": "Sem alteração visual", "chance": "~25%", "note": "O item fica Corrompido sem mudar modificadores."},
+      {"outcome": "Encantamento Implícito Corrompido", "chance": "~25%", "note": "Pode adicionar engaste extra, +1 nível ou resistência."},
+      {"outcome": "Nova rolagem de magnitude", "chance": "~25%", "note": "Pode escalar até ~1,22x ou reduzir valores."},
+      {"outcome": "Quebra (novo item raro aleatório)", "chance": "~25%", "note": "Substitui os modificadores originais por um raro aleatório."},
     ],
     "desecrated": [
-      {"name": "Omen of Abyssal Echoes", "use": "Permite re-rolar as opções de revelação de um mod Desecrated."},
-      {"name": "Preserved Rib / Collarbone / Jawbone", "use": "Aplica mod Desecrated de Abyss em armadura/acessório/arma."},
-      {"name": "Bloodmarked Mods", "use": "Mods especiais de alto tier vindos de encontros endgame (use com cautela em craft)."},
+      {"name": "Presságio dos Ecos Abissais", "use": "Permite rolar novamente as opções de revelação de um mod Profanado."},
+      {"name": "Costela / Clavícula / Mandíbula Preservada", "use": "Aplica mod Profanado do Abismo em armadura, acessório ou arma."},
+      {"name": "Mods Marcados por Sangue", "use": "Modificadores especiais de alto tier vindos de encontros do endgame."},
     ],
     "expeditionVendors": [
-      {"name": "Gwennen", "focus": "Armas e Quivers (Broken Circle Artifacts)", "tip": "Procure Phys% alto, flat phys ou +5/+6 spell skill levels."},
-      {"name": "Rog", "focus": "Armaduras e Shields (Order Artifacts)", "tip": "Excelente para bases ES/Armour altas e upgrades progressivos."},
-      {"name": "Tujen", "focus": "Joias e Currency (Black Scythe Artifacts)", "tip": "Melhor fonte de currency e anéis/amuletos com espírito/resistências."},
-      {"name": "Dannig", "focus": "Troca de artefatos e Logbooks (Sun Artifacts)", "tip": "Troque excedentes por Black Scythe e compre Expedition Logbooks."},
+      {"name": "Gwennen", "focus": "Armas e Aljavas (Círculo Quebrado)", "tip": "Procure dano físico alto ou +5/+6 níveis de habilidades mágicas."},
+      {"name": "Rog", "focus": "Armaduras e Escudos (Ordem)", "tip": "Excelente para bases altas de Armadura/Escudo e melhorias progressivas."},
+      {"name": "Tujen", "focus": "Joias e Moedas (Foice Negra)", "tip": "Melhor fonte de moedas e anéis/amuletos com Espírito e resistências."},
+      {"name": "Dannig", "focus": "Troca de artefatos e Diários (Sol)", "tip": "Troque excedentes por Foice Negra e compre Diários de Expedição."},
     ],
     "expeditionBrickRemnants": [
-      "Monsters are Immune to <seu elemento/tipo de dano>",
-      "Monsters Cull players below 20% Life",
-      "Hits cannot be Evaded / Crits bypass Resistances",
-      "Monsters steal Frenzy/Power/Endurance Charges & regenerate huge Life",
-      "All Damage from Hits inflicts Poison/Bleed + extra Chaos Damage",
+      "Monstros são imunes ao seu tipo de dano",
+      "Monstros executam jogadores abaixo de 20% de Vida",
+      "Golpes não podem ser evadidos / Críticos ignoram Resistências",
+      "Monstros roubam Cargas e regeneram muita Vida",
+      "Todo dano de golpes aplica Veneno/Sangramento + dano extra de Caos",
     ]
   }
 
@@ -809,17 +815,22 @@ proc computeAlvaSpread*(ninjaData: JsonNode): JsonNode =
     })
 
 proc initTelemetry*(nowMs: uint64): SessionTelemetry =
-  SessionTelemetry(sessionStartMs: nowMs)
+  SessionTelemetry(sessionStartMs: nowMs, autoSnapshotEnabled: true)
 
-proc flushZoneTime(t: var SessionTelemetry, nowMs: uint64) =
+proc flushZoneTime(t: var SessionTelemetry, nowMs: uint64, divRate = 120.0) =
   if t.currentZoneId.len == 0 or nowMs < t.currentZoneStartMs: return
   let elapsed = nowMs - t.currentZoneStartMs
+  let mapLoot = max(0.0, t.totalLootEx - t.zoneStartLootEx)
+  let effDiv = if divRate > 1.0: divRate else: 120.0
+  let hrs = float(elapsed) / 3_600_000.0
+  let mapDivHr = if hrs > 0.001 and not t.currentZoneIsTown: (mapLoot / hrs) / effDiv else: 0.0
   if t.currentZoneIsTown:
     t.townMs += elapsed
   else:
     t.combatMs += elapsed
     if elapsed >= 5000'u64:
       inc t.mapsCompleted
+      t.lastMapLootEx = mapLoot
   var rec = ZoneSessionRecord(
     areaId: t.currentZoneId,
     name: if t.currentZoneName.len > 0: t.currentZoneName else: t.currentZoneId,
@@ -827,22 +838,25 @@ proc flushZoneTime(t: var SessionTelemetry, nowMs: uint64) =
     durationSec: float(elapsed) / 1000.0,
     deaths: t.currentZoneDeaths,
     isTown: t.currentZoneIsTown,
+    lootEx: mapLoot,
+    divPerHr: mapDivHr,
   )
   t.recentZones.insert(rec, 0)
   if t.recentZones.len > 20:
     t.recentZones.setLen(20)
 
-proc onArea*(t: var SessionTelemetry, areaId, areaName: string, level: int, isTown: bool, nowMs: uint64) =
+proc onArea*(t: var SessionTelemetry, areaId, areaName: string, level: int, isTown: bool, nowMs: uint64, divRate = 120.0) =
   if t.sessionStartMs == 0'u64:
     t.sessionStartMs = nowMs
   if t.currentZoneId.len > 0:
-    t.flushZoneTime(nowMs)
+    t.flushZoneTime(nowMs, divRate)
   t.currentZoneId = areaId
   t.currentZoneName = areaName
   t.currentZoneLevel = level
   t.currentZoneStartMs = nowMs
   t.currentZoneIsTown = isTown
   t.currentZoneDeaths = 0
+  t.zoneStartLootEx = t.totalLootEx
   inc t.zonesEntered
 
 proc onLevel*(t: var SessionTelemetry, level: int) =
@@ -866,6 +880,16 @@ proc recordLootSnapshot*(t: var SessionTelemetry, invTotalEx: float) =
   t.lastInvEx = invTotalEx
   inc t.snapshotsCount
 
+proc recordMapAutoSnapshot*(t: var SessionTelemetry, invTotalEx: float, nowMs: uint64): tuple[recorded: bool, deltaEx: float] =
+  ## Snapshot automático antes/depois do mapa (debounce 8s, zero chamadas GGG).
+  if invTotalEx < 0.0: return
+  if t.lastAutoSnapshotMs > 0'u64 and nowMs >= t.lastAutoSnapshotMs and (nowMs - t.lastAutoSnapshotMs) < 8000'u64:
+    return
+  let beforeEx = t.totalLootEx
+  t.recordLootSnapshot(invTotalEx)
+  t.lastAutoSnapshotMs = nowMs
+  (true, max(0.0, t.totalLootEx - beforeEx))
+
 proc toJson*(t: SessionTelemetry, nowMs: uint64, divRate = 120.0): JsonNode =
   let liveElapsed = if t.currentZoneId.len > 0 and nowMs >= t.currentZoneStartMs: nowMs - t.currentZoneStartMs else: 0'u64
   let totalCombatMs = t.combatMs + (if not t.currentZoneIsTown: liveElapsed else: 0'u64)
@@ -888,6 +912,8 @@ proc toJson*(t: SessionTelemetry, nowMs: uint64, divRate = 120.0): JsonNode =
       "durationSec": round(r.durationSec * 10.0) / 10.0,
       "deaths": r.deaths,
       "isTown": r.isTown,
+      "lootEx": round(r.lootEx * 100.0) / 100.0,
+      "divPerHr": round(r.divPerHr * 100.0) / 100.0,
     })
 
   %*{
@@ -905,6 +931,8 @@ proc toJson*(t: SessionTelemetry, nowMs: uint64, divRate = 120.0): JsonNode =
     "levelsGained": t.levelsGained,
     "totalLootEx": round(t.totalLootEx * 100.0) / 100.0,
     "lastInvEx": round(t.lastInvEx * 100.0) / 100.0,
+    "lastMapLootEx": round(t.lastMapLootEx * 100.0) / 100.0,
+    "autoSnapshotEnabled": t.autoSnapshotEnabled,
     "snapshotsCount": t.snapshotsCount,
     "exPerMap": round(exPerMap * 10.0) / 10.0,
     "exPerHour": round(exPerHr * 10.0) / 10.0,
@@ -919,8 +947,9 @@ proc csvEsc(s: string): string =
 
 proc telemetryHistoryCsv*(t: SessionTelemetry): string =
   ## Exporta o histórico recente de mapas/zonas em CSV UTF-8 (estilo PoE2MT / Juice Tools).
-  result = "area_id,name,level,duration_sec,deaths,is_town\n"
+  result = "area_id,name,level,duration_sec,deaths,is_town,loot_ex\n"
   for r in t.recentZones:
     result.add(csvEsc(r.areaId) & "," & csvEsc(r.name) & "," & $r.level & "," &
                $(round(r.durationSec * 10.0) / 10.0) & "," & $r.deaths & "," &
-               (if r.isTown: "true" else: "false") & "\n")
+               (if r.isTown: "true" else: "false") & "," &
+               $(round(r.lootEx * 100.0) / 100.0) & "\n")

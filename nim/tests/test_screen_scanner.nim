@@ -916,6 +916,6 @@ Nível do Item: 75
     tel.onArea("g_map1", "Ridge, \"North\"", 79, false, 1_000'u64)
     tel.onArea("g_town", "Hideout", 79, true, 61_000'u64)
     let csv = telemetryHistoryCsv(tel)
-    check csv.startsWith("area_id,name,level,duration_sec,deaths,is_town\n")
+    check csv.startsWith("area_id,name,level,duration_sec,deaths,is_town,loot_ex\n")
     check "\"Ridge, \"\"North\"\"\"" in csv
     check ",60.0,0,false" in csv

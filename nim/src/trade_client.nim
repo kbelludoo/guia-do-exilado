@@ -667,6 +667,108 @@ proc buildCustomTradeQuery*(item: ParsedItem, mods: seq[MatchedMod], pct: int, e
 
   %*{"query": queryObj, "sort": {"price": "asc"}}
 
+proc modAutoWeight*(m: MatchedMod, itemClass = ""): float =
+  ## Pesos automáticos estilo Exiled-Exchange-2 / Sidekick para busca Weighted Sum no Trade2.
+  let t = (m.text & " " & m.statId).toLowerAscii()
+  if ("level of all minion" in t) or ("level of all spell" in t) or ("level of all melee" in t) or
+     ("level of all projectile" in t) or ("level of all skill" in t) or ("level of all " in t):
+    return 35.0
+  if "spirit" in t: return 2.0
+  if "movement speed" in t: return 2.5
+  if "chaos resistance" in t: return 2.0
+  if "elemental resistance" in t or "fire resistance" in t or "cold resistance" in t or "lightning resistance" in t:
+    return 1.2
+  if "maximum life" in t: return 1.0
+  if "maximum energy shield" in t: return 0.8
+  if "attack speed" in t or "cast speed" in t: return 3.0
+  if "critical" in t: return 2.0
+  if "minions deal" in t or "minion damage" in t: return 1.5
+  if "to strength" in t or "to dexterity" in t or "to intelligence" in t or "all attributes" in t:
+    return 0.8
+  let _ = itemClass
+  1.0
+
+proc buildWeightedSumTradeQuery*(item: ParsedItem, mods: seq[MatchedMod], pct: int, enName = "", enBaseType = "", statusOption = "securable"): JsonNode =
+  ## Monta query oficial do Trade2 usando `stats: [{type: "weight", value: {min}, filters: [{id, value: {weight}}]}]`.
+  let qName = if enName.len > 0: enName else: item.name
+  let qBase = if enBaseType.len > 0: enBaseType else: item.baseType
+  let clampedPct = clamp(pct, 0, 100)
+  var anyEnabled = false
+  for m in mods:
+    if m.enabled and m.statId.len > 0 and not m.statId.startsWith("__equip_"):
+      anyEnabled = true
+      break
+  var weightFilters = newJArray()
+  var equipFilters = newJObject()
+  var totalWeighted = 0.0
+  for m in mods:
+    if m.statId.len == 0: continue
+    if m.statId in ["__equip_dps", "__equip_pdps", "__equip_edps"]:
+      if m.enabled and m.hasNumber and m.value > 0.0 and clampedPct > 0:
+        let minVal = int(floor(m.value * float(clampedPct) / 100.0))
+        if minVal > 0:
+          let key = case m.statId
+            of "__equip_pdps": "pdps"
+            of "__equip_edps": "edps"
+            else: "dps"
+          equipFilters[key] = %*{"min": minVal}
+      continue
+    let take = if anyEnabled: m.enabled else: (m.hasNumber and m.value > 0.0)
+    if not take: continue
+    let w = modAutoWeight(m, item.itemClass)
+    weightFilters.add(%*{"id": m.statId, "value": {"weight": w}})
+    if m.hasNumber and m.value > 0.0:
+      totalWeighted += m.value * w
+
+  var statsArr = newJArray()
+  if weightFilters.len > 0:
+    var wGroup = %*{"type": "weight", "filters": weightFilters}
+    if totalWeighted > 0.0 and clampedPct > 0:
+      let minScore = int(floor(totalWeighted * float(clampedPct) / 100.0))
+      if minScore > 0:
+        wGroup["value"] = %*{"min": minScore}
+    statsArr.add(wGroup)
+  else:
+    statsArr.add(%*{"type": "and", "filters": newJArray()})
+
+  var queryObj = %*{
+    "status": {"option": statusOption},
+    "stats": statsArr
+  }
+  if item.rarity == irUnique and qName.len > 0:
+    queryObj["name"] = %qName
+    if qBase.len > 0 and qBase != qName:
+      queryObj["type"] = %qBase
+  elif item.rarity in [irNormal, irMagic, irRare]:
+    let catOpt = trade2CategoryForItemClass(item.itemClass)
+    if catOpt.len > 0:
+      queryObj["filters"] = %*{
+        "type_filters": {
+          "filters": {
+            "category": {"option": catOpt}
+          }
+        }
+      }
+    elif qBase.len > 0:
+      queryObj["type"] = %qBase
+  elif qBase.len > 0:
+    queryObj["type"] = %qBase
+
+  if equipFilters.len > 0:
+    if not queryObj.hasKey("filters"):
+      queryObj["filters"] = newJObject()
+    queryObj["filters"]["equipment_filters"] = %*{"filters": equipFilters}
+  if item.waystoneTier > 0:
+    if not queryObj.hasKey("filters"):
+      queryObj["filters"] = newJObject()
+    queryObj["filters"]["map_filters"] = %*{"filters": {"map_tier": {"min": item.waystoneTier}}}
+  if needsIlvlMinFilter(item):
+    if not queryObj.hasKey("filters"):
+      queryObj["filters"] = newJObject()
+    queryObj["filters"]["misc_filters"] = %*{"filters": {"ilvl": {"min": item.itemLevel}}}
+
+  %*{"query": queryObj, "sort": {"statgroup.0": "desc"}}
+
 proc searchCustomTrade*(
   item: ParsedItem,
   mods: seq[MatchedMod],
@@ -674,7 +776,8 @@ proc searchCustomTrade*(
   league, tradeCookie: string,
   enName = "",
   enBaseType = "",
-  rates: Table[string, float] = initTable[string, float]()
+  rates: Table[string, float] = initTable[string, float](),
+  weighted = false
 ): tuple[ok: bool, searchUrl, summary, error: string, total: int, usedFallbackOnline: bool, estimate: PriceEstimate, listings: seq[PriceListing]] =
   if not item.valid:
     result.error = "Item inválido."
@@ -684,7 +787,10 @@ proc searchCustomTrade*(
     result.error = "Limite do trade ativo — aguarde " & $((w + 999) div 1000) & "s."
     return
 
-  let payload = $buildCustomTradeQuery(item, mods, pct, enName, enBaseType, "securable")
+  let payload = if weighted:
+                  $buildWeightedSumTradeQuery(item, mods, pct, enName, enBaseType, "securable")
+                else:
+                  $buildCustomTradeQuery(item, mods, pct, enName, enBaseType, "securable")
   let path = TradeApiPrefix & "/search/poe2/" & encodeUrlComponent(league)
   var hdrs = "Content-Type: application/json\r\nAccept: application/json\r\n" & TradeEnHeaders
   if tradeCookie.len > 0:
@@ -715,7 +821,10 @@ proc searchCustomTrade*(
 
     # Fallback automático: sem anúncios securable -> consulta online (venda presencial).
     if ids.len == 0 and tradeGate.waitMs() <= MaxWaitMs:
-      let fbPayload = $buildCustomTradeQuery(item, mods, pct, enName, enBaseType, "online")
+      let fbPayload = if weighted:
+                        $buildWeightedSumTradeQuery(item, mods, pct, enName, enBaseType, "online")
+                      else:
+                        $buildCustomTradeQuery(item, mods, pct, enName, enBaseType, "online")
       tradeGate.recordHit()
       let fbResp = tradeHttpCall("POST", TradeSiteHost, path, hdrs, fbPayload, 10000'i32)
       tradeGate.syncFromHeaders(fbResp.headersRaw)
@@ -745,6 +854,7 @@ proc searchCustomTrade*(
     if w2 > MaxWaitMs:
       result.ok = true
       result.summary = $result.total & " anúncios (fetch aguardando rate-limit)" &
+        (if weighted: " [Weighted]" else: "") &
         (if result.usedFallbackOnline: " (venda presencial)" else: "")
       return
     tradeGate.recordHit()

@@ -1206,16 +1206,20 @@ const NimBridgeJs* = """(function(){
       sound: async (pick) => postJson('/api/lootfilter/sound', pick),
       authorList: async (mode) => {
         const j = await postJson('/api/lootfilter/author-list', { mode: String(mode ?? 'cache') });
-        return j && typeof j.ok === 'boolean' ? j : { ok: false, code: 'offline', error: 'Filtros de autor indisponiveis no modo Nim.' };
+        return j && typeof j === 'object' && ('filters' in j || 'error' in j) ? j : { error: 'offline' };
       },
       authorCheck: async () => {
         const j = await postJson('/api/lootfilter/author-check', {});
-        return j && typeof j.ok === 'boolean' ? j : { ok: false, code: 'offline', error: 'Filtros de autor indisponiveis no modo Nim.' };
+        return j && typeof j === 'object' && ('filters' in j || 'error' in j) ? j : { error: 'offline' };
       },
       authorOpen: async (id) => {
         const j = await postJson('/api/lootfilter/author-open', { id: String(id ?? '') });
-        return j && typeof j.ok === 'boolean' ? j : { ok: false, code: 'offline', error: 'Filtros de autor indisponiveis no modo Nim.' };
+        return j && typeof j === 'object' && ('filters' in j || 'error' in j) ? j : { error: 'offline' };
       },
+      buildStatus: async () => getJson('/api/lootfilter/build-status', { ok: false, error: 'offline' }),
+      buildSync: async (opts) => postJson('/api/lootfilter/build-sync', opts || {}),
+      buildReload: async () => postJson('/api/lootfilter/build-reload', {}),
+      onBuildUpdated: on('lootfilter:build-updated'),
       onUpdate: on('lootfilter:update'),
     },
     pobTrader: {
@@ -1383,21 +1387,198 @@ const NimBridgeJs* = """(function(){
       bar.appendChild(mk('▢', '', 'main_max'));
       bar.appendChild(mk('✕', 'close', 'main_close'));
       document.body.appendChild(bar);
-      if (!document.getElementById('nim-kit-btn')) {
-        const kb = document.createElement('button');
-        kb.id = 'nim-kit-btn';
-        kb.type = 'button';
-        kb.textContent = '⚡ Kit PoE2';
-        kb.title = 'Abrir Kit Tático PoE 2 (Alt+E)';
-        kb.style.cssText = 'position:fixed;top:8px;right:146px;z-index:999999;background:rgba(42,30,18,0.9);color:#f0c99a;border:1px solid rgba(201,162,122,0.55);border-radius:4px;padding:3px 9px;font:600 11px "Segoe UI",system-ui,sans-serif;cursor:pointer;pointer-events:auto;';
-        kb.addEventListener('mouseenter', () => { kb.style.background = 'rgba(72,50,28,0.98)'; });
-        kb.addEventListener('mouseleave', () => { kb.style.background = 'rgba(42,30,18,0.9)'; });
-        kb.addEventListener('click', (e) => { e.stopPropagation(); void postAct('toggle_poe2_kit'); });
-        document.body.appendChild(kb);
+    };
+
+    let kitSavedCrumb = null;
+    let kitOpen = false;
+    let kitPendingTab = '';
+    const kitFrameSrc = () => '/poe2-kit?t=' + encodeURIComponent(window.__GUIA_TOKEN__ || '') + '&embed=1';
+
+    const ensureKitHost = () => {
+      const content = document.querySelector('main.content');
+      if (!content) return null;
+      let host = document.getElementById('nim-kit-host');
+      if (!host) {
+        host = document.createElement('div');
+        host.id = 'nim-kit-host';
+        const fr = document.createElement('iframe');
+        fr.id = 'nim-kit-frame';
+        fr.title = 'Kit Tático do Exilado';
+        fr.src = kitFrameSrc();
+        fr.addEventListener('load', () => {
+          if (kitPendingTab) {
+            try { fr.contentWindow.postMessage({ type: 'nim-kit-tab', tab: kitPendingTab }, location.origin); } catch {}
+            kitPendingTab = '';
+          }
+        });
+        host.appendChild(fr);
+        content.appendChild(host);
+      }
+      return host;
+    };
+
+    const setKitCrumb = (active) => {
+      const crumb = document.querySelector('.topbar .crumb');
+      if (!crumb) return;
+      if (active) {
+        if (kitSavedCrumb === null) {
+          kitSavedCrumb = Array.from(crumb.childNodes).map(n => n.cloneNode(true));
+        }
+        crumb.replaceChildren();
+        const g = document.createElement('span'); g.className = 'crumb-group'; g.textContent = 'Em destaque';
+        const sep = document.createElement('span'); sep.className = 'crumb-sep'; sep.setAttribute('aria-hidden', 'true'); sep.textContent = '›';
+        const p = document.createElement('span'); p.className = 'crumb-page'; p.textContent = 'Kit Tático';
+        crumb.appendChild(g); crumb.appendChild(sep); crumb.appendChild(p);
+      } else if (kitSavedCrumb !== null) {
+        crumb.replaceChildren(...kitSavedCrumb);
+        kitSavedCrumb = null;
       }
     };
-    if (document.body) injectTitlebar();
-    else window.addEventListener('DOMContentLoaded', injectTitlebar);
+
+    const closeEmbeddedKit = () => {
+      if (!kitOpen) return;
+      kitOpen = false;
+      const host = document.getElementById('nim-kit-host');
+      if (host) host.style.display = 'none';
+      const content = document.querySelector('main.content');
+      if (content) {
+        Array.from(content.children).forEach(ch => {
+          if (ch.id === 'nim-kit-host') return;
+          if (ch.getAttribute('data-nim-kit-hidden') === '1') {
+            ch.style.display = ch.getAttribute('data-nim-kit-prev-disp') || '';
+            ch.removeAttribute('data-nim-kit-hidden');
+            ch.removeAttribute('data-nim-kit-prev-disp');
+          }
+        });
+      }
+      const navEl = document.getElementById('nim-kit-nav');
+      if (navEl) {
+        navEl.classList.remove('active');
+        navEl.removeAttribute('aria-current');
+      }
+      document.querySelectorAll('nav.side-nav [data-nim-kit-was-active="1"]').forEach(el => {
+        el.classList.add('active');
+        el.removeAttribute('data-nim-kit-was-active');
+      });
+      setKitCrumb(false);
+    };
+
+    const openEmbeddedKit = (tab) => {
+      const host = ensureKitHost();
+      const content = document.querySelector('main.content');
+      if (!host || !content) return;
+      Array.from(content.children).forEach(ch => {
+        if (ch.id === 'nim-kit-host') return;
+        if (ch.getAttribute('data-nim-kit-hidden') !== '1') {
+          ch.setAttribute('data-nim-kit-prev-disp', ch.style.display || '');
+          ch.setAttribute('data-nim-kit-hidden', '1');
+        }
+        ch.style.display = 'none';
+      });
+      host.style.display = 'block';
+      kitOpen = true;
+      document.querySelectorAll('nav.side-nav a.active').forEach(el => {
+        if (el.id === 'nim-kit-nav') return;
+        el.setAttribute('data-nim-kit-was-active', '1');
+        el.classList.remove('active');
+      });
+      const navEl = document.getElementById('nim-kit-nav');
+      if (navEl) {
+        navEl.classList.add('active');
+        navEl.setAttribute('aria-current', 'page');
+      }
+      setKitCrumb(true);
+      if (tab) {
+        const fr = document.getElementById('nim-kit-frame');
+        if (fr && fr.contentWindow) {
+          kitPendingTab = String(tab);
+          try { fr.contentWindow.postMessage({ type: 'nim-kit-tab', tab: String(tab) }, location.origin); } catch {}
+        }
+      }
+    };
+
+    const ensureKitStyle = () => {
+      if (document.getElementById('nim-kit-style')) return;
+      const st = document.createElement('style');
+      st.id = 'nim-kit-style';
+      st.textContent = `
+        #nim-kit-nav { --c: 235, 168, 92; }
+        #nim-kit-nav .tile svg { width: 17px; height: 17px; display: block; }
+        #nim-kit-host { display: none; width: 100%; height: 100%; min-height: 0; overflow: hidden; }
+        #nim-kit-frame { display: block; width: 100%; height: 100%; border: 0; background: transparent; }
+      `;
+      document.head.appendChild(st);
+    };
+
+    const makeKitNavLink = () => {
+      const a = document.createElement('a');
+      a.id = 'nim-kit-nav';
+      a.className = 'fi nim-kit-fi';
+      a.href = '#kit-tatico';
+      a.title = 'Kit Tático (Alt+E)';
+      const tile = document.createElement('span');
+      tile.className = 'tile';
+      const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      svg.setAttribute('viewBox', '0 0 24 24');
+      svg.setAttribute('fill', 'none');
+      svg.setAttribute('stroke', 'currentColor');
+      svg.setAttribute('stroke-width', '1.8');
+      svg.setAttribute('stroke-linecap', 'round');
+      svg.setAttribute('stroke-linejoin', 'round');
+      const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+      path.setAttribute('d', 'M13 2L4.5 13.5H11L10 22L19.5 10.5H13L13 2Z');
+      svg.appendChild(path);
+      tile.appendChild(svg);
+      const lab = document.createElement('span');
+      lab.className = 'lab';
+      lab.textContent = 'Kit Tático';
+      a.appendChild(tile);
+      a.appendChild(lab);
+      a.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        openEmbeddedKit('');
+      });
+      return a;
+    };
+
+    const injectKitNav = () => {
+      ensureKitStyle();
+      const sideNav = document.querySelector('nav.side-nav');
+      if (!sideNav || document.getElementById('nim-kit-nav')) return;
+      const featured = sideNav.querySelectorAll('a.fi');
+      const link = makeKitNavLink();
+      if (featured.length > 0) {
+        const last = featured[featured.length - 1];
+        last.after(link);
+      } else {
+        sideNav.prepend(link);
+      }
+    };
+
+    let kitMutTimer = null;
+    const scheduleKitNav = () => {
+      if (kitMutTimer) return;
+      kitMutTimer = setTimeout(() => { kitMutTimer = null; injectKitNav(); }, 180);
+    };
+    const startKitShellIntegration = () => {
+      injectTitlebar();
+      injectKitNav();
+      document.addEventListener('click', (e) => {
+        if (!kitOpen) return;
+        const a = e.target && e.target.closest ? e.target.closest('aside.side a, header.topbar a') : null;
+        if (a && a.id !== 'nim-kit-nav') closeEmbeddedKit();
+      }, true);
+      window.addEventListener('popstate', closeEmbeddedKit);
+      on('poe2:open-kit')((p) => {
+        if (p && p.toggle && kitOpen) closeEmbeddedKit();
+        else openEmbeddedKit((p && p.tab) ? String(p.tab) : '');
+      });
+      const obs = new MutationObserver(scheduleKitNav);
+      obs.observe(document.body, { childList: true, subtree: true });
+    };
+    if (document.body) startKitShellIntegration();
+    else window.addEventListener('DOMContentLoaded', startKitShellIntegration);
 
     window.addEventListener('mousedown', (e) => {
       if (e.button !== 0 || e.clientY > 64) return;
@@ -1775,6 +1956,7 @@ proc pollWebUiServer*(srv: var WebUiServer, st: var OverlayState, onAction: WebA
               let fid = fj{"id"}.getStr("nim-imported")
               if saveFollowBuildFile(fid, fj) and setFollowActiveId(fid):
                 pushEvent("follow:changed", $fj)
+                discard syncBuildFilterForState(st, "follow-import")
                 outJson = """{"ok":true,"data":""" & $fj & "}"
               else:
                 outJson = """{"ok":false,"error":"persist"}"""

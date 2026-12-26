@@ -1,10 +1,11 @@
 ## Parity integration tests covering EventBus, Zoom, all 16 OverlayKinds,
 ## LootFilter editor, Follow stage updates, Files export, and IPC endpoints.
 
-import std/[unittest, json, os, strutils, net, base64, times, atomics]
+import std/[unittest, json, os, strutils, net, base64, times, atomics, tables]
 import ../src/[win32, overlay_windows, lootfilter, ipc_handlers, overlay_ui, config, tree_overlay, obs_server, pob_lua_host, live_search, trade_auth, trade_client]
 import ../src/[inflate_pure, lua_table, pob_build_xml, poe2_tactical, page_scraper, pob_evaluator, updater, client_log, screen_scan_ui, item_parser, webui_server]
 import ../src/[economy_history, vouch_reminders, whiteboard, rewards_scan, screen_scanner, services_client]
+import ../src/[patrimony, author_filters, build_lootfilter, poe2_ai_advisor, poe2_kit_ui]
 
 suite "Proportional Zoom & Overlay Specs (16 secondary overlays)":
   test "overlayZoom matches main/src/windowing/zoom.cjs formula":
@@ -1236,3 +1237,449 @@ suite "v0.13.0 Full Parity (5 ported features)":
     echo "    [OCR_PT] remnant kind=" & rRem["kind"].getStr() & " lines=" & $rRem["lines"].len
     check rRem["kind"].getStr() == "remnant"
     check rRem["lines"].len >= 2
+
+suite "Patrimony, Author Filters, Weighted Sum, Map Profit & Dynamic Build Filter":
+  test "patrimony: account resolution, uncut gem, pricing, aggregation, cooldown and raw IPC state":
+    let tmpDir = getTempDir() / "gde_pat_test_" & $int64(epochTime() * 1000.0)
+    createDir(tmpDir)
+    let cfgFp = appDataDir() / "config.json"
+    let hadCfg = fileExists(cfgFp)
+    let origCfg = if hadCfg: readFile(cfgFp) else: ""
+    gPatrimonyDataDirOverride = tmpDir
+    resetPatrimonyCache()
+    defer:
+      gPatrimonyDataDirOverride = ""
+      gPatrimonySearchHook = nil
+      gPatrimonyFetchHook = nil
+      gPatrimonyPriceHook = nil
+      resetPatrimonyCache()
+      if hadCfg: writeFile(cfgFp, origCfg)
+      elif fileExists(cfgFp):
+        try: removeFile(cfgFp) except CatchableError: discard
+      try: removeDir(tmpDir) except CatchableError: discard
+
+    check cleanPatAccount("kbelludoo#7249") == "kbelludoo#7249"
+    check cleanPatAccount("invalid-no-tag") == ""
+    check cleanPatAccount("bad#12") == ""
+    check resolvePatrimonyAccount(%*{"price": {"accountName": "kbelludoo#7249"}}, "Other#1111") == "kbelludoo#7249"
+    check resolvePatrimonyAccount(%*{"price": {"accountName": ""}}, "Fallback#9999") == "Fallback#9999"
+
+    let gemItem = %*{"name": "Uncut Skill Gem", "typeLine": "Uncut Skill Gem", "properties": [{"name": "Level", "values": [["20", 0]]}]}
+    check uncutGemName(gemItem, "Uncut Skill Gem") == "Uncut Skill Gem (Level 20)"
+
+    let pages = %*{
+      "Currency": {
+        "rates": {"exalted": 120.0},
+        "lines": {
+          "divine": {"name": "Divine Orb", "base": "", "value": 1.0},
+          "exalted": {"name": "Exalted Orb", "base": "", "value": 0.008333}
+        }
+      },
+      "UniqueArmours": {
+        "rates": {"exalted": 120.0},
+        "lines": {
+          "kaom": {"name": "Kaom's Heart", "base": "Conqueror Plate", "value": 2.5}
+        }
+      }
+    }
+    let idx = buildPatrimonyPriceIndex(pages)
+    check abs(idx.exPerDiv - 120.0) < 0.001
+
+    let rawDiv = %*{"item": {"baseType": "Divine Orb", "typeLine": "Divine Orb", "stackSize": 3, "icon": "https://web.poecdn.com/div.png"}, "listing": {"stash": {"name": "Currency"}}}
+    let rawUniq = %*{"item": {"name": "Kaom's Heart", "baseType": "Conqueror Plate", "rarity": "Unique", "frameType": 3}, "listing": {"stash": {"name": "Sell"}}}
+    let l1 = readPatrimonyListing(rawDiv)
+    let l2 = readPatrimonyListing(rawUniq)
+    check l1.ok and l1.item.qty == 3 and l1.item.tab == "Currency"
+    check l2.ok and l2.item.unique and l2.item.tab == "Sell"
+
+    let agg = aggregatePatrimony(@[l1.item, l2.item], idx)
+    check agg.len == 2
+    let sAll = summarizePatrimony(agg)
+    check abs(sAll.total - 5.5) < 0.01
+    let sOff = summarizePatrimony(agg, @["Sell"])
+    check abs(sOff.total - 3.0) < 0.01
+
+    # Mock refresh + cooldown + set-tabs + IPC contract (NO "ok" key in state/set-tabs!)
+    let nowMs = 1_790_000_000_000'i64
+    gPatrimonyPriceHook = proc(league, category: string): tuple[ok: bool, data: JsonNode, error: string] =
+      if category == "Currency":
+        return (true, %*{"rates": {"exalted": 120.0}, "lines": {"div": {"name": "Divine Orb", "value": 1.0}}, "at": nowMs}, "")
+      elif category == "UniqueArmours":
+        return (true, %*{"rates": {"exalted": 120.0}, "lines": {"kaom": {"name": "Kaom's Heart", "base": "Conqueror Plate", "value": 2.5}}, "at": nowMs}, "")
+      else:
+        return (true, %*{"rates": {"exalted": 120.0}, "lines": newJObject(), "at": nowMs}, "")
+    gPatrimonySearchHook = proc(league: string, query: JsonNode): tuple[ok: bool, status: int, id: string, total: int, resultIds: seq[string], error: string, retrySec: int] =
+      if query["query"]["filters"].hasKey("type_filters"):
+        let tf = query["query"]["filters"]["type_filters"]["filters"]
+        if tf.hasKey("category") and tf["category"]["option"].getStr() == "currency":
+          return (true, 200, "qid_cur", 1, @["id_div"], "", 0)
+        return (true, 200, "qid_empty", 0, @[], "", 0)
+      return (true, 200, "qid_all", 2, @["id_div", "id_uniq"], "", 0)
+    gPatrimonyFetchHook = proc(ids: seq[string], queryId: string): tuple[ok: bool, status: int, results: seq[JsonNode], error: string, retrySec: int] =
+      var outRes: seq[JsonNode] = @[]
+      for id in ids:
+        if id == "id_div": outRes.add(rawDiv)
+        elif id == "id_uniq": outRes.add(rawUniq)
+      (true, 200, outRes, "", 0)
+
+    let refOk = refreshPatrimony(tmpDir, "kbelludoo#7249", "Standard", "", nowMs)
+    check refOk["ok"].getBool()
+    check refOk["data"]["account"].getStr() == "kbelludoo#7249"
+    check not refOk["data"].hasKey("ok")
+    check refOk["data"]["saved"]["items"].len == 2
+    check refOk["data"]["saved"]["history"].len == 1
+
+    # Cooldown 30 min blocks immediate second refresh
+    let refCd = refreshPatrimony(tmpDir, "kbelludoo#7249", "Standard", "", nowMs + 60_000'i64)
+    check (not refCd["ok"].getBool()) and refCd["code"].getStr() == "cooldown"
+
+    # IPC state reads config.json price.accountName and returns raw state without "ok"
+    createDir(appDataDir())
+    writeFile(cfgFp, $(%*{"price": {"accountName": "kbelludoo#7249", "league": "Standard"}}))
+    var st = OverlayState(cfg: defaultConfig(), obsPort: 0, treePlan: defaultTreePlan())
+    let stRes = handleIpcRequest("GET", "/api/patrimony/state", "", st, nil)
+    check stRes.handled
+    let stJ = parseJson(stRes.body)
+    check (not stJ.hasKey("ok"))
+    check stJ["account"].getStr() == "kbelludoo#7249"
+    check stJ["saved"]["items"].len == 2
+
+    let tabRes = handleIpcRequest("POST", "/api/patrimony/set-tabs", """{"off":["Sell"]}""", st, nil)
+    check tabRes.handled
+    let tabJ = parseJson(tabRes.body)
+    check (not tabJ.hasKey("ok"))
+    check tabJ["saved"]["off"].len == 1 and tabJ["saved"]["off"][0].getStr() == "Sell"
+
+    let cancelRes = handleIpcRequest("POST", "/api/patrimony/cancel", "{}", st, nil)
+    check cancelRes.handled and parseJson(cancelRes.body)["ok"].getBool()
+    check gPatrimonyCancelled
+
+  test "author_filters: HTML parse, PoE2/private filter, Cloudflare/login, following match and allowlist IPC":
+    let tmpDir = getTempDir() / "gde_authf_test_" & $int64(epochTime() * 1000.0)
+    createDir(tmpDir)
+    gAuthorDataDirOverride = tmpDir
+    resetAuthorCache()
+    defer:
+      gAuthorDataDirOverride = ""
+      gAuthorFetchHook = nil
+      gAuthorWindowHook = nil
+      resetAuthorCache()
+      try: removeDir(tmpDir) except CatchableError: discard
+
+    check decodeHtmlEntities("A &amp; B &#39;C&#39; &lt;2&gt;") == "A & B 'C' <2>"
+    check parseAuthorDay("Dec 17, 2026 3:14 PM") == "2026-12-17"
+    check authorTagsFor("Campanha Early PoE 2") == @["campaign", "early"]
+    check authorTagsFor("Uber Endgame Maps") == @["uber", "endgame"]
+
+    let sampleHtml = """
+      <html><body><div class="item-filters-list-view">
+        <div class="item-filter">
+          <h3><a href="/item-filter/AbCd1234">Guia Endgame Maps &amp; Bosses</a></h3>
+          <div class="item-filter-platform">PoE 2</div>
+          <div class="followers"><span class="number">1,234</span></div>
+          <div class="item-filter-custom-version">Version: 1.4</div>
+          <div class="item-filter-last-update">Dec 17, 2026</div>
+          <p class="item-filter-description">Filtro endgame completo</p>
+        </div>
+        <div class="item-filter">
+          <h3><a href="/item-filter/EfGh5678">Guia Campanha</a></h3>
+          <div class="item-filter-platform">Path of Exile 2</div>
+          <div class="followers"><span class="number">900</span></div>
+        </div>
+        <div class="item-filter">
+          <div class="corner-ribbon">Private</div>
+          <h3><a href="/item-filter/Priv9999">Secret Filter</a></h3>
+          <div class="item-filter-platform">PoE 2</div>
+        </div>
+        <div class="item-filter">
+          <h3><a href="/item-filter/Poe1Only">Legacy Filter</a></h3>
+          <div class="item-filter-platform">PoE 1</div>
+        </div>
+      </div></body></html>"""
+    let parsed = parseAuthorProfileHtml(sampleHtml)
+    check parsed.ok and parsed.filters.len == 2
+    check parsed.filters[0]["id"].getStr() == "EfGh5678" # campaign sorts before endgame
+    check parsed.filters[1]["name"].getStr() == "Guia Endgame Maps & Bosses"
+    check parsed.filters[1]["followers"].getInt() == 1234
+    check parsed.filters[1]["version"].getStr() == "1.4"
+    check parsed.filters[1]["updatedAt"].getStr() == "2026-12-17"
+
+    let cf = parseAuthorProfileHtml("<html><head><title>Just a moment...</title></head><body>_cf_chl_opt</body></html>")
+    check (not cf.ok) and cf.error == "blocked"
+    let lg = parseAuthorProfileHtml("<html><body><form action=\"/login\">You must log in</form></body></html>")
+    check (not lg.ok) and lg.error == "login"
+
+    let onlineList = @[LootFilterInfo(name: "Guia Campanha", path: "C:\\OnlineFilters\\camp.filter", isOnline: true)]
+    let joined = withFollowingAuthorFilters(parsed.filters, onlineList)
+    check joined[0]["file"].getStr() == "camp.filter"
+    check joined[1]["file"].kind == JNull
+
+    # IPC force fetch + open allowlist check
+    var openedUrl = ""
+    gAuthorFetchHook = proc(cookie: string): tuple[ok: bool, html, error: string] =
+      (true, sampleHtml, "")
+    gAuthorWindowHook = proc(action, urlOrId: string): tuple[ok: bool, error: string] =
+      openedUrl = urlOrId
+      (true, "")
+
+    var st = OverlayState(cfg: defaultConfig(), obsPort: 0, treePlan: defaultTreePlan())
+    let listRes = handleIpcRequest("POST", "/api/lootfilter/author-list", """{"mode":"force"}""", st, nil)
+    check listRes.handled
+    let listJ = parseJson(listRes.body)
+    check listJ.hasKey("filters") and listJ["filters"].len == 2
+
+    let badOpen = handleIpcRequest("POST", "/api/lootfilter/author-open", """{"id":"Evil9999"}""", st, nil)
+    check badOpen.handled and parseJson(badOpen.body)["error"].getStr() == "invalid"
+    check openedUrl == ""
+
+    let okOpen = handleIpcRequest("POST", "/api/lootfilter/author-open", """{"id":"EfGh5678"}""", st, nil)
+    check okOpen.handled and parseJson(okOpen.body).hasKey("filters")
+    check openedUrl == "https://www.pathofexile.com/item-filter/EfGh5678"
+
+  test "weighted sum trade2 query generation and UI checkbox (zero innerHTML)":
+    let item = parseItemText("Item Class: Rings\nRarity: Rare\nDoom Loop\nAmethyst Ring\n--------\nItem Level: 78\n--------\n+80 to maximum Life\n+35% to Fire Resistance\n+1 to Level of all Minion Skills\n")
+    let mods = @[
+      MatchedMod(text: "+80 to maximum Life", statId: "explicit.stat_life", value: 80.0, hasNumber: true, enabled: false),
+      MatchedMod(text: "+35% to Fire Resistance", statId: "explicit.stat_fire", value: 35.0, hasNumber: true, enabled: false),
+      MatchedMod(text: "+1 to Level of all Minion Skills", statId: "explicit.stat_minion", value: 1.0, hasNumber: true, enabled: false),
+    ]
+    let wq = buildWeightedSumTradeQuery(item, mods, 80)
+    let sg = wq["query"]["stats"][0]
+    check sg["type"].getStr() == "weight"
+    check sg["filters"].len == 3
+    # expected total = 80*1.0 + 35*1.2 + 1*35.0 = 157.0 -> 80% = 125
+    check sg["value"]["min"].getInt() == 125
+    check wq["sort"]["statgroup.0"].getStr() == "desc"
+    check "chkWeighted" in ScreenScanHtmlPage
+    check "innerHTML" notin ScreenScanHtmlPage
+
+    # Verify IPC POST /api/trade/custom-search sends type:"weight" via tradeHttpOverride (100% offline)
+    var sawWeightedBody = ""
+    tradeGate = RateGate()
+    tradeHttpOverride = proc(meth, host, path, headers, body: string, timeoutMs: int32): HttpResponse =
+      if meth == "POST":
+        sawWeightedBody = body
+        return HttpResponse(statusCode: 200, body: """{"id":"wsearch1","total":4,"result":["id1"]}""")
+      return HttpResponse(statusCode: 200, body: """{"result":[{"listing":{"price":{"amount":5,"currency":"exalted"},"account":{"name":"S1"},"whisper":"@S1 hi"}}]}""")
+    defer:
+      tradeHttpOverride = nil
+      tradeGate = RateGate()
+    var st = OverlayState(cfg: defaultConfig(), obsPort: 0, treePlan: defaultTreePlan(), lastItem: item)
+    let wRes = handleIpcRequest("POST", "/api/trade/custom-search", $(%*{
+      "pct": 80,
+      "weighted": true,
+      "mods": [
+        {"text": "+80 to maximum Life", "statId": "explicit.stat_life", "value": 80.0, "hasNumber": true, "enabled": true},
+        {"text": "+35% to Fire Resistance", "statId": "explicit.stat_fire", "value": 35.0, "hasNumber": true, "enabled": true}
+      ]
+    }), st, nil)
+    check wRes.handled
+    let wJ = parseJson(wRes.body)
+    check wJ["ok"].getBool() and wJ["weighted"].getBool()
+    check "\"type\":\"weight\"" in sawWeightedBody
+
+  test "map profit auto-snapshot: per-map lootEx, CSV export and IPC toggle":
+    var tel = initTelemetry(1000'u64)
+    check tel.autoSnapshotEnabled
+    tel.onArea("Map01", "Crypt Map", 79, false, 1000'u64, 100.0)
+    let s0 = tel.recordMapAutoSnapshot(10.0, 2000'u64) # baseline
+    check s0.recorded and abs(s0.deltaEx - 0.0) < 0.001
+    let sDeb = tel.recordMapAutoSnapshot(55.0, 4000'u64) # debounced (< 8s)
+    check not sDeb.recorded
+    let s1 = tel.recordMapAutoSnapshot(55.0, 12000'u64) # +45 Ex looted
+    check s1.recorded and abs(s1.deltaEx - 45.0) < 0.001
+    tel.onArea("Hideout", "Hideout", 1, true, 61000'u64, 100.0)
+    check tel.mapsCompleted == 1
+    check abs(tel.lastMapLootEx - 45.0) < 0.001
+    check abs(tel.recentZones[0].lootEx - 45.0) < 0.001
+    let csv = telemetryHistoryCsv(tel)
+    check "area_id,name,level,duration_sec,deaths,is_town,loot_ex" in csv
+    check "45.0" in csv
+
+    var st = OverlayState(cfg: defaultConfig(), obsPort: 0, treePlan: defaultTreePlan())
+    let tOff = handleIpcRequest("POST", "/api/poe2/telemetry/auto-snapshot", """{"enabled":false}""", st, nil)
+    check tOff.handled and (not parseJson(tOff.body)["autoSnapshotEnabled"].getBool())
+    let tOn = handleIpcRequest("POST", "/api/poe2/telemetry/auto-snapshot", """{"enabled":true}""", st, nil)
+    check tOn.handled and parseJson(tOn.body)["autoSnapshotEnabled"].getBool()
+
+  test "dynamic build loot filter: Minion/ES vs Bow/EV rules, idempotent hash, backup and IPC":
+    let tmpFilter = getTempDir() / "gde_bflt_dir_" & $int64(epochTime() * 1000.0)
+    let tmpData = getTempDir() / "gde_bflt_data_" & $int64(epochTime() * 1000.0)
+    let tmpFollow = tmpData / "follow"
+    createDir(tmpFilter)
+    createDir(tmpData)
+    createDir(tmpFollow)
+    gBuildFilterDirOverride = tmpFilter
+    gBuildFilterDataDirOverride = tmpData
+    gBuildFilterFollowDirOverride = tmpFollow
+    defer:
+      gBuildFilterDirOverride = ""
+      gBuildFilterDataDirOverride = ""
+      gBuildFilterFollowDirOverride = ""
+      try: removeDir(tmpFilter) except CatchableError: discard
+      try: removeDir(tmpData) except CatchableError: discard
+
+    # 1) Safety: reject Uniques, generic slots and "(Level N)" inside BaseType ==
+    check isSafeEconomyBaseType("Omen of Whittling", "Omens")
+    check isSafeEconomyBaseType("Soul Core of Tacati", "SoulCores")
+    check isSafeEconomyBaseType("Divine Orb", "Currency")
+    check not isSafeEconomyBaseType("Headhunter", "UniqueAccessories")
+    check not isSafeEconomyBaseType("Uncut Skill Gem (Level 20)", "UncutGems")
+    check not isSafeEconomyBaseType("Ring", "Currency")
+    check not isValidUniqueBase("Ring")
+    check isValidUniqueBase("Pearl Ring")
+
+    # 2) Multi-stage follow extras: current (3.1) + next stages (4.1)
+    writeFile(tmpData / "config.json", $(%*{"follow": {"activeId": "sw_test"}, "character": {"level": 85}}))
+    writeFile(tmpFollow / "sw_test.json", $(%*{
+      "name": "Minion Army Spirit Walker",
+      "className": "Huntress",
+      "stages": [
+        {
+          "id": "3.1", "level": 55, "title": "Early Mapping",
+          "items": [
+            {"slot": "weapon", "rarity": "unique", "name": "Tyranny's Grip", "base": "Ironhead Spear"},
+            {"slot": "offhand", "rarity": "rare", "name": "Budget", "base": "", "mods": ["+100 to Spirit", "Minions deal 40% increased Damage"]}
+          ],
+          "gems": [{"label": "Main", "gems": [{"name": "Skeletal Arsonist", "support": false}]}]
+        },
+        {
+          "id": "4.1", "level": 90, "title": "Mid CI",
+          "items": [
+            {"slot": "weapon", "rarity": "unique", "name": "Trenchtimbre", "base": "Spiked Club"},
+            {"slot": "ring1", "rarity": "unique", "name": "Evergrasping Ring", "base": "Pearl Ring"},
+            {"slot": "ring2", "rarity": "unique", "name": "Kalandra's Touch", "base": "Ring"},
+            {"slot": "charm1", "rarity": "unique", "name": "Nascent Hope", "base": "Thawing Charm"}
+          ],
+          "gems": []
+        }
+      ]
+    }))
+    let extras = readActiveFollowExtras(tmpData, 85)
+    check extras.found
+    check "Ironhead Spear" in extras.nextUniqueBases
+    check "Spiked Club" in extras.nextUniqueBases
+    check "Pearl Ring" in extras.nextUniqueBases
+    check "Thawing Charm" in extras.nextUniqueBases
+    check "Ring" notin extras.nextUniqueBases # generic invalid BaseType dropped
+    check extras.hasPendingSpiritGems
+
+    let minionBuild = AdvisorBuildState(
+      found: true,
+      buildName: "Minion Army Spirit Walker",
+      className: "Huntress",
+      stageTitle: "3.1 Early Mapping",
+      stageLevel: 55,
+      items: @[
+        AdvisorBuildItem(slot: "offhand", name: "Budget", base: "", rarity: "rare", mods: @["+100 to Spirit", "Minions deal 40% increased Damage"]),
+      ]
+    )
+    let profMin = extractBuildFilterProfile(minionBuild, defaultTreePlan(), 85, extras)
+    check profMin.preferEs
+    check "Sceptres" in profMin.weaponClasses
+    check "Spears" in profMin.weaponClasses
+    check "Pearl Ring" in profMin.uniqueBases
+    check "Thawing Charm" in profMin.uniqueBases
+    check "Prismatic Ring" in profMin.jewelleryBases
+    check "Solar Amulet" in profMin.jewelleryBases
+
+    var basePrices = initTable[string, float]()
+    basePrices["Omen of Whittling"] = 85.0
+    basePrices["Soul Core of Tacati"] = 12.0
+    basePrices["divine orb"] = 120.0 # lowercase duplicate must not repeat or hide
+    basePrices["vaal orb"] = 0.3 # essential currency below floor must NOT be hidden
+    basePrices["Headhunter"] = 9999.0 # must NOT enter BaseType ==
+    basePrices["Uncut Skill Gem (Level 20)"] = 50.0 # must NOT enter BaseType ==
+    let histNode = %*{"items": [
+      {"n": "Iron Rune", "c": "Runes", "p": 0.2},
+      {"n": "Storm Rune", "c": "Runes", "p": 3.5},
+      {"n": "Evergrasping Ring", "c": "UniqueAccessories", "p": 500.0}
+    ]}
+    let merged = mergeEconomyHistoryPrices(basePrices, histNode)
+    check merged.histCount == 2
+    check merged.prices.hasKey("Iron Rune") and merged.prices.hasKey("Storm Rune")
+    check not merged.prices.hasKey("Headhunter")
+    check not merged.prices.hasKey("Evergrasping Ring")
+    check not merged.prices.hasKey("Uncut Skill Gem (Level 20)")
+
+    var cfg = defaultBuildFilterConfig()
+    cfg.minExalted = 1.0
+    cfg.strictMode = true
+    let r1 = syncBuildLootFilter(tmpData, tmpFilter, profMin, merged.prices, cfg, "test")
+    check r1["ok"].getBool() and r1["changed"].getBool()
+    check r1["reloadHotkey"].getStr() == "Alt+Shift+F"
+    let fltTxt = readFile(tmpFilter / BuildFilterFileName)
+    check "Pearl Ring" in fltTxt
+    check "Ironhead Spear" in fltTxt
+    check "Sceptres" in fltTxt
+    check "Omen of Whittling" in fltTxt
+    check "Storm Rune" in fltTxt
+    check "Headhunter" notin fltTxt
+    check "Uncut Skill Gem (Level 20)" notin fltTxt
+    check "BaseEnergyShield > 0" in fltTxt
+    check "Hide # Armadura pura fora da build (ES/EV)" in fltTxt
+    check "Hide # Currency / itens abaixo do piso (1.0 Ex)" in fltTxt
+    check "\"Iron Rune\"" in fltTxt # below 1.0 Ex hidden in strictMode
+    check "\"divine orb\"" notin fltTxt # lowercase dup eliminated
+    check "\"vaal orb\"" notin fltTxt # essential currency never hidden
+    check "UnidentifiedItemTier >= 2" in fltTxt
+    check "Hide # Armas fora da build" in fltTxt
+    check "Bows" in fltTxt
+
+    # Second sync with same inputs must NOT rewrite
+    let r2 = syncBuildLootFilter(tmpData, tmpFilter, profMin, merged.prices, cfg, "test")
+    check r2["ok"].getBool() and (not r2["changed"].getBool())
+
+    # Switching to Bow build updates filter and writes .bak
+    let bowBuild = AdvisorBuildState(found: true, buildName: "Lightning Arrow Deadeye", className: "Ranger", stageTitle: "Endgame", stageLevel: 90)
+    let profBow = extractBuildFilterProfile(bowBuild, defaultTreePlan(), 90)
+    check "Bows" in profBow.weaponClasses
+    check profBow.minWaystoneTier == 13
+    let r3 = syncBuildLootFilter(tmpData, tmpFilter, profBow, merged.prices, cfg, "switch")
+    check r3["ok"].getBool() and r3["changed"].getBool()
+    check fileExists(tmpFilter / (BuildFilterFileName & ".bak"))
+
+    var st = OverlayState(cfg: defaultConfig(), obsPort: 0, treePlan: defaultTreePlan())
+    let bs = handleIpcRequest("GET", "/api/lootfilter/build-status", "", st, nil)
+    check bs.handled and parseJson(bs.body)["ok"].getBool() and parseJson(bs.body)["reloadCommand"].getStr() == "/itemfilter GuiaDoExilado_Build"
+    check parseJson(bs.body)["reloadHotkey"].getStr() == "Alt+Shift+F"
+    let bSync = handleIpcRequest("POST", "/api/lootfilter/build-sync", """{"strictMode":true,"minExalted":2.5,"applyChat":false}""", st, nil)
+    check bSync.handled and parseJson(bSync.body)["ok"].getBool()
+
+    # Toast in ScreenScanHtmlPage (click-through, zero innerHTML)
+    check "lootfilter:build-updated" in ScreenScanHtmlPage
+    check "lootfilter:build-toast" in ScreenScanHtmlPage
+    check "showToastMsg" in ScreenScanHtmlPage
+    check "innerHTML" notin ScreenScanHtmlPage
+
+  test "tactical kit embedded in shell, 100% PT-BR and zero innerHTML":
+    for sink in ["innerHTML", "outerHTML", "document.write"]:
+      check sink notin Poe2KitHtmlPage
+      check sink notin BossAlertHtmlPage
+    for lbl in [
+      "Kit Tático do Exilado", "Pedras de Caminho", "Vender e Banco", "Filtro da Build",
+      "Provas", "Espírito e Gemas", "Chefes", "Artesanato 2.0 e Alva", "Sessão e Lucro",
+      "INVIÁVEL", "SEGURO", "ÁPICE", "embed", "/api/lootfilter/build-status",
+      "/api/lootfilter/build-sync", "/api/lootfilter/build-reload", "/api/poe2/telemetry/export"
+    ]:
+      check lbl in Poe2KitHtmlPage
+    check "Alerta de Chefe" in BossAlertHtmlPage
+    check "Resistência recomendada:" in BossAlertHtmlPage
+    check "ÁPICE" in BossAlertHtmlPage
+
+    let wsPt = analyzeWaystoneText("Item Class: Waystone\n--------\nWaystone Tier: 15\n--------\nMonsters reflect 10% of Physical Damage\n", "all")
+    check wsPt["verdict"].getStr() == "BRICK"
+    check wsPt["mods"][0]["label"].getStr() == "Reflexão de Dano"
+    check getTrialsGuideJson()["sekhemas"]["relicPriority"][0].getStr().startsWith("Resistência à Honra")
+    check bossAlertForArea("g1_12")["bossName"].getStr().startsWith("Rei nas Névoas")
+    check bossAlertForArea("g2_13")["bossName"].getStr() == "Prova dos Sekhemas"
+    check "Tamanho dos Grupos" in $analyzeTabletText("Item Class: Tablet\nRitual Precursor Tablet\n--------\nUses Remaining: 8\n10% increased Monster Pack Size\n")
+
+    # Embedded in main shell sidebar (no floating #nim-kit-btn)
+    check "nim-kit-btn" notin NimBridgeJs
+    check "nim-kit-nav" in NimBridgeJs
+    check "nim-kit-host" in NimBridgeJs
+    check "/poe2-kit?t=" in NimBridgeJs
+    check "&embed=1" in NimBridgeJs
+    check "poe2:open-kit" in NimBridgeJs
+    check "Kit Tático" in NimBridgeJs

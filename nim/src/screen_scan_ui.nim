@@ -277,6 +277,10 @@ const ScreenScanHtmlPage* = """<!doctype html>
     <input type="range" id="pctSlider" min="50" max="100" step="5" value="80">
     <b id="pctVal">80%</b>
   </div>
+  <label class="mod-row" style="margin:0 0 6px 0;color:#ffe27a;cursor:pointer;">
+    <input type="checkbox" id="chkWeighted">
+    <span>Weighted Sum (peso automático por mod)</span>
+  </label>
   <div id="modList"></div>
   <div class="actions">
     <button class="btn" id="btnPasteItem" title="Colar texto de item da área de transferência">Colar</button>
@@ -486,17 +490,20 @@ function renderWhispers(list) {
 }
 
 let questToastTimer = null;
-function renderQuestToast(d) {
+function showToastMsg(msg, ms) {
   const el = document.getElementById('questToast');
-  if (!d || !d.ok) {
-    el.textContent = 'Nenhuma missão reconhecida na tela (HUD em inglês)';
-  } else {
-    const nDone = (d.completedStepIds || []).length;
-    el.textContent = 'Missão: ' + (d.matchedTitle || d.matchedStepId) + (nDone > 0 ? (' · +' + nDone + ' etapa(s)') : '');
-  }
+  el.textContent = String(msg || '');
   el.classList.add('open');
   if (questToastTimer) clearTimeout(questToastTimer);
-  questToastTimer = setTimeout(() => el.classList.remove('open'), 4200);
+  questToastTimer = setTimeout(() => el.classList.remove('open'), ms || 4200);
+}
+function renderQuestToast(d) {
+  if (!d || !d.ok) {
+    showToastMsg('Nenhuma missão reconhecida na tela (HUD em inglês)', 4200);
+  } else {
+    const nDone = (d.completedStepIds || []).length;
+    showToastMsg('Missão: ' + (d.matchedTitle || d.matchedStepId) + (nDone > 0 ? (' · +' + nDone + ' etapa(s)') : ''), 4200);
+  }
 }
 
 function renderItemPopup(ci) {
@@ -588,8 +595,9 @@ document.getElementById('btnPasteItem').onclick = async () => {
 };
 document.getElementById('btnSearch').onclick = async () => {
   const pct = Number(document.getElementById('pctSlider').value || 80);
+  const weighted = !!document.getElementById('chkWeighted').checked;
   document.getElementById('resBox').textContent = 'Consultando trade...';
-  const r = await post('/api/trade/custom-search', { pct, mods: curMods });
+  const r = await post('/api/trade/custom-search', { pct, mods: curMods, weighted });
   if (!r || !r.ok) {
     document.getElementById('resBox').textContent = (r && r.error) ? r.error : 'Falha na busca';
     return;
@@ -613,6 +621,12 @@ async function poll() {
       else if (ev.ch === 'screen:quick-price') renderQuickPrice(ev.data);
       else if (ev.ch === 'screen:calib') renderCalib(ev.data);
       else if (ev.ch === 'quest:scan') renderQuestToast(ev.data);
+      else if (ev.ch === 'lootfilter:build-updated' && ev.data && ev.data.changed) {
+        showToastMsg(ev.data.message || ('Filtro da build atualizado (Nv. ' + (ev.data.level || 1) + ') — aperte Alt+Shift+F para recarregar'), 6000);
+      }
+      else if (ev.ch === 'lootfilter:build-toast' && ev.data && ev.data.message) {
+        showToastMsg(ev.data.message, 4500);
+      }
       else if (ev.ch === 'trade:whispers') renderWhispers(ev.data);
       else if (ev.ch === 'trade:locate') renderStashLocate(ev.data);
     });

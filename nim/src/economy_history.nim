@@ -44,6 +44,14 @@ proc leagueSlug*(league: string): string =
     buf.setLen(buf.len - 1)
   buf
 
+proc cachedEconomyHistory*(league: string): JsonNode =
+  let slug = leagueSlug(league)
+  if slug.len == 0: return newJNull()
+  for e in gEconomyHistoryCache:
+    if e.slug == slug and e.value != nil and e.value.kind == JObject:
+      return e.value
+  newJNull()
+
 proc clipStr(n: JsonNode, maxLen = 200): string =
   if n != nil and n.kind == JString:
     let s = n.getStr("")
