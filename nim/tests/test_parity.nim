@@ -13,7 +13,7 @@ suite "Proportional Zoom & Overlay Specs (16 secondary overlays)":
     check hudBaseSize("panel") == (440'i32, 360'i32)
     check hudBaseSize("bar") == (940'i32, 300'i32)
 
-  test "all 18 OverlayKind hashes map cleanly (16 official + 2 PoE 2 Tactical)":
+  test "all 19 OverlayKind hashes map cleanly (16 official + 2 PoE 2 Tactical + 1 ScreenScan)":
     var count = 0
     for k in OverlayKind:
       let sp = specFor(k)
@@ -22,7 +22,7 @@ suite "Proportional Zoom & Overlay Specs (16 secondary overlays)":
       let pk = parseOverlayKind($k)
       check pk.ok and pk.kind == k
       inc count
-    check count == 18
+    check count == 19
 
 suite "IPC EventBus":
   test "pushes and streams events monotonically":
@@ -130,10 +130,10 @@ suite "Final 4 Limitations (DPAPI, OBS rrweb/SSE, PoB Lua Host, Live Token)":
     check srv.running and srv.port > 0
     defer: srv.stopObsServer()
 
-    # Check GET /?key=test serves ObsMirrorHtmlPage (rrweb replayer)
+    # Check GET /?mirror=1&key=<session> serves ObsMirrorHtmlPage (rrweb replayer)
     let cMirror = newSocket()
     cMirror.connect("127.0.0.1", Port(srv.port))
-    cMirror.send("GET /?key=test HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
+    cMirror.send("GET /?mirror=1&key=" & srv.key & " HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
     for _ in 0 ..< 5:
       srv.pollObsServer("{}")
       sleep(10)
@@ -147,7 +147,7 @@ suite "Final 4 Limitations (DPAPI, OBS rrweb/SSE, PoB Lua Host, Live Token)":
     # Check /obs-api/rrweb.js
     let cJs = newSocket()
     cJs.connect("127.0.0.1", Port(srv.port))
-    cJs.send("GET /obs-api/rrweb.js HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
+    cJs.send("GET /obs-api/rrweb.js?key=" & srv.key & " HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
     for _ in 0 ..< 5:
       srv.pollObsServer("{}")
       sleep(10)
@@ -160,7 +160,7 @@ suite "Final 4 Limitations (DPAPI, OBS rrweb/SSE, PoB Lua Host, Live Token)":
     # Check /obs-api/events SSE stream receives exact {"w":...,"e":...} + /app/ rewrite
     let cSse = newSocket()
     cSse.connect("127.0.0.1", Port(srv.port))
-    cSse.send("GET /obs-api/events HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
+    cSse.send("GET /obs-api/events?key=" & srv.key & " HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
     for _ in 0 ..< 5:
       srv.pollObsServer("{}")
       sleep(10)

@@ -1,7 +1,7 @@
 ## Trade API and poe.ninja WinHTTP client with GGG RateGate compliance.
 
 import std/[json, strutils, times, tables, math, os]
-import win32, item_parser, trade_site
+import win32, item_parser, trade_site, price_estimate
 
 type
   RateRule* = object
@@ -26,6 +26,7 @@ type
     error*: string
     totalHits*: int
     listings*: seq[PriceListing]
+    estimate*: PriceEstimate ## robust median/cluster estimate (anti price-fixing)
 
 const
   MaxWaitMs = 1500'i64
@@ -115,6 +116,24 @@ proc syncFromHeaders*(g: var RateGate, rawHeaders: string, nowMs = nowEpochMs())
           for i in g.rules.len ..< parsed.len:
             g.rules.add(parsed[i])
 
+proc tradeGateAcquire*(maxWaitMs: int64 = 70_000): bool =
+  ## Single funnel for trade HTTP: waits (bounded) until the gate
+  ## allows a hit, then records it. Returns false when the wait would
+  ## exceed maxWaitMs (caller should surface a rate-limit error
+  ## instead of firing the request anyway).
+  let deadline = nowEpochMs() + maxWaitMs
+  while true:
+    let w = tradeGate.waitMs()
+    if w <= 0:
+      tradeGate.recordHit()
+      return true
+    if nowEpochMs() + w > deadline:
+      return false
+    Sleep(DWORD(min(w, 250'i64)))
+
+proc tradeGateSync*(rawHeaders: string) =
+  tradeGate.syncFromHeaders(rawHeaders)
+
 proc buildTradeQuery*(item: ParsedItem, enName = "", enBaseType = ""): JsonNode =
   let qName = if enName.len > 0: enName else: item.name
   let qBase = if enBaseType.len > 0: enBaseType else: item.baseType
@@ -157,7 +176,11 @@ proc encodeUrlComponent(s: string): string =
       result.add(Hex[int(b shr 4)])
       result.add(Hex[int(b and 0xF)])
 
-proc checkItemPrice*(item: ParsedItem, league: string, lang: string, tradeCookie = "", enName = "", enBaseType = ""): PriceCheckResult =
+proc checkItemPrice*(item: ParsedItem, league: string, lang: string, tradeCookie = "",
+                     enName = "", enBaseType = "",
+                     rates: Table[string, float] = initTable[string, float]()): PriceCheckResult =
+  ## `rates` = EconomyState.priceByName (exalted values from poe.ninja);
+  ## empty falls back to the offline baseline in price_estimate.
   if not item.valid:
     result.error = "Nenhum item válido encontrado na área de transferência."
     return
@@ -205,7 +228,7 @@ proc checkItemPrice*(item: ParsedItem, league: string, lang: string, tradeCookie
     if j.hasKey("result") and j["result"].kind == JArray:
       for el in j["result"]:
         ids.add(el.getStr(""))
-        if ids.len >= 8: break
+        if ids.len >= 30: break
 
     result.source = host
     result.totalHits = total
@@ -221,14 +244,24 @@ proc checkItemPrice*(item: ParsedItem, league: string, lang: string, tradeCookie
       result.summary = $total & " anúncios (fetch aguardando rate-limit)"
       return
 
-    tradeGate.recordHit()
-    let fetchPath = TradeApiPrefix & "/fetch/" & ids.join(",") & "?query=" & searchId & "&realm=poe2"
-    var fHdrs = "Accept: application/json\r\n" & TradeEnHeaders
-    if tradeCookie.len > 0:
-      fHdrs &= "Cookie: " & tradeCookie & "\r\n"
-    let fResp = httpRequest("GET", host, fetchPath, fHdrs, "", 10000)
-    tradeGate.syncFromHeaders(fResp.headersRaw)
-    if fResp.statusCode == 200:
+    var fetchFailed = 0
+    var batchStart = 0
+    while batchStart < ids.len:
+      let batch = ids[batchStart ..< min(batchStart + 10, ids.len)]
+      batchStart += batch.len
+      let wb = tradeGate.waitMs()
+      if wb > MaxWaitMs:
+        break # keep what we have; estimate works on a partial sample
+      tradeGate.recordHit()
+      let fetchPath = TradeApiPrefix & "/fetch/" & batch.join(",") & "?query=" & searchId & "&realm=poe2"
+      var fHdrs = "Accept: application/json\r\n" & TradeEnHeaders
+      if tradeCookie.len > 0:
+        fHdrs &= "Cookie: " & tradeCookie & "\r\n"
+      let fResp = httpRequest("GET", host, fetchPath, fHdrs, "", 10000)
+      tradeGate.syncFromHeaders(fResp.headersRaw)
+      if fResp.statusCode != 200:
+        fetchFailed = fResp.statusCode
+        break
       let fj = parseJson(fResp.body)
       if fj.hasKey("result") and fj["result"].kind == JArray:
         for row in fj["result"]:
@@ -241,14 +274,20 @@ proc checkItemPrice*(item: ParsedItem, league: string, lang: string, tradeCookie
           let wh = if listing != nil and listing.hasKey("whisper"): listing["whisper"].getStr("") else: ""
           if cur.len > 0:
             result.listings.add(PriceListing(amount: amt, currency: cur, account: acc, whisper: wh))
+    if result.listings.len > 0:
       result.ok = true
-      if result.listings.len > 0:
-        result.summary = $total & " anúncios · mínimo " & $result.listings[0].amount & " " & result.listings[0].currency
-      else:
-        result.summary = $total & " anúncios encontrados"
+      var raw: seq[ListingPrice]
+      for ls in result.listings:
+        raw.add(ListingPrice(amount: ls.amount, currency: ls.currency))
+      result.estimate = estimatePrice(raw, rates)
+      result.summary = estimateSummary(result.estimate, total)
       priceCache[cacheKey] = (nowMs, result)
+    elif fetchFailed != 0:
+      result.error = "Fetch HTTP " & $fetchFailed
     else:
-      result.error = "Fetch HTTP " & $fResp.statusCode
+      result.ok = true
+      result.summary = $total & " anúncios encontrados"
+      priceCache[cacheKey] = (nowMs, result)
   except CatchableError as e:
     result.error = "Falha ao ler JSON do trade: " & e.msg
 

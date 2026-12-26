@@ -1,11 +1,10 @@
 import std/[unittest, os, json, strutils, tables, random, nativesockets, net, uri]
-import ../src/[client_log, campaign, item_parser, regex_engine, trade_client]
+import ../src/[client_log, campaign, item_parser, regex_engine, trade_client, price_estimate]
 import ../src/[craft_engine, economy_stash, lootfilter, obs_server, tree_overlay, pob_bridge, svg_renderer, instill, live_search, follow_trade, character_import]
-import ../src/[overlay_ui, ipc_handlers, trade_auth, poe2_ai_advisor, mbvm_poe2_store, sell_valuator]
-import ../src/[follow_build, webui_server]
+import ../src/[overlay_ui, ipc_handlers, trade_auth, config, webui_server, local_security, castles, poe2_ai_advisor, mbvm_poe2_store, sell_valuator, follow_build]
 
-const
-  RepoRoot = r"e:\SteamLibrary\guia-do-exilado"
+let
+  RepoRoot = findRepoRoot()
   DataRoot = RepoRoot / "renderer" / "public" / "data"
   BuildsRoot = RepoRoot / "content" / "builds"
 
@@ -263,7 +262,7 @@ suite "Loot Filter, Economy, Tree, PoB Comparator & OBS Server":
 
     let cli = newSocket()
     cli.connect("127.0.0.1", Port(srv.port))
-    cli.send("GET /state.json HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
+    cli.send("GET /state.json?key=" & srv.key & " HTTP/1.1\r\nHost: 127.0.0.1:" & $srv.port & "\r\n\r\n")
     for _ in 0 .. 4:
       srv.pollObsServer(stateJson)
       sleep(5)
@@ -271,6 +270,7 @@ suite "Loot Filter, Economy, Tree, PoB Comparator & OBS Server":
     cli.close()
     check "200 OK" in resp
     check "Clearfell" in resp
+    check "Access-Control-Allow-Origin" notin resp
 
 suite "1:1 Parity Modules (SVG, Instill, Live Search, PoB XML, Upgrader)":
   test "parses real PoE 2 layout SVG (g1_2/1.svg)":
@@ -863,3 +863,243 @@ suite "Follow .build Rich Conversion & Active Persistence":
       check active["ok"].getBool()
       check active["data"]["id"].getStr() == "nim-profile"
       check active["data"]["stages"].len() == body["data"]["stages"].len()
+
+suite "Local Server Security (WebUI + OBS)":
+  proc rawHttp(port: int, req: string, poll: proc()): string =
+    let cli = newSocket()
+    cli.connect("127.0.0.1", Port(port))
+    cli.send(req)
+    for _ in 0 .. 6:
+      poll()
+      sleep(5)
+    try:
+      result = cli.recv(8192, timeout = 1500)
+    except CatchableError:
+      result = ""
+    cli.close()
+
+  test "token, host and origin primitives":
+    let t1 = newSessionToken()
+    let t2 = newSessionToken()
+    check t1.len == 48 and t1 != t2
+    check constantTimeEq(t1, t1)
+    check not constantTimeEq(t1, t2)
+    check not constantTimeEq("", "")
+    check hostAllowed("127.0.0.1:43120", 43120)
+    check hostAllowed("localhost", 43120)
+    check not hostAllowed("evil.example.com", 43120)
+    check not hostAllowed("127.0.0.1:9999", 43120)
+    check not hostAllowed("", 43120)
+    check originAllowed("", 43120)
+    check originAllowed("http://127.0.0.1:43120", 43120)
+    check not originAllowed("https://evil.example.com", 43120)
+    check queryParam("/?mirror=1&key=abc", "key") == "abc"
+    check queryParam("/state.json", "key") == ""
+
+  test "OBS rejects missing/wrong key and foreign Origin/Host, accepts key":
+    var srv = startObsServer(0)
+    check srv.running and srv.key.len == 48
+    defer: srv.stopObsServer()
+    let stateJson = buildStateJson(CampaignProgress(), CampaignData(), "00:01")
+    let poll = proc() = srv.pollObsServer(stateJson)
+    let noKey = rawHttp(srv.port,
+      "GET /state.json HTTP/1.1\r\nHost: 127.0.0.1:" & $srv.port & "\r\n\r\n", poll)
+    check "401" in noKey
+    let wrongKey = rawHttp(srv.port,
+      "GET /state.json?key=deadbeef HTTP/1.1\r\nHost: 127.0.0.1:" & $srv.port & "\r\n\r\n", poll)
+    check "401" in wrongKey
+    let badOrigin = rawHttp(srv.port,
+      "GET /state.json?key=" & srv.key & " HTTP/1.1\r\nHost: 127.0.0.1:" & $srv.port &
+      "\r\nOrigin: https://evil.example.com\r\n\r\n", poll)
+    check "403" in badOrigin
+    let badHost = rawHttp(srv.port,
+      "GET /state.json?key=" & srv.key & " HTTP/1.1\r\nHost: evil.example.com\r\n\r\n", poll)
+    check "403" in badHost
+    let ok = rawHttp(srv.port,
+      "GET /state.json?key=" & srv.key & " HTTP/1.1\r\nHost: 127.0.0.1:" & $srv.port &
+      "\r\nOrigin: http://127.0.0.1:" & $srv.port & "\r\n\r\n", poll)
+    check "200 OK" in ok
+    check "Access-Control-Allow-Origin" notin ok
+
+  test "WebUI /api requires token header; page requires ?t=":
+    var srv = startWebUiServer(0)
+    check srv.running and srv.sessionToken.len == 48
+    defer: srv.stopWebUiServer()
+    var st = OverlayState()
+    let poll = proc() = srv.pollWebUiServer(st, nil)
+    let noToken = rawHttp(srv.port,
+      "GET /api/state HTTP/1.1\r\nHost: 127.0.0.1:" & $srv.port & "\r\n\r\n", poll)
+    check "401" in noToken
+    let badOrigin = rawHttp(srv.port,
+      "POST /api/action HTTP/1.1\r\nHost: 127.0.0.1:" & $srv.port &
+      "\r\nOrigin: https://evil.example.com\r\nX-Guia-Token: " & srv.sessionToken &
+      "\r\nContent-Length: 2\r\n\r\n{}", poll)
+    check "403" in badOrigin
+    let badHost = rawHttp(srv.port,
+      "GET /api/state HTTP/1.1\r\nHost: evil.example.com\r\nX-Guia-Token: " &
+      srv.sessionToken & "\r\n\r\n", poll)
+    check "403" in badHost
+    let ok = rawHttp(srv.port,
+      "GET /api/state HTTP/1.1\r\nHost: 127.0.0.1:" & $srv.port &
+      "\r\nOrigin: http://127.0.0.1:" & $srv.port &
+      "\r\nX-Guia-Token: " & srv.sessionToken & "\r\n\r\n", poll)
+    check "200 OK" in ok
+    check "Access-Control-Allow-Origin" notin ok
+    let pageNoToken = rawHttp(srv.port,
+      "GET / HTTP/1.1\r\nHost: 127.0.0.1:" & $srv.port & "\r\n\r\n", poll)
+    check "401" in pageNoToken
+    let pageOk = rawHttp(srv.port,
+      "GET /?t=" & srv.sessionToken & " HTTP/1.1\r\nHost: 127.0.0.1:" & $srv.port & "\r\n\r\n", poll)
+    check "200 OK" in pageOk
+    check "__GUIA_TOKEN__" in pageOk
+
+suite "Castles (faction war backend)":
+  # Fixture derived from the real public reply shape (verified 21/12/2026):
+  # {data: [{index, block_x, block_y, captured, faction, account,
+  # relative_strength, commanders, adjacent_castle_indices, flags}], meta}.
+  const Fixture = """{"data":[
+    {"index":0,"block_x":1,"block_y":2,"captured":"2026-12-21T20:00:00Z","faction":"Ezomyte","account":"MeuExilado#1234","relative_strength":0.5,"commanders":120,"adjacent_castle_indices":[1,2,79,0],"flags":{}},
+    {"index":1,"block_x":3,"block_y":2,"captured":"2026-12-21T19:00:00Z","faction":"Maraketh","account":"Rival#5678","relative_strength":0.25,"commanders":40,"adjacent_castle_indices":[0],"flags":{"UnderAttack":true,"BloodMoon":false}},
+    {"index":2,"block_x":2,"block_y":4,"captured":"2026-12-21T18:00:00Z","faction":"Karui","account":"","relative_strength":1,"commanders":0,"adjacent_castle_indices":[0,1],"flags":[]},
+    {"index":3,"block_x":0,"block_y":0,"captured":"not-a-date","faction":"Ezomyte","account":"Bad#0001","relative_strength":0.1,"commanders":1,"adjacent_castle_indices":[],"flags":{}},
+    {"index":4,"block_x":0,"block_y":0,"captured":"2026-12-21T18:00:00Z","faction":"Unknown","account":"Bad#0002","relative_strength":0.1,"commanders":1,"adjacent_castle_indices":[],"flags":{}}
+  ],"meta":{"last_update":"2026-12-21T21:32:37Z"}}"""
+
+  test "parses the public reply, drops bad rows and unknown neighbours":
+    let (ok, castles, updatedAt) = parseCastlesReply(Fixture)
+    check ok
+    check castles.len == 3
+    check updatedAt == "2026-12-21T21:32:37Z"
+    check castles[0].index == 0
+    check castles[0].adjacent == @[1, 2]  # 79 absent from reply, self dropped
+    check castles[0].flags.len == 0
+    check not castles[0].underAttack
+    check castles[1].flags == @["UnderAttack"]  # falsy BloodMoon left out
+    check castles[1].underAttack
+    check not castles[1].bloodMoon
+    check castles[2].strength == 1.0
+
+  test "counts factions and builds the card summary":
+    let (ok, castles, _) = parseCastlesReply(Fixture)
+    check ok
+    let counts = countFactions(castles)
+    check counts["Ezomyte"] == 1
+    check counts["Maraketh"] == 1
+    check counts["Karui"] == 1
+    check isMine("meuexilado#1234", "MeuExilado#1234")
+    check not isMine("Rival#5678", "MeuExilado#1234")
+
+  test "diff emits captured/lost/attacked once per change":
+    let (_, prev, _) = parseCastlesReply(Fixture)
+    var next = prev
+    next[0].faction = "Karui"
+    next[0].account = "Outro#9999"
+    next[1].underAttack = false
+    next[2].underAttack = true
+    let events = diffCastles(prev, next, "MeuExilado#1234", 1000)
+    check events.len == 2
+    check events[0].kind == "lost"
+    check events[0].mine
+    check events[0].previousFaction == "Ezomyte"
+    check events[1].kind == "attacked"
+    check events[1].index == 2
+    check diffCastles(@[], next, "MeuExilado#1234", 1000).len == 0
+
+  test "league validation and URL path match the Electron contract":
+    check cleanLeague("Conquerors of Wraeclast") == "Conquerors of Wraeclast"
+    check cleanLeague("HC SSF Conquerors of Wraeclast").len > 0
+    check cleanLeague("../etc").len == 0
+    check cleanLeague("a/b").len == 0
+    check cleanLeague("").len == 0
+    check castlesUrlPath("Conquerors of Wraeclast") ==
+      "/api/endgame-castles/Conquerors%20of%20Wraeclast"
+
+  test "watcher state JSON keeps the CastlesState shape offline":
+    var w = initCastlesWatcher()
+    w.setLeague("Conquerors of Wraeclast")
+    let st = w.stateJson("MeuExilado#1234", "pt")
+    check st["status"].getStr() == "idle"
+    check st["league"].getStr() == "Conquerors of Wraeclast"
+    check st["castles"].len == 0
+    check st["events"].len == 0
+    check st["dayStart"].kind == JNull
+    check st["account"].getStr() == "MeuExilado#1234"
+    check st["known"].getBool() == false
+    let card = w.cardJson("MeuExilado#1234")
+    check card["counts"]["Ezomyte"].getInt() == 0
+    check card["mine"].len == 0
+
+
+
+suite "Price Estimate anti price-fixing (mediana/cluster)":
+  proc exList(vals: varargs[int]): seq[ListingPrice] =
+    for v in vals: result.add(ListingPrice(amount: float(v), currency: "exalted"))
+
+  test "clean listings: median and p25-p75, nothing discarded":
+    let est = estimatePrice(exList(48, 50, 52, 55, 58, 60, 65, 70),
+                            initTable[string, float]())
+    check est.ok
+    check abs(est.medianEx - 56.5) < 0.001
+    check abs(est.p25Ex - 51.5) < 0.001
+    check abs(est.p75Ex - 61.25) < 0.001
+    check est.used == 8
+    check est.discarded == 0
+    check not est.suspectCluster
+    check not est.lowConfidence
+
+  test "planted price fixers do not move the estimate and raise the alert":
+    # 4 bait listings at 5-6 ex in front of the same clean market above.
+    # Old behaviour reported "minimo 5"; plain median of the slice = 51.
+    let est = estimatePrice(
+      exList(5, 5, 6, 6, 48, 50, 52, 55, 58, 60, 65, 70),
+      initTable[string, float]())
+    check est.ok
+    check abs(est.minEx - 5.0) < 0.001
+    check abs(est.medianEx - 56.5) < 0.001
+    check est.suspectLow == 4
+    check est.discarded == 4
+    check est.used == 8
+    check est.suspectCluster
+    let summary = estimateSummary(est, 132)
+    check "mediana 56.5 ex" in summary
+    check "price fixing" in summary
+
+  test "single genuine bargain is excluded quietly, no cluster alert":
+    let est = estimatePrice(exList(20, 48, 50, 52, 55, 58, 60),
+                            initTable[string, float]())
+    check est.suspectLow == 1
+    check not est.suspectCluster
+    check abs(est.medianEx - 53.5) < 0.001
+    check est.used == 6
+
+  test "mixed currencies normalize to exalted; unknown currency dropped":
+    let rates = {"divine orb": 100.0, "chaos orb": 2.0}.toTable
+    let est = estimatePrice(@[
+      ListingPrice(amount: 1.0, currency: "divine"),   # 100 ex
+      ListingPrice(amount: 55.0, currency: "exalted"),
+      ListingPrice(amount: 30.0, currency: "chaos"),   # 60 ex
+      ListingPrice(amount: 50.0, currency: "exalted"),
+      ListingPrice(amount: 0.5, currency: "divine"),   # 50 ex
+      ListingPrice(amount: 58.0, currency: "exalted"),
+      ListingPrice(amount: 52.0, currency: "exalted"),
+      ListingPrice(amount: 65.0, currency: "exalted"),
+      ListingPrice(amount: 10.0, currency: "wisdom"),  # sem taxa: fora
+    ], rates)
+    check est.ok
+    check abs(est.medianEx - 56.5) < 0.001
+    check abs(est.medianDivine - 0.565) < 0.001
+    check est.used == 8
+    check est.discarded == 1
+
+  test "few listings: median with low confidence, nobody accused":
+    let est = estimatePrice(exList(10, 12, 100), initTable[string, float]())
+    check est.ok
+    check est.lowConfidence
+    check abs(est.medianEx - 12.0) < 0.001
+    check est.used == 3
+    check not est.suspectCluster
+    check "estimativa fraca" in estimateSummary(est, 3)
+
+  test "empty or priceless listings: not ok":
+    check not estimatePrice(@[], initTable[string, float]()).ok
+    check not estimatePrice(exList(0, 0), initTable[string, float]()).ok

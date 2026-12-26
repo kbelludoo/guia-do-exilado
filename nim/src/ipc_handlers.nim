@@ -4,7 +4,7 @@
 import std/[os, strutils, json, times, tables, locks]
 import win32, config, campaign, item_parser, trade_client, pob_bridge, pob_lua_host, trade_auth, follow_trade, trade_site
 import lootfilter, live_search, tree_overlay, overlay_ui, overlay_windows
-import lua_table, pob_build_xml, pob_trader_pipeline, poe2_tactical, page_scraper, pob_evaluator, updater, character_import, poe2_ai_advisor, mbvm_poe2_store, sell_valuator, screen_scanner
+import lua_table, pob_build_xml, pob_trader_pipeline, poe2_tactical, page_scraper, pob_evaluator, updater, character_import, poe2_ai_advisor, mbvm_poe2_store, sell_valuator, screen_scanner, castles
 
 type
   BusEvent* = object
@@ -533,6 +533,81 @@ proc readAppConfigNode(): JsonNode =
     except CatchableError: discard
   nil
 
+
+# ---- Castles (faction war) backend: port of main/src/castles/* ----
+var
+  gCastlesWatcher: CastlesWatcher
+  gCastlesReady = false
+
+proc castlesWatcher(): var CastlesWatcher =
+  if not gCastlesReady:
+    gCastlesWatcher = initCastlesWatcher(appDataDir() / "castles-history.json")
+    gCastlesReady = true
+  gCastlesWatcher
+
+proc castlesAccount(cfgNode: JsonNode): string =
+  # config.castles.account -> config.price.accountName -> trade login profile.
+  if cfgNode != nil and cfgNode.kind == JObject:
+    let cObj = cfgNode{"castles"}
+    if cObj != nil and cObj.kind == JObject:
+      let a = cleanAccount(cObj{"account"}.getStr(""))
+      if a.len > 0: return a
+    let pObj = cfgNode{"price"}
+    if pObj != nil and pObj.kind == JObject:
+      let a = cleanAccount(pObj{"accountName"}.getStr(""))
+      if a.len > 0: return a
+  # The trade profile link writes Name-1234; the castle file uses Name#1234.
+  let prof = gTradeAuthAccount.strip()
+  let dash = prof.rfind('-')
+  if dash > 0 and prof.len - dash == 5 and prof[dash + 1 .. ^1].allCharsInSet({'0'..'9'}):
+    return cleanAccount(prof[0 ..< dash] & "#" & prof[dash + 1 .. ^1])
+  ""
+
+proc castlesLeague(cfgNode: JsonNode): string =
+  # config.castles.league -> config.price.league -> the war league default.
+  if cfgNode != nil and cfgNode.kind == JObject:
+    let cObj = cfgNode{"castles"}
+    if cObj != nil and cObj.kind == JObject:
+      let lg = cleanLeague(cObj{"league"}.getStr(""))
+      if lg.len > 0: return lg
+    let pObj = cfgNode{"price"}
+    if pObj != nil and pObj.kind == JObject:
+      let lg = cleanLeague(pObj{"league"}.getStr(""))
+      if lg.len > 0: return lg
+  CastlesDefaultLeague
+
+proc saveCastlesLeague(league: string) =
+  # Same file the Electron main process writes (config.json in appData).
+  let fp = appDataDir() / "config.json"
+  var node = readAppConfigNode()
+  if node == nil or node.kind != JObject: node = newJObject()
+  var cObj = node{"castles"}
+  if cObj == nil or cObj.kind != JObject: cObj = newJObject()
+  cObj["league"] = %league
+  node["castles"] = cObj
+  try:
+    createDir(parentDir(fp))
+    writeFile(fp, $node)
+  except CatchableError:
+    discard
+
+proc castlesStateBody(st: OverlayState, fetchMode: string): string =
+  ## fetchMode: "auto" (state), "manual" (refresh), "none" (just report).
+  let cfgNode = readAppConfigNode()
+  let account = castlesAccount(cfgNode)
+  var w = castlesWatcher()
+  if w.league.len == 0:
+    w.setLeague(castlesLeague(cfgNode))
+  case fetchMode
+  of "auto": w.ensureFresh(account)
+  of "manual": discard w.refresh(account)
+  else: discard
+  gCastlesWatcher = w
+  let body = $w.stateJson(account, st.cfg.lang)
+  pushEvent("castles:state", body)
+  pushEvent("castles:card", $w.cardJson(account))
+  body
+
 proc loadTradeSiteDataEnvelope*(pt: bool): string =
   let name = if pt: "trade-data-pt.json" else: "trade-data-en.json"
   let fp = appDataDir() / "price-data" / name
@@ -681,7 +756,10 @@ proc handleIpcRequest*(meth, rawUrl, reqBody: string, st: var OverlayState,
     let ok = openLatestReleasePage()
     return (true, "200 OK", $(%*{"ok": ok, "url": RepoReleasesUrl}))
   if meth == "GET" and urlPath == "/api/obs/status":
-    return (true, "200 OK", $(%*{"running": (st.obsPort > 0), "port": st.obsPort}))
+    return (true, "200 OK", $(%*{"running": (st.obsPort > 0), "port": st.obsPort,
+        "key": st.obsKey,
+        "url": (if st.obsPort > 0: "http://127.0.0.1:" & $st.obsPort & "/?key=" & st.obsKey else: ""),
+        "mirrorUrl": (if st.obsPort > 0: "http://127.0.0.1:" & $st.obsPort & "/?mirror=1&key=" & st.obsKey else: "")}))
   if meth == "POST" and urlPath == "/api/obs/app-event":
     try:
       let j = parseJson(reqBody)
@@ -1662,16 +1740,27 @@ proc handleIpcRequest*(meth, rawUrl, reqBody: string, st: var OverlayState,
     except CatchableError:
       return (true, "200 OK", """{"ok":false,"code":"empty"}""")
   if meth == "GET" and urlPath == "/api/castles/state":
-    return (true, "200 OK", """{"status":"idle","league":"","leagues":[],"updatedAt":"","fetchedAt":0,"nextAt":0,"castles":[],"events":[],"dayStart":null,"account":""}""")
+    return (true, "200 OK", castlesStateBody(st, "auto"))
   if meth == "POST" and urlPath == "/api/castles/refresh":
-    return (true, "200 OK", """{"status":"idle","league":"","leagues":[],"updatedAt":"","fetchedAt":0,"nextAt":0,"castles":[],"events":[],"dayStart":null,"account":""}""")
+    return (true, "200 OK", castlesStateBody(st, "manual"))
   if meth == "POST" and urlPath == "/api/castles/set-league":
     try:
       let j = parseJson(reqBody)
-      let lg = j{"league"}.getStr("")
-      return (true, "200 OK", $(%*{"status": "idle", "league": lg, "leagues": newJArray(), "updatedAt": "", "fetchedAt": 0, "nextAt": 0, "castles": newJArray(), "events": newJArray(), "dayStart": newJNull(), "account": ""}))
+      let name = j{"league"}.getStr("").strip()
+      if name.len > 0 and cleanLeague(name).len == 0:
+        let pt = st.cfg.lang != "en"
+        return (true, "200 OK", $(%*{"status": "error", "league": name,
+          "leagues": newJArray(), "updatedAt": "", "fetchedAt": 0, "nextAt": 0,
+          "castles": newJArray(), "events": newJArray(), "dayStart": newJNull(),
+          "account": "", "known": false,
+          "error": if pt: "Nome de liga inválido." else: "Invalid league name."}))
+      saveCastlesLeague(name)
+      var w = castlesWatcher()
+      w.setLeague(if name.len > 0: name else: castlesLeague(readAppConfigNode()))
+      gCastlesWatcher = w
+      return (true, "200 OK", castlesStateBody(st, "auto"))
     except CatchableError:
-      return (true, "200 OK", """{"status":"idle","league":"","leagues":[],"updatedAt":"","fetchedAt":0,"nextAt":0,"castles":[],"events":[],"dayStart":null,"account":""}""")
+      return (true, "200 OK", castlesStateBody(st, "none"))
   if meth == "GET" and urlPath == "/api/services/me":
     return (true, "200 OK", """{"ok":true,"data":{"loggedIn":false,"user":null,"links":[],"services":[],"rep":null,"verifyUrl":null}}""")
   if urlPath.startsWith("/api/services/"):
