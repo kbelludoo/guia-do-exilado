@@ -22,6 +22,77 @@ var
   gAuthLastPollMs*: uint64 = 0
   gAuthLastCookieCount*: int = -1
   gAuthLastHr*: HRESULT = -1
+  gAuthLastVerifyStatus*: string = ""
+  gAuthProbePending = false
+  gAuthOnStateChanged*: proc(loggedIn: bool, account: string) = nil
+  authHttpOverride*: proc(meth, host, path, headers, body: string, timeoutMs: int32): HttpResponse = nil
+
+const
+  AuthProbeJs = """(() => {
+  const host = (location.hostname || '').toLowerCase();
+  const path = location.pathname || '/';
+  let account = '';
+  const prof = document.querySelector('a[href*="/account/view-profile/"]');
+  if (prof) {
+    const m = (prof.getAttribute('href') || '').match(/\/account\/view-profile\/([^/?#"'<>\s]+)/);
+    if (m && m[1]) account = decodeURIComponent(m[1]);
+  }
+  const onSite = host === 'pathofexile2.com' || host.endsWith('.pathofexile2.com');
+  const onLogin = /^\/login(\/|$)/i.test(path);
+  if (onSite && !onLogin && window.__gdeAuthState !== 'pending' && window.__gdeAuthState !== 'ok') {
+    window.__gdeAuthState = 'pending';
+    fetch('/api/trade/ignore', {
+      credentials: 'include',
+      redirect: 'manual',
+      headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' }
+    }).then((r) => {
+      window.__gdeAuthState = (r.status === 200) ? 'ok' : ((r.status === 401 || r.type === 'opaqueredirect' || (r.status >= 300 && r.status < 400)) ? 'unauth' : ('http_' + r.status));
+    }).catch(() => {
+      window.__gdeAuthState = 'err';
+    });
+  }
+  return { host, path, state: window.__gdeAuthState || '', account };
+})()"""
+
+proc buildAuthCookieHeader*(cookies: seq[CookiePair]): tuple[header, sess, cf: string] =
+  var seen: seq[string] = @[]
+  var parts: seq[string] = @[]
+  for c in cookies:
+    let low = c.name.toLowerAscii()
+    if low in seen: continue
+    if low == "poesessid" and c.value.len > 4:
+      result.sess = c.value
+      seen.add(low)
+      parts.add(c.name & "=" & c.value)
+    elif low == "cf_clearance" and c.value.len > 0:
+      result.cf = c.value
+      seen.add(low)
+      parts.add(c.name & "=" & c.value)
+    elif low == "__cf_bm" and c.value.len > 0:
+      seen.add(low)
+      parts.add(c.name & "=" & c.value)
+  result.header = parts.join("; ")
+
+proc parseWebViewAuthProbe*(rawJson: string): tuple[ok, onSite, onLogin, verified, onMyAccount: bool, state, account: string] =
+  if rawJson.len == 0 or rawJson == "null": return
+  try:
+    var j = parseJson(rawJson)
+    if j.kind == JString:
+      let inner = j.getStr("").strip()
+      if inner.len == 0 or inner[0] != '{': return
+      j = parseJson(inner)
+    if j.kind != JObject: return
+    let host = j{"host"}.getStr("").strip().toLowerAscii()
+    let path = j{"path"}.getStr("").strip().toLowerAscii()
+    result.state = j{"state"}.getStr("").strip()
+    result.account = j{"account"}.getStr("").strip()
+    result.onSite = (host == "pathofexile2.com" or host.endsWith(".pathofexile2.com"))
+    result.onLogin = (path == "/login" or path.startsWith("/login/"))
+    result.onMyAccount = (path == "/my-account" or path.startsWith("/my-account/"))
+    result.verified = result.onSite and not result.onLogin and result.state == "ok"
+    result.ok = true
+  except CatchableError:
+    discard
 
 proc authDpapiPath*(): string =
   let ad = getEnv("APPDATA")
@@ -45,13 +116,41 @@ proc verifySessionWithGgg*(cookieHdr: string): tuple[valid: bool, status: int, a
   if cookieHdr.len == 0 or "POESESSID=" notin cookieHdr:
     return (false, 401, "")
   # The new trade site checks the session through the ignore list: 200 = signed in, 401 = refused.
-  let resp = httpRequest("GET", TradeSiteHost, TradeApiPrefix & "/ignore",
-                         "Accept: application/json\r\nX-Requested-With: XMLHttpRequest\r\nAccept-Language: en-US,en;q=0.9\r\nCookie: " & cookieHdr & "\r\n", "", 8000)
+  let hdrs = "Accept: application/json\r\nX-Requested-With: XMLHttpRequest\r\nAccept-Language: en-US,en;q=0.9\r\nOrigin: " & TradeSiteOrigin & "\r\nReferer: " & TradeSiteOrigin & "/trade\r\nCookie: " & cookieHdr & "\r\n"
+  let resp = if authHttpOverride != nil:
+               authHttpOverride("GET", TradeSiteHost, TradeApiPrefix & "/ignore", hdrs, "", 8000)
+             else:
+               httpRequest("GET", TradeSiteHost, TradeApiPrefix & "/ignore", hdrs, "", 8000)
   if resp.statusCode == 200:
     return (true, 200, "")
   if resp.statusCode == 401 or (resp.statusCode >= 300 and resp.statusCode < 400):
-    return (false, 401, "")
+    return (false, (if resp.statusCode == 401: 401 else: resp.statusCode), "")
   (false, resp.statusCode, "")
+
+proc applyLoadedTradeAuth*(ck, acc: string) =
+  ## Aplica sessão DPAPI carregada do disco preservando-a em 403/5xx/timeout (paridade Electron trade-auth.cjs).
+  if "POESESSID=" notin ck:
+    gAuthLoggedIn = false
+    gAuthCookieHeader = ""
+    gAuthAccount = ""
+    gAuthLastVerifyStatus = "no_cookie"
+    return
+  gAuthCookieHeader = ck
+  gAuthAccount = acc
+  let v = verifySessionWithGgg(ck)
+  if v.valid:
+    gAuthLoggedIn = true
+    gAuthLastVerifyStatus = "verified_http"
+    if v.account.len > 0: gAuthAccount = v.account
+  elif v.status == 401 or (v.status >= 300 and v.status < 400):
+    gAuthLoggedIn = false
+    gAuthCookieHeader = ""
+    gAuthAccount = ""
+    gAuthLastVerifyStatus = "expired_" & $v.status
+  else:
+    # Cloudflare 403 / timeout / 5xx must not invalidate a saved DPAPI session (matches Electron trade-auth.cjs)
+    gAuthLoggedIn = true
+    gAuthLastVerifyStatus = "kept_http_" & $v.status
 
 proc loadTradeAuthFromDisk*() =
   let fp = authDpapiPath()
@@ -63,19 +162,7 @@ proc loadTradeAuthFromDisk*() =
     let j = parseJson(plain)
     let ck = j{"cookie"}.getStr("")
     let acc = j{"account"}.getStr("")
-    if "POESESSID=" in ck:
-      gAuthCookieHeader = ck
-      gAuthAccount = acc
-      let v = verifySessionWithGgg(ck)
-      if v.valid:
-        gAuthLoggedIn = true
-        if v.account.len > 0: gAuthAccount = v.account
-      elif v.status == 401 or v.status == 302:
-        gAuthLoggedIn = false
-        gAuthCookieHeader = ""
-        gAuthAccount = ""
-      else:
-        gAuthLoggedIn = (acc.len > 0)
+    applyLoadedTradeAuth(ck, acc)
   except CatchableError:
     discard
 
@@ -135,11 +222,15 @@ proc ensureAuthWindow(url, title: string) =
       nil, nil, hInst, nil
     )
     if gAuthHwnd != nil:
+      discard SetForegroundWindow(gAuthHwnd)
       discard initWebView2(gAuthWv, gAuthHwnd, url, authProfileDir(), transparentBg = false)
   else:
     discard ShowWindow(gAuthHwnd, SW_SHOWNORMAL)
     discard SetForegroundWindow(gAuthHwnd)
+    resizeWebView2(gAuthWv)
     navigateWebView2(gAuthWv, url)
+  gAuthLastVerifyStatus = "waiting"
+  gAuthProbePending = false
   gAuthOpen = gAuthHwnd != nil
 
 proc openTradeLogin*() =
@@ -151,50 +242,64 @@ proc openTradeCheck*() =
   ensureAuthWindow(TradeCheckUrl, "Guia do Exilado - Verificação Trade")
 
 proc pollTradeAuthCookies*() =
-  if not gAuthOpen or not gAuthWv.ready: return
+  if not gAuthOpen or not gAuthWv.ready or gAuthProbePending: return
   let nowMs = GetTickCount64()
   if nowMs - gAuthLastPollMs < 1500'u64: return
   gAuthLastPollMs = nowMs
-  discard requestWebView2Cookies(gAuthWv, TradeSiteUrl, proc(hr: HRESULT, cookies: seq[CookiePair]) =
+  gAuthProbePending = true
+  let started = executeWebView2Script(gAuthWv, AuthProbeJs, proc(hr: HRESULT, jsonRes: string) =
     gAuthLastHr = hr
-    gAuthLastCookieCount = cookies.len
-    if hr != 0: return
-    var sess = ""
-    var cf = ""
-    var parts: seq[string]
-    for c in cookies:
-      let low = c.name.toLowerAscii()
-      if low == "poesessid" and c.value.len > 8:
-        sess = c.value
-        parts.add(c.name & "=" & c.value)
-      elif low == "cf_clearance" and c.value.len > 0:
-        cf = c.value
-        parts.add(c.name & "=" & c.value)
-    if sess.len > 0 and not gAuthModeCheck:
-      let hdr = parts.join("; ")
-      let v = verifySessionWithGgg(hdr)
-      if v.valid:
-        gAuthCookieHeader = hdr
-        gAuthAccount = v.account
-        gAuthLoggedIn = true
-        saveTradeAuthToDisk(hdr, v.account)
-        gAuthOpen = false
-        if gAuthHwnd != nil:
-          discard ShowWindow(gAuthHwnd, SW_HIDE)
-    elif cf.len > 0 and gAuthModeCheck and sess.len > 0:
-      let hdr = parts.join("; ")
-      let v = verifySessionWithGgg(hdr)
-      if v.valid:
-        gAuthCookieHeader = hdr
-        gAuthAccount = v.account
-        gAuthLoggedIn = true
-        saveTradeAuthToDisk(hdr, v.account)
+    if hr != 0:
+      gAuthProbePending = false
+      return
+    let probe = parseWebViewAuthProbe(jsonRes)
+    if not probe.ok:
+      gAuthProbePending = false
+      return
+    if probe.account.len > 0:
+      gAuthAccount = probe.account
+    let shouldCapture = probe.verified or (probe.onSite and probe.onMyAccount) or
+                        (gAuthModeCheck and probe.onSite and not probe.onLogin and probe.state == "ok")
+    if shouldCapture:
+      let okReq = requestWebView2Cookies(gAuthWv, TradeSiteUrl, proc(ckHr: HRESULT, cookies: seq[CookiePair]) =
+        gAuthLastHr = ckHr
+        gAuthLastCookieCount = cookies.len
+        gAuthProbePending = false
+        if ckHr != 0: return
+        let ck = buildAuthCookieHeader(cookies)
+        if ck.sess.len > 0 and (not gAuthModeCheck or ck.cf.len > 0):
+          gAuthCookieHeader = ck.header
+          if probe.account.len > 0:
+            gAuthAccount = probe.account
+          gAuthLoggedIn = true
+          gAuthLastVerifyStatus = "verified_webview"
+          saveTradeAuthToDisk(ck.header, gAuthAccount)
+          gAuthOpen = false
+          if gAuthHwnd != nil:
+            discard ShowWindow(gAuthHwnd, SW_HIDE)
+          if gAuthOnStateChanged != nil:
+            gAuthOnStateChanged(true, gAuthAccount)
+      )
+      if not okReq:
+        gAuthProbePending = false
+    else:
+      if probe.onSite and not probe.onLogin and probe.state == "unauth":
+        gAuthLastVerifyStatus = "unauth"
+      elif probe.onSite and probe.onLogin:
+        gAuthLastVerifyStatus = "waiting_login"
+      elif probe.state.len > 0:
+        gAuthLastVerifyStatus = probe.state
+      gAuthProbePending = false
   )
+  if not started:
+    gAuthProbePending = false
 
 proc logoutTradeAuth*() =
   gAuthCookieHeader = ""
   gAuthAccount = ""
   gAuthLoggedIn = false
+  gAuthLastVerifyStatus = "logged_out"
+  gAuthProbePending = false
   if gAuthWv.ready:
     discard clearWebView2Cookies(gAuthWv)
   let fp = authDpapiPath()

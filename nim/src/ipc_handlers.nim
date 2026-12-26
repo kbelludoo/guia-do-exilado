@@ -1,16 +1,26 @@
 ## Complete IPC EventBus and backend handlers matching all 28 namespaces (209 methods/channels)
 ## of main/src/preload.cjs for Guia do Exilado Nim + WebView2.
 
-import std/[os, strutils, json, times, tables, locks]
-import win32, config, campaign, item_parser, trade_client, pob_bridge, pob_lua_host, trade_auth, follow_trade, trade_site
+import std/[os, strutils, json, times, tables, locks, math]
+import win32, config, campaign, item_parser, trade_client, price_estimate, pob_bridge, pob_lua_host, trade_auth, follow_trade, trade_site
 import lootfilter, live_search, tree_overlay, overlay_ui, overlay_windows
-import lua_table, pob_build_xml, pob_trader_pipeline, poe2_tactical, page_scraper, pob_evaluator, updater, character_import, poe2_ai_advisor, mbvm_poe2_store, sell_valuator, screen_scanner, castles
+import lua_table, pob_build_xml, pob_trader_pipeline, poe2_tactical, page_scraper, pob_evaluator, updater, character_import, poe2_ai_advisor, mbvm_poe2_store, sell_valuator, screen_scanner, castles, client_log, craft_inspector
 
 type
   BusEvent* = object
     id*: int64
     channel*: string
     payloadJson*: string
+
+  AsyncPriceReq = object
+    rawText: string
+    league: string
+    lang: string
+    cookie: string
+    rx: int
+    ry: int
+    divRate: float
+    craftJson: string
 
 var
   gEventSeq*: int64 = 0
@@ -44,7 +54,27 @@ var
   gOnCookieProbe*: proc() = nil
   gOnAppConfigChanged*: proc(cfgJson: string) = nil
   gPoe2Kb*: Poe2KnowledgeIndex
-  gLastScreenScanJson*: string = """{"ok":true,"inventory":[],"expedition":[],"customItem":null}"""
+  gLastScreenScanJson*: string = """{"ok":true,"inventory":[],"ritual":[],"expedition":[],"tactical":[],"invTotalEx":0,"customItem":null}"""
+  gScreenScanPinned*: bool = false
+  gScanInvOffX*: int = 0
+  gScanInvOffY*: int = 0
+  gScanRitOffX*: int = 0
+  gScanRitOffY*: int = 0
+  gScanCalibLoaded*: bool = false
+  gEnGuideTitlesCache*: Table[string, string]
+  gEnGuideTitlesLoaded*: bool = false
+  gQuestAliasesPtCache*: Table[string, string]
+  gQuestAliasesPtLoaded*: bool = false
+  gTradeWhispers*: seq[JsonNode] = @[]
+  gTradeWhisperSeq*: int = 0
+  gAsyncPriceLock: Lock
+  gAsyncPriceLockInit = false
+  gAsyncPriceBuf: array[32768, char]
+  gAsyncPriceLen: int = 0
+  gAsyncPriceReady: bool = false
+  gAsyncPriceThreadSpawned: bool = false
+  gAsyncPriceBusy*: bool = false
+  gAsyncPriceThread: Thread[AsyncPriceReq]
   gStatsPtCache*: Table[string, string]
   gStatsEnCache*: Table[string, string]
   gStatsCacheLoaded*: bool = false
@@ -83,7 +113,252 @@ proc buildCustomItemJson*(item: ParsedItem): JsonNode =
     "mods": modsArr
   }
 
+proc ensureEnGuideTitlesCache(repoRoot: string) =
+  if gEnGuideTitlesLoaded: return
+  gEnGuideTitlesCache = initTable[string, string]()
+  for cand in [
+    repoRoot / "renderer" / "public" / "data" / "en" / "guide.json",
+    repoRoot / "dist" / "guia-do-exilado" / "browser" / "data" / "en" / "guide.json"
+  ]:
+    if fileExists(cand):
+      try:
+        let j = parseJson(readFile(cand))
+        if j.kind == JObject:
+          for k, v in j:
+            let t = v{"title"}.getStr("").strip()
+            if t.len > 0:
+              gEnGuideTitlesCache[k] = t
+          break
+      except CatchableError:
+        discard
+  gEnGuideTitlesLoaded = true
+
+proc ensureQuestAliasesPtCache(repoRoot: string) =
+  if gQuestAliasesPtLoaded: return
+  gQuestAliasesPtCache = initTable[string, string]()
+  for cand in [
+    repoRoot / "renderer" / "public" / "data" / "quests.json",
+    repoRoot / "dist" / "guia-do-exilado" / "browser" / "data" / "quests.json"
+  ]:
+    if fileExists(cand):
+      try:
+        let j = parseJson(readFile(cand))
+        let arr = j{"quests"}
+        if arr != nil and arr.kind == JArray:
+          for q in arr:
+            let en = q{"name"}.getStr("").strip()
+            let pt = q{"namePt"}.getStr("").strip().toLowerAscii()
+            if en.len > 0 and pt.len >= 5:
+              gQuestAliasesPtCache[pt] = en
+          break
+      except CatchableError:
+        discard
+  gQuestAliasesPtLoaded = true
+
+proc ensureAsyncPriceLock() =
+  if not gAsyncPriceLockInit:
+    initLock(gAsyncPriceLock)
+    gAsyncPriceLockInit = true
+
+proc pushTradeWhisperListEvent() =
+  var arr = newJArray()
+  for w in gTradeWhispers:
+    arr.add(w)
+  pushEvent("trade:whispers", $arr)
+
+proc onClientTradeEvent*(ev: LogEvent): bool =
+  ## Processa whispers de trade (`@From`/`@To`) e entrada/saída de área do comprador.
+  ## Retorna `true` se chegou um novo whisper de entrada para exibir o `#tradeDock`.
+  case ev.kind
+  of leWhisperIn:
+    if ev.tradeItem.len == 0 and "buy" notin ev.whisperText.toLowerAscii() and "comprar" notin ev.whisperText.toLowerAscii():
+      return false
+    inc gTradeWhisperSeq
+    let node = %*{
+      "id": gTradeWhisperSeq,
+      "buyer": ev.character,
+      "item": (if ev.tradeItem.len > 0: ev.tradeItem else: ev.whisperText),
+      "price": ev.tradePrice,
+      "league": ev.tradeLeague,
+      "stashTab": ev.stashTab,
+      "stashLeft": ev.stashLeft,
+      "stashTop": ev.stashTop,
+      "inArea": false,
+      "time": ev.timeStr,
+      "raw": ev.whisperText
+    }
+    gTradeWhispers.insert(node, 0)
+    if gTradeWhispers.len > 8:
+      gTradeWhispers.setLen(8)
+    pushTradeWhisperListEvent()
+    return true
+  of leAreaJoin:
+    var changed = false
+    let whoLow = ev.character.toLowerAscii()
+    for i in 0 ..< gTradeWhispers.len:
+      if gTradeWhispers[i]{"buyer"}.getStr("").toLowerAscii() == whoLow:
+        gTradeWhispers[i]["inArea"] = %true
+        changed = true
+    if changed: pushTradeWhisperListEvent()
+  of leAreaLeave:
+    var changed = false
+    let whoLow = ev.character.toLowerAscii()
+    for i in 0 ..< gTradeWhispers.len:
+      if gTradeWhispers[i]{"buyer"}.getStr("").toLowerAscii() == whoLow:
+        gTradeWhispers[i]["inArea"] = %false
+        changed = true
+    if changed: pushTradeWhisperListEvent()
+  else:
+    discard
+  false
+
+proc sanitizeWhisperBuyer*(raw: string): string =
+  ## Rejeita qualquer buyer vazio, longo demais ou com CR/LF, espaço, controle ou separadores de comando.
+  let s = raw.strip()
+  if s.len == 0 or s.len > 48:
+    return ""
+  for ch in s:
+    if uint8(ch) < 33'u8 or uint8(ch) == 127'u8 or ch in {'/', '@', ';', '\\', '\'', '"'}:
+      return ""
+  s
+
+proc isAsyncQuickPriceBusy*(): bool =
+  ensureAsyncPriceLock()
+  withLock gAsyncPriceLock:
+    result = gAsyncPriceBusy
+
+proc shutdownAsyncQuickPrice*() =
+  ensureAsyncPriceLock()
+  var needJoin = false
+  withLock gAsyncPriceLock:
+    if gAsyncPriceThreadSpawned:
+      needJoin = true
+      gAsyncPriceThreadSpawned = false
+  if needJoin:
+    joinThread(gAsyncPriceThread)
+  withLock gAsyncPriceLock:
+    gAsyncPriceBusy = false
+    gAsyncPriceReady = false
+    gAsyncPriceLen = 0
+
+proc asyncQuickPriceWorker(req: AsyncPriceReq) {.thread.} =
+  {.cast(gcsafe).}:
+    let item = parseItemText(req.rawText)
+    let pr = checkItemPrice(item, req.league, req.lang, req.cookie)
+    var label = ""
+    var rangeTxt = ""
+    var warning = ""
+    let summary = if pr.ok: pr.summary else: pr.error
+    if pr.estimate.ok:
+      label = formatExPrice(pr.estimate.medianEx, req.divRate)
+      rangeTxt = fmtEx(pr.estimate.p25Ex) & "–" & fmtEx(pr.estimate.p75Ex) & " ex"
+      if pr.estimate.suspectCluster:
+        warning = $pr.estimate.suspectLow & " anúncio(s) suspeito(s) muito abaixo"
+      elif pr.estimate.lowConfidence:
+        warning = "Poucos anúncios, estimativa fraca"
+    let rawLow = item.rawText.toLowerAscii()
+    let isRit = ("tribute" in rawLow) or ("deferral cost" in rawLow) or ("omen of" in rawLow) or ("presságio" in rawLow)
+    let estEx = if pr.estimate.ok: pr.estimate.medianEx else: 0.0
+    let ritualAction = if isRit and estEx >= 10.0: "DEFER / COMPRAR" else: ""
+    let ilvlMin = if needsIlvlMinFilter(item): item.itemLevel else: 0
+    var craftNode = newJNull()
+    try:
+      if req.craftJson.len > 2: craftNode = parseJson(req.craftJson)
+    except CatchableError:
+      craftNode = newJNull()
+    var payload = $(%*{
+      "ok": pr.ok,
+      "loading": false,
+      "x": req.rx,
+      "y": req.ry,
+      "name": item.name,
+      "baseType": item.baseType,
+      "label": label,
+      "summary": summary,
+      "range": rangeTxt,
+      "warning": warning,
+      "fallbackOnline": pr.usedFallbackOnline,
+      "ilvlMin": ilvlMin,
+      "ritualAction": ritualAction,
+      "craft": craftNode
+    })
+    if payload.len > gAsyncPriceBuf.len:
+      payload = $(%*{"ok": pr.ok, "loading": false, "x": req.rx, "y": req.ry, "label": label, "summary": "ok"})
+    withLock gAsyncPriceLock:
+      let n = min(payload.len, gAsyncPriceBuf.len)
+      if n > 0:
+        copyMem(addr gAsyncPriceBuf[0], unsafeAddr payload[0], n)
+      gAsyncPriceLen = n
+      gAsyncPriceReady = true
+      gAsyncPriceBusy = false
+
+proc pollAsyncQuickPrice*() =
+  ensureAsyncPriceLock()
+  var msg = ""
+  withLock gAsyncPriceLock:
+    if gAsyncPriceReady and gAsyncPriceLen > 0:
+      msg = newString(gAsyncPriceLen)
+      copyMem(addr msg[0], addr gAsyncPriceBuf[0], gAsyncPriceLen)
+      gAsyncPriceReady = false
+      gAsyncPriceLen = 0
+  if msg.len > 0:
+    pushEvent("screen:quick-price", msg)
+
+proc persistGuideStepId(stepId: string) =
+  let fp = appDataDir() / "state.json"
+  var root = newJObject()
+  if fileExists(fp):
+    try:
+      let parsed = parseJson(readFile(fp))
+      if parsed.kind == JObject:
+        root = parsed
+    except CatchableError:
+      discard
+  if not root.hasKey("guide") or root["guide"].kind != JObject:
+    root["guide"] = newJObject()
+  root["guide"]["stepId"] = %stepId
+  try:
+    createDir(appDataDir())
+    writeFile(fp, $root)
+  except CatchableError:
+    discard
+
+proc loadScanCalibration() =
+  if gScanCalibLoaded: return
+  gScanCalibLoaded = true
+  let fp = appDataDir() / "scan_calib.json"
+  if not fileExists(fp): return
+  try:
+    let j = parseJson(readFile(fp))
+    gScanInvOffX = clamp(j{"invDx"}.getInt(0), -200, 200)
+    gScanInvOffY = clamp(j{"invDy"}.getInt(0), -200, 200)
+    gScanRitOffX = clamp(j{"ritDx"}.getInt(0), -200, 200)
+    gScanRitOffY = clamp(j{"ritDy"}.getInt(0), -200, 200)
+  except CatchableError:
+    discard
+
+proc saveScanCalibration() =
+  try:
+    createDir(appDataDir())
+    writeFile(appDataDir() / "scan_calib.json", $(%*{
+      "invDx": gScanInvOffX, "invDy": gScanInvOffY,
+      "ritDx": gScanRitOffX, "ritDy": gScanRitOffY
+    }))
+  except CatchableError:
+    discard
+
+proc buildCalibJson(sw, sh: int): JsonNode =
+  let gi = inventoryGridRect(sw, sh, gScanInvOffX, gScanInvOffY)
+  let gr = ritualGridRect(sw, sh, gScanRitOffX, gScanRitOffY)
+  %*{
+    "invDx": gScanInvOffX, "invDy": gScanInvOffY,
+    "ritDx": gScanRitOffX, "ritDy": gScanRitOffY,
+    "invRect": {"x": gi.x, "y": gi.y, "cell": gi.cellSize, "cols": gi.cols, "rows": gi.rows},
+    "ritRect": {"x": gr.x, "y": gr.y, "cell": gr.cellSize, "cols": gr.cols, "rows": gr.rows}
+  }
+
 proc runScreenScanNow*(st: var OverlayState, runOcr = true): string =
+  loadScanCalibration()
   let rect = getForegroundClientRect()
   let sx = if rect.ok and rect.w >= 640 and rect.h >= 480: rect.x else: 0'i32
   let sy = if rect.ok and rect.w >= 640 and rect.h >= 480: rect.y else: 0'i32
@@ -95,36 +370,232 @@ proc runScreenScanNow*(st: var OverlayState, runOcr = true): string =
     gIconSigsCache = ensureIconSignatures(cDir, st.eco.priceByName)
   let divRate = if st.eco.divineInExalted > 0.0: st.eco.divineInExalted else: 120.0
   var invArr = newJArray()
+  var ritArr = newJArray()
+  var invTotalEx = 0.0
   if bgra.len > 0 and gIconSigsCache.len > 0:
-    let inv = scanInventoryBgra(bgra, int(sw), int(sh), gIconSigsCache, st.eco.priceByName, divRate)
+    let inv = scanInventoryBgra(bgra, int(sw), int(sh), gIconSigsCache, st.eco.priceByName, divRate, offX = gScanInvOffX, offY = gScanInvOffY)
     for it in inv:
+      invTotalEx += it.exalted
       invArr.add(%*{
         "col": it.col, "row": it.row, "x": it.x, "y": it.y, "w": it.w, "h": it.h,
         "name": it.name, "exalted": it.exalted, "divine": it.divine,
         "label": it.label, "dist": it.dist, "best": it.best
       })
+    let rit = scanRitualBgra(bgra, int(sw), int(sh), gIconSigsCache, st.eco.priceByName, divRate, offX = gScanRitOffX, offY = gScanRitOffY)
+    for it in rit:
+      ritArr.add(%*{
+        "col": it.col, "row": it.row, "x": it.x, "y": it.y, "w": it.w, "h": it.h,
+        "name": it.name, "exalted": it.exalted, "divine": it.divine,
+        "label": it.label, "dist": it.dist, "best": it.best
+      })
+  if invTotalEx > 0.0:
+    gSessionTelemetry.recordLootSnapshot(invTotalEx)
   var expArr = newJArray()
-  if runOcr and bgra.len > 0 and st.eco.priceByName.len > 0:
-    let exps = scanExpeditionOcr(bgra, int(sw), int(sh), 0, 0, st.eco.priceByName, divRate)
-    for it in exps:
+  var tacArr = newJArray()
+  if runOcr and bgra.len > 0:
+    let combo = scanExpeditionAndTacticalOcr(bgra, int(sw), int(sh), 0, 0, st.eco.priceByName, divRate)
+    for it in combo.expedition:
       expArr.add(%*{
         "x": it.x, "y": it.y, "w": it.w, "h": it.h,
         "rawText": it.rawText, "matchedName": it.matchedName,
         "qty": it.qty, "unitEx": it.unitEx, "totalEx": it.totalEx,
         "label": it.label, "best": it.best
       })
+    for tb in combo.tactical:
+      tacArr.add(%*{
+        "x": tb.x, "y": tb.y, "w": tb.w, "h": tb.h,
+        "rawText": tb.rawText, "label": tb.label,
+        "tone": tb.tone, "category": tb.category
+      })
   let payload = %*{
     "ok": true,
     "winW": int(sw),
     "winH": int(sh),
     "sigsCount": gIconSigsCache.len,
+    "invTotalEx": round(invTotalEx * 100.0) / 100.0,
+    "calib": buildCalibJson(int(sw), int(sh)),
     "inventory": invArr,
+    "ritual": ritArr,
     "expedition": expArr,
+    "tactical": tacArr,
     "customItem": buildCustomItemJson(st.lastItem)
   }
   gLastScreenScanJson = $payload
   pushEvent("screen:scan", gLastScreenScanJson)
   gLastScreenScanJson
+
+proc runQuestScanNow*(st: var OverlayState): string =
+  let rect = getForegroundClientRect()
+  let sx = if rect.ok and rect.w >= 640 and rect.h >= 480: rect.x else: 0'i32
+  let sy = if rect.ok and rect.w >= 640 and rect.h >= 480: rect.y else: 0'i32
+  let sw = if rect.ok and rect.w >= 640 and rect.h >= 480: rect.w else: max(800'i32, GetSystemMetrics(0))
+  let sh = if rect.ok and rect.w >= 640 and rect.h >= 480: rect.h else: max(600'i32, GetSystemMetrics(1))
+  let bgra = captureScreenRectBgra(sx, sy, sw, sh)
+  ensureEnGuideTitlesCache(st.repoRoot)
+  ensureQuestAliasesPtCache(st.repoRoot)
+  let qRes = scanQuestTrackerOcr(bgra, int(sw), int(sh), st.campData.steps, gEnGuideTitlesCache, st.progress.currentStepIdx, st.campData.areas, gQuestAliasesPtCache)
+  if qRes.ok and qRes.matchedStepIdx >= st.progress.currentStepIdx and qRes.matchedStepIdx >= 0:
+    st.progress.currentStepIdx = qRes.matchedStepIdx
+    persistGuideStepId(qRes.matchedStepId)
+    pushEvent("state:changed", $(%*{"guide": {"stepId": qRes.matchedStepId, "stepIdx": qRes.matchedStepIdx}}))
+    st.setStatus("Quest detectada: " & qRes.matchedTitle)
+  let payload = $(%*{
+    "ok": qRes.ok,
+    "matchedStepIdx": qRes.matchedStepIdx,
+    "matchedStepId": qRes.matchedStepId,
+    "matchedTitle": qRes.matchedTitle,
+    "completedStepIds": qRes.completedStepIds,
+    "matchedLines": qRes.matchedLines,
+    "advanced": qRes.advanced
+  })
+  pushEvent("quest:scan", payload)
+  payload
+
+proc runQuickCtrlCPrice*(st: var OverlayState, item: ParsedItem, curX, curY: int32): string =
+  if not item.valid:
+    return """{"ok":false}"""
+  st.lastItem = item
+  let rect = getForegroundClientRect()
+  let ox = if rect.ok: rect.x else: 0'i32
+  let oy = if rect.ok: rect.y else: 0'i32
+  let rx = max(8, int(curX - ox))
+  let ry = max(8, int(curY - oy))
+  let divRate = if st.eco.divineInExalted > 0.0: st.eco.divineInExalted else: 120.0
+  let ilvlMin = if needsIlvlMinFilter(item): item.itemLevel else: 0
+
+  var label = ""
+  var summary = ""
+  var rangeTxt = ""
+  var warning = ""
+  var fallbackOnline = false
+  var ok = false
+  var estEx = 0.0
+
+  # Lookup instantâneo local (0 ms) para moedas, runas, ômens e únicos já cacheados do poe.ninja
+  if item.rarity in [irCurrency, irUnique] and not needsIlvlMinFilter(item) and st.eco.priceByName.len > 0:
+    let nmLow = item.name.toLowerAscii().strip()
+    let bsLow = item.baseType.toLowerAscii().strip()
+    let ex = if st.eco.priceByName.hasKey(nmLow): st.eco.priceByName[nmLow]
+             elif bsLow.len > 0 and st.eco.priceByName.hasKey(bsLow): st.eco.priceByName[bsLow]
+             else: 0.0
+    if ex > 0.0:
+      ok = true
+      estEx = ex
+      label = formatExPrice(ex, divRate)
+      summary = "poe.ninja · " & label
+
+  if not ok:
+    let lg = if st.cfg.league.len > 0: st.cfg.league else: "Standard"
+    let pr = checkItemPrice(item, lg, st.cfg.lang, st.cfg.tradeCookie, "", "", st.eco.priceByName)
+    st.lastPrice = pr
+    ok = pr.ok
+    fallbackOnline = pr.usedFallbackOnline
+    summary = if pr.ok: pr.summary else: pr.error
+    if pr.estimate.ok:
+      estEx = pr.estimate.medianEx
+      label = formatExPrice(pr.estimate.medianEx, divRate)
+      rangeTxt = fmtEx(pr.estimate.p25Ex) & "–" & fmtEx(pr.estimate.p75Ex) & " ex"
+      if pr.estimate.suspectCluster:
+        warning = $pr.estimate.suspectLow & " anúncio(s) suspeito(s) muito abaixo"
+      elif pr.estimate.lowConfidence:
+        warning = "Poucos anúncios, estimativa fraca"
+
+  let rawLow = item.rawText.toLowerAscii()
+  let isRitualItem = ("tribute" in rawLow) or ("deferral cost" in rawLow) or ("omen of" in rawLow) or ("presságio" in rawLow)
+  let ritualAction = if isRitualItem and estEx >= 10.0: "DEFER / COMPRAR" else: ""
+  let craftNode = craftInspectToJson(inspectItemCraft(item, st.repoRoot))
+
+  let payload = $(%*{
+    "ok": ok,
+    "x": rx,
+    "y": ry,
+    "name": item.name,
+    "baseType": item.baseType,
+    "label": label,
+    "summary": summary,
+    "range": rangeTxt,
+    "warning": warning,
+    "fallbackOnline": fallbackOnline,
+    "ilvlMin": ilvlMin,
+    "ritualAction": ritualAction,
+    "craft": craftNode,
+    "customItem": buildCustomItemJson(item)
+  })
+  pushEvent("screen:quick-price", payload)
+  payload
+
+proc startQuickCtrlCPriceAsync*(st: var OverlayState, item: ParsedItem, curX, curY: int32) =
+  ## Versão não-bloqueante do `Ctrl+C`: mostra imediatamente Tiers/P-S/Omen of Whittling
+  ## (ou preço poe.ninja 0 ms) e dispara a consulta Trade2 em thread de fundo (0 ms de trava na UI).
+  if not item.valid: return
+  st.lastItem = item
+  let rect = getForegroundClientRect()
+  let ox = if rect.ok: rect.x else: 0'i32
+  let oy = if rect.ok: rect.y else: 0'i32
+  let rx = max(8, int(curX - ox))
+  let ry = max(8, int(curY - oy))
+  let divRate = if st.eco.divineInExalted > 0.0: st.eco.divineInExalted else: 120.0
+  let ilvlMin = if needsIlvlMinFilter(item): item.itemLevel else: 0
+  let craftNode = craftInspectToJson(inspectItemCraft(item, st.repoRoot))
+  let rawLow = item.rawText.toLowerAscii()
+  let isRit = ("tribute" in rawLow) or ("deferral cost" in rawLow) or ("omen of" in rawLow) or ("presságio" in rawLow)
+
+  # Fast-path 0 ms local cache (poe.ninja)
+  if item.rarity in [irCurrency, irUnique] and not needsIlvlMinFilter(item) and st.eco.priceByName.len > 0:
+    let nmLow = item.name.toLowerAscii().strip()
+    let bsLow = item.baseType.toLowerAscii().strip()
+    let ex = if st.eco.priceByName.hasKey(nmLow): st.eco.priceByName[nmLow]
+             elif bsLow.len > 0 and st.eco.priceByName.hasKey(bsLow): st.eco.priceByName[bsLow]
+             else: 0.0
+    if ex > 0.0:
+      let lbl = formatExPrice(ex, divRate)
+      pushEvent("screen:quick-price", $(%*{
+        "ok": true, "loading": false, "x": rx, "y": ry,
+        "name": item.name, "baseType": item.baseType,
+        "label": lbl, "summary": "poe.ninja · " & lbl,
+        "range": "", "warning": "", "fallbackOnline": false,
+        "ilvlMin": ilvlMin,
+        "ritualAction": (if isRit and ex >= 10.0: "DEFER / COMPRAR" else: ""),
+        "craft": craftNode,
+        "customItem": (if gStatsCacheLoaded: buildCustomItemJson(item) else: newJNull())
+      }))
+      return
+
+  # Emit immediate preview with Craft tiers + Whittling target before network call
+  pushEvent("screen:quick-price", $(%*{
+    "ok": true, "loading": true, "x": rx, "y": ry,
+    "name": item.name, "baseType": item.baseType,
+    "label": "...", "summary": "Consultando Trade2...",
+    "range": "", "warning": "", "fallbackOnline": false,
+    "ilvlMin": ilvlMin, "ritualAction": "",
+    "craft": craftNode,
+    "customItem": (if gStatsCacheLoaded: buildCustomItemJson(item) else: newJNull())
+  }))
+
+  ensureAsyncPriceLock()
+  var canSpawn = false
+  var needJoin = false
+  withLock gAsyncPriceLock:
+    if not gAsyncPriceBusy:
+      if gAsyncPriceThreadSpawned:
+        needJoin = true
+        gAsyncPriceThreadSpawned = false
+      gAsyncPriceBusy = true
+      canSpawn = true
+  if needJoin:
+    joinThread(gAsyncPriceThread)
+  if canSpawn:
+    let req = AsyncPriceReq(
+      rawText: item.rawText,
+      league: (if st.cfg.league.len > 0: st.cfg.league else: "Standard"),
+      lang: st.cfg.lang,
+      cookie: st.cfg.tradeCookie,
+      rx: rx, ry: ry, divRate: divRate,
+      craftJson: $craftNode
+    )
+    createThread(gAsyncPriceThread, asyncQuickPriceWorker, req)
+    withLock gAsyncPriceLock:
+      gAsyncPriceThreadSpawned = true
 
 proc ensurePoe2Kb*(repoRoot: string) =
   if not gPoe2Kb.loaded:
@@ -1272,10 +1743,35 @@ proc handleIpcRequest*(meth, rawUrl, reqBody: string, st: var OverlayState,
     return (true, "200 OK", $gPoe2Kb.sliceKnowledge(q, depth))
   if meth == "GET" and urlPath == "/api/trade/auth-status":
     let auth = gAuthLoggedIn or st.cfg.tradeCookie.len > 0
-    return (true, "200 OK", $(%*{"ok": true, "data": {"loggedIn": auth, "authenticated": auth, "account": gAuthAccount, "dpapi": fileExists(authDpapiPath())}}))
+    gTradeAuthLoggedIn = auth
+    if gAuthAccount.len > 0: gTradeAuthAccount = gAuthAccount
+    return (true, "200 OK", $(%*{
+      "ok": true,
+      "authWinOpen": gAuthOpen,
+      "verifyStatus": gAuthLastVerifyStatus,
+      "data": {
+        "loggedIn": auth,
+        "authenticated": auth,
+        "account": gAuthAccount,
+        "dpapi": fileExists(authDpapiPath()),
+        "authWinOpen": gAuthOpen,
+        "verifyStatus": gAuthLastVerifyStatus
+      }
+    }))
   if meth == "POST" and urlPath == "/api/trade/auth-login":
     openTradeLogin()
-    return (true, "200 OK", $(%*{"ok": true, "opening": true, "data": {"loggedIn": gAuthLoggedIn, "account": gAuthAccount}}))
+    return (true, "200 OK", $(%*{
+      "ok": true,
+      "opening": true,
+      "authWinOpen": gAuthOpen,
+      "data": {
+        "loggedIn": gAuthLoggedIn,
+        "authenticated": gAuthLoggedIn,
+        "account": gAuthAccount,
+        "authWinOpen": gAuthOpen,
+        "verifyStatus": gAuthLastVerifyStatus
+      }
+    }))
   if meth == "POST" and urlPath == "/api/trade/auth-logout":
     logoutTradeAuth()
     gTradeAuthLoggedIn = false
@@ -1300,6 +1796,37 @@ proc handleIpcRequest*(meth, rawUrl, reqBody: string, st: var OverlayState,
     except CatchableError:
       discard
     return (true, "200 OK", runScreenScanNow(st, runOcr))
+  if meth == "POST" and urlPath == "/api/screen/quests":
+    return (true, "200 OK", runQuestScanNow(st))
+  if meth == "POST" and urlPath == "/api/screen/pin":
+    try:
+      if reqBody.len > 2:
+        let j = parseJson(reqBody)
+        gScreenScanPinned = j{"pinned"}.getBool(false)
+    except CatchableError:
+      discard
+    return (true, "200 OK", $(%*{"ok": true, "pinned": gScreenScanPinned}))
+  if meth == "POST" and urlPath == "/api/screen/calibrate":
+    loadScanCalibration()
+    try:
+      if reqBody.len > 2:
+        let j = parseJson(reqBody)
+        if j{"reset"}.getBool(false):
+          gScanInvOffX = 0; gScanInvOffY = 0; gScanRitOffX = 0; gScanRitOffY = 0
+        else:
+          gScanInvOffX = clamp(j{"invDx"}.getInt(gScanInvOffX), -200, 200)
+          gScanInvOffY = clamp(j{"invDy"}.getInt(gScanInvOffY), -200, 200)
+          gScanRitOffX = clamp(j{"ritDx"}.getInt(gScanRitOffX), -200, 200)
+          gScanRitOffY = clamp(j{"ritDy"}.getInt(gScanRitOffY), -200, 200)
+        saveScanCalibration()
+    except CatchableError:
+      discard
+    let rect = getForegroundClientRect()
+    let sw = if rect.ok and rect.w >= 640: int(rect.w) else: max(800, int(GetSystemMetrics(0)))
+    let sh = if rect.ok and rect.h >= 480: int(rect.h) else: max(600, int(GetSystemMetrics(1)))
+    let cal = buildCalibJson(sw, sh)
+    pushEvent("screen:calib", $cal)
+    return (true, "200 OK", $(%*{"ok": true, "calib": cal}))
   if meth == "POST" and urlPath == "/api/trade/custom-search":
     var pct = 80
     var mods: seq[MatchedMod] = @[]
@@ -1320,11 +1847,20 @@ proc handleIpcRequest*(meth, rawUrl, reqBody: string, st: var OverlayState,
     except CatchableError:
       return (true, "200 OK", """{"ok":false,"error":"JSON inválido"}""")
     let lg = if st.cfg.league.len > 0: st.cfg.league else: "Standard"
-    let sr = searchCustomTrade(st.lastItem, mods, pct, lg, st.cfg.tradeCookie)
+    let sr = searchCustomTrade(st.lastItem, mods, pct, lg, st.cfg.tradeCookie, "", "", st.eco.priceByName)
     var listArr = newJArray()
     for ls in sr.listings:
       listArr.add(%*{"amount": ls.amount, "currency": ls.currency, "account": ls.account, "whisper": ls.whisper})
-    return (true, "200 OK", $(%*{"ok": sr.ok, "total": sr.total, "summary": sr.summary, "searchUrl": sr.searchUrl, "error": sr.error, "listings": listArr}))
+    return (true, "200 OK", $(%*{
+      "ok": sr.ok,
+      "total": sr.total,
+      "summary": sr.summary,
+      "searchUrl": sr.searchUrl,
+      "usedFallbackOnline": sr.usedFallbackOnline,
+      "estimate": estimateToJson(sr.estimate),
+      "error": sr.error,
+      "listings": listArr
+    }))
 
   # ---- PoB / PoB2 / PoB Trader ----
   if meth == "GET" and urlPath == "/api/pob/status":
@@ -1765,8 +2301,66 @@ proc handleIpcRequest*(meth, rawUrl, reqBody: string, st: var OverlayState,
     return (true, "200 OK", """{"ok":true,"data":{"loggedIn":false,"user":null,"links":[],"services":[],"rep":null,"verifyUrl":null}}""")
   if urlPath.startsWith("/api/services/"):
     return (true, "200 OK", """{"ok":false,"code":"offline","error":"Servicos offline no modo Nim."}""")
+  if meth == "GET" and urlPath == "/api/trade/whispers":
+    var arr = newJArray()
+    for w in gTradeWhispers: arr.add(w)
+    return (true, "200 OK", $(%*{"ok": true, "whispers": arr}))
+  if meth == "POST" and urlPath == "/api/trade/whisper-action":
+    try:
+      let j = parseJson(reqBody)
+      let wid = j{"id"}.getInt(0)
+      let act = j{"action"}.getStr("").toLowerAscii()
+      var buyer = j{"buyer"}.getStr("")
+      var foundIdx = -1
+      for i, w in gTradeWhispers:
+        if wid > 0 and w{"id"}.getInt(0) == wid:
+          foundIdx = i
+          if buyer.len == 0: buyer = w{"buyer"}.getStr("")
+          break
+      if act == "dismiss":
+        if foundIdx >= 0: gTradeWhispers.delete(foundIdx)
+        pushTradeWhisperListEvent()
+        return (true, "200 OK", $(%*{"ok": true, "action": "dismiss"}))
+      if buyer.len == 0:
+        return (true, "200 OK", """{"ok":false,"error":"buyer vazio"}""")
+      let cleanBuyer = sanitizeWhisperBuyer(buyer)
+      if cleanBuyer.len == 0:
+        return (true, "200 OK", """{"ok":false,"error":"buyer inválido"}""")
+      let cmd = case act
+        of "invite": "/invite " & cleanBuyer
+        of "trade": "/tradewith " & cleanBuyer
+        of "wait": "@" & cleanBuyer & " 1 min, estou em mapa/boss!"
+        of "thanks": "@" & cleanBuyer & " ty, bom jogo!"
+        of "kick": "/kick " & cleanBuyer
+        else: ""
+      if cmd.len == 0 or '\r' in cmd or '\n' in cmd:
+        return (true, "200 OK", """{"ok":false,"error":"ação inválida"}""")
+      if isPoe2Focused():
+        discard sendChatLine(cmd)
+      else:
+        discard setClipboardUtf8(cmd)
+      if act == "kick" and foundIdx >= 0:
+        gTradeWhispers.delete(foundIdx)
+        pushTradeWhisperListEvent()
+      return (true, "200 OK", $(%*{"ok": true, "action": act, "command": cmd}))
+    except CatchableError as e:
+      return (true, "200 OK", $(%*{"ok": false, "error": e.msg}))
   if meth == "GET" and urlPath == "/api/patrimony/state":
-    return (true, "200 OK", """{"account":"","league":"","reading":false,"progress":null,"saved":null,"readyAt":0}""")
+    let divRate = if st.eco.divineInExalted > 0.0: st.eco.divineInExalted else: 120.0
+    let tel = gSessionTelemetry.toJson(GetTickCount64(), divRate)
+    return (true, "200 OK", $(%*{"ok": true, "account": gTradeAuthAccount, "league": st.cfg.league,
+      "reading": false, "source": "local_inventory_snapshots", "telemetry": tel,
+      "totalLootEx": tel["totalLootEx"], "lastInvEx": tel["lastInvEx"],
+      "exPerMap": tel["exPerMap"], "exPerHour": tel["exPerHour"], "divPerHour": tel["divPerHour"]}))
+  if meth == "POST" and urlPath == "/api/patrimony/snapshot":
+    try:
+      let j = parseJson(reqBody)
+      let val = j{"exalted"}.getFloat(0.0)
+      gSessionTelemetry.recordLootSnapshot(val)
+    except CatchableError:
+      discard
+    let divRate = if st.eco.divineInExalted > 0.0: st.eco.divineInExalted else: 120.0
+    return (true, "200 OK", $(%*{"ok": true, "telemetry": gSessionTelemetry.toJson(GetTickCount64(), divRate)}))
   if meth == "POST" and urlPath == "/api/patrimony/refresh":
     return (true, "200 OK", """{"ok":false,"code":"offline","error":"Patrimonio offline no modo Nim.","data":{"account":"","league":"","reading":false,"progress":null,"saved":null,"readyAt":0}}""")
   if meth == "POST" and urlPath == "/api/patrimony/set-tabs":
@@ -1850,10 +2444,33 @@ proc handleIpcRequest*(meth, rawUrl, reqBody: string, st: var OverlayState,
         txt = getClipboardUtf8()
       let prof = j{"profile"}.getStr(gWaystoneProfile)
       gWaystoneProfile = prof
-      let res = analyzeWaystoneText(txt, prof)
+      let res = if isTabletText(txt): analyzeTabletText(txt) else: analyzeWaystoneText(txt, prof)
       gLastWaystoneJson = $res
       pushEvent("poe2:waystone", gLastWaystoneJson)
       return (true, "200 OK", gLastWaystoneJson)
+    except CatchableError as e:
+      return (true, "200 OK", $(%*{"ok": false, "error": e.msg}))
+  if meth == "POST" and urlPath == "/api/poe2/tablet":
+    try:
+      let j = if reqBody.strip().len > 0: parseJson(reqBody) else: newJObject()
+      var txt = j{"text"}.getStr("")
+      if txt.strip().len == 0:
+        txt = getClipboardUtf8()
+      let res = analyzeTabletText(txt)
+      gLastWaystoneJson = $res
+      pushEvent("poe2:waystone", gLastWaystoneJson)
+      return (true, "200 OK", gLastWaystoneJson)
+    except CatchableError as e:
+      return (true, "200 OK", $(%*{"ok": false, "error": e.msg}))
+  if meth == "POST" and urlPath == "/api/poe2/craft-inspect":
+    try:
+      let j = if reqBody.strip().len > 0: parseJson(reqBody) else: newJObject()
+      var txt = j{"text"}.getStr("")
+      if txt.strip().len == 0:
+        txt = getClipboardUtf8()
+      let parsed = parseItemText(txt)
+      let res = craftInspectToJson(inspectItemCraft(parsed, st.repoRoot))
+      return (true, "200 OK", $(%*{"ok": res.kind != JNull, "craft": res}))
     except CatchableError as e:
       return (true, "200 OK", $(%*{"ok": false, "error": e.msg}))
   if meth == "POST" and urlPath == "/api/poe2/spirit":

@@ -604,7 +604,7 @@ refresh(); setInterval(refresh, 450);
 </body>
 </html>"""
 
-const NimBridgeJs = """(function(){
+const NimBridgeJs* = """(function(){
   const lsGet = (k, d) => { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch { return d; } };
   const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
   const listeners = {};
@@ -1193,7 +1193,21 @@ const NimBridgeJs = """(function(){
       exchange: async (league, query) => postJson('/api/price/exchange', { league, query }),
       ninja: async (league, type, force) => postJson('/api/price/ninja', { league, type, force: !!force }),
       authStatus: async () => getJson('/api/trade/auth-status', { ok: true, data: { loggedIn: false, authenticated: false } }),
-      login: async () => postJson('/api/trade/auth-login', {}),
+      login: async () => {
+        const r = await postJson('/api/trade/auth-login', {});
+        if (!r || !r.ok || (r.data && r.data.loggedIn)) return r;
+        const deadline = Date.now() + 300000;
+        let last = r;
+        while (Date.now() < deadline) {
+          await new Promise((res) => setTimeout(res, 800));
+          const st = await getJson('/api/trade/auth-status', null);
+          if (st && st.ok && st.data) {
+            last = { ok: true, data: st.data };
+            if (st.data.loggedIn || st.data.authWinOpen === false) return last;
+          }
+        }
+        return last;
+      },
       logout: async () => postJson('/api/trade/auth-logout', {}),
       whisper: (text) => { void postJson('/api/price/whisper', { text: String(text ?? '') }); },
       travel: async (token) => postJson('/api/price/travel', { token: String(token ?? '') }),
@@ -1346,22 +1360,23 @@ proc resolveDistOrAssetPath(repoRoot, distDir, relPath: string): string =
   if fileExists(pPub): return pPub
   ""
 
-proc tokenScript(token: string): string =
-  ## Injected only into pages this server itself serves (after the
-  ## ?t= check). Patches fetch so every same-origin /api/* call from
-  ## the Angular app, the bridge and the fallback pages carries the
-  ## session token header without touching each call site.
-  "<script>window.__GUIA_TOKEN__=\"" & token & "\";" &
+proc tokenJsBody*(token: string): string =
+  ## Pure JS payload (no <script> wrapper) so it can be served inside
+  ## `/nim-bridge.js?t=<token>` under strict CSP `script-src 'self'`.
+  "window.__GUIA_TOKEN__=\"" & token & "\";" &
   "(function(){var f=window.fetch;window.fetch=function(u,o){" &
   "try{var url=typeof u==='string'?u:(u&&u.url)||'';" &
   "if(url.indexOf('/api/')===0||url.indexOf(location.origin+'/api/')===0){" &
   "o=o||{};var h=new Headers(o.headers||(typeof u!=='string'&&u.headers)||{});" &
   "h.set('X-Guia-Token',window.__GUIA_TOKEN__);o.headers=h;}}catch(e){}" &
-  "return f(u,o);};})();</script>"
+  "return f(u,o);};})();"
 
-proc injectBridgeScript(html, token: string): string =
+proc tokenScript(token: string): string =
+  "<script>" & tokenJsBody(token) & "</script>"
+
+proc injectBridgeScript*(html, token: string): string =
   if "/nim-bridge.js" in html: return html
-  let tag = tokenScript(token) & "<script src=\"/nim-bridge.js\"></script>"
+  let tag = "<script src=\"/nim-bridge.js?t=" & token & "\"></script>"
   let pos = html.find("</head>")
   if pos >= 0:
     return html[0 ..< pos] & tag & html[pos .. ^1]
@@ -1576,7 +1591,7 @@ proc pollWebUiServer*(srv: var WebUiServer, st: var OverlayState, onAction: WebA
       if ipcRes.handled:
         sendHttpResponse(client, ipcRes.status, "application/json; charset=utf-8", ipcRes.body)
       elif meth == "GET" and urlPath == "/nim-bridge.js":
-        sendHttpResponse(client, "200 OK", "application/javascript; charset=utf-8", NimBridgeJs)
+        sendHttpResponse(client, "200 OK", "application/javascript; charset=utf-8", tokenJsBody(srv.sessionToken) & "\n" & NimBridgeJs)
       elif meth == "GET" and urlPath == "/poe2-kit":
         sendHttpResponse(client, "200 OK", "text/html; charset=utf-8", injectTokenScript(Poe2KitHtmlPage, srv.sessionToken))
       elif meth == "GET" and urlPath == "/boss-alert":

@@ -25,6 +25,7 @@ type
     summary*: string
     error*: string
     totalHits*: int
+    usedFallbackOnline*: bool
     listings*: seq[PriceListing]
     estimate*: PriceEstimate ## robust median/cluster estimate (anti price-fixing)
 
@@ -40,6 +41,12 @@ var
     ]
   )
   priceCache = initTable[string, tuple[atMs: int64, res: PriceCheckResult]]()
+  tradeHttpOverride*: proc(meth, host, path, headers, body: string, timeoutMs: int32): HttpResponse = nil
+
+proc tradeHttpCall(meth, host, path, headers, body: string, timeoutMs: int32): HttpResponse =
+  if tradeHttpOverride != nil:
+    return tradeHttpOverride(meth, host, path, headers, body, timeoutMs)
+  httpRequest(meth, host, path, headers, body, timeoutMs)
 
 proc nowEpochMs(): int64 =
   int64(epochTime() * 1000.0)
@@ -134,11 +141,28 @@ proc tradeGateAcquire*(maxWaitMs: int64 = 70_000): bool =
 proc tradeGateSync*(rawHeaders: string) =
   tradeGate.syncFromHeaders(rawHeaders)
 
-proc buildTradeQuery*(item: ParsedItem, enName = "", enBaseType = ""): JsonNode =
+proc needsIlvlMinFilter*(item: ParsedItem): bool =
+  ## Bases brancas (Normal) e Wombgifts dependem do itemLevel para precificação correta no Trade2.
+  if item.itemLevel <= 0: return false
+  let nm = item.name.toLowerAscii()
+  let bs = item.baseType.toLowerAscii()
+  let cl = item.itemClass.toLowerAscii()
+  if "wombgift" in nm or "wombgift" in bs or "wombgift" in cl:
+    return true
+  if item.rarity != irNormal or item.waystoneTier > 0:
+    return false
+  for skip in ["currency", "moeda", "gem", "gema", "quest", "map", "waystone",
+               "omen", "rune", "runa", "soul core", "splinter", "fragment",
+               "tablet", "expedition", "expedição", "divination", "carta"]:
+    if skip in cl:
+      return false
+  true
+
+proc buildTradeQuery*(item: ParsedItem, enName = "", enBaseType = "", statusOption = "securable"): JsonNode =
   let qName = if enName.len > 0: enName else: item.name
   let qBase = if enBaseType.len > 0: enBaseType else: item.baseType
   var queryObj = %*{
-    "status": {"option": "securable"},
+    "status": {"option": statusOption},
     "stats": [{"type": "and", "filters": []}],
   }
   if item.rarity == irUnique and qName.len > 0:
@@ -151,11 +175,19 @@ proc buildTradeQuery*(item: ParsedItem, enName = "", enBaseType = ""): JsonNode 
     queryObj["term"] = %qName
 
   if item.waystoneTier > 0:
-    queryObj["filters"] = %*{
-      "map_filters": {
-        "filters": {
-          "map_tier": {"min": item.waystoneTier}
-        }
+    if not queryObj.hasKey("filters"):
+      queryObj["filters"] = newJObject()
+    queryObj["filters"]["map_filters"] = %*{
+      "filters": {
+        "map_tier": {"min": item.waystoneTier}
+      }
+    }
+  if needsIlvlMinFilter(item):
+    if not queryObj.hasKey("filters"):
+      queryObj["filters"] = newJObject()
+    queryObj["filters"]["misc_filters"] = %*{
+      "filters": {
+        "ilvl": {"min": item.itemLevel}
       }
     }
   %*{
@@ -187,7 +219,7 @@ proc checkItemPrice*(item: ParsedItem, league: string, lang: string, tradeCookie
 
   let qName = if enName.len > 0: enName else: item.name
   let qBase = if enBaseType.len > 0: enBaseType else: item.baseType
-  let cacheKey = $item.rarity & "|" & qName & "|" & qBase & "|" & $item.waystoneTier & "|" & league
+  let cacheKey = $item.rarity & "|" & qName & "|" & qBase & "|" & $item.waystoneTier & "|" & $item.itemLevel & "|" & league
   let nowMs = nowEpochMs()
   if cacheKey in priceCache:
     let cached = priceCache[cacheKey]
@@ -200,14 +232,14 @@ proc checkItemPrice*(item: ParsedItem, league: string, lang: string, tradeCookie
     return
 
   let host = TradeSiteHost
-  let payload = $buildTradeQuery(item, qName, qBase)
   let path = TradeApiPrefix & "/search/poe2/" & encodeUrlComponent(league)
   var hdrs = "Content-Type: application/json\r\nAccept: application/json\r\n" & TradeEnHeaders
   if tradeCookie.len > 0:
     hdrs &= "Cookie: " & tradeCookie & "\r\n"
 
+  let payload = $buildTradeQuery(item, qName, qBase, "securable")
   tradeGate.recordHit(nowMs)
-  let resp = httpRequest("POST", host, path, hdrs, payload, 10000)
+  var resp = tradeHttpCall("POST", host, path, hdrs, payload, 10000'i32)
   tradeGate.syncFromHeaders(resp.headersRaw)
 
   if resp.error.len > 0:
@@ -221,14 +253,35 @@ proc checkItemPrice*(item: ParsedItem, league: string, lang: string, tradeCookie
     return
 
   try:
-    let j = parseJson(resp.body)
-    let searchId = if j.hasKey("id"): j["id"].getStr("") else: ""
-    let total = if j.hasKey("total"): j["total"].getInt(0) else: 0
+    var j = parseJson(resp.body)
+    var searchId = if j.hasKey("id"): j["id"].getStr("") else: ""
+    var total = if j.hasKey("total"): j["total"].getInt(0) else: 0
     var ids: seq[string]
     if j.hasKey("result") and j["result"].kind == JArray:
       for el in j["result"]:
         ids.add(el.getStr(""))
         if ids.len >= 30: break
+
+    # Fallback automático: sem anúncios Instant Buyout (securable) -> consulta venda presencial (online).
+    if ids.len == 0 and tradeGate.waitMs() <= MaxWaitMs:
+      let fbPayload = $buildTradeQuery(item, qName, qBase, "online")
+      tradeGate.recordHit()
+      let fbResp = tradeHttpCall("POST", host, path, hdrs, fbPayload, 10000'i32)
+      tradeGate.syncFromHeaders(fbResp.headersRaw)
+      if fbResp.error.len == 0 and fbResp.statusCode == 200:
+        let fbJ = parseJson(fbResp.body)
+        let fbTotal = if fbJ.hasKey("total"): fbJ["total"].getInt(0) else: 0
+        var fbIds: seq[string]
+        if fbJ.hasKey("result") and fbJ["result"].kind == JArray:
+          for el in fbJ["result"]:
+            fbIds.add(el.getStr(""))
+            if fbIds.len >= 30: break
+        if fbIds.len > 0:
+          j = fbJ
+          searchId = if fbJ.hasKey("id"): fbJ["id"].getStr("") else: ""
+          total = fbTotal
+          ids = fbIds
+          result.usedFallbackOnline = true
 
     result.source = host
     result.totalHits = total
@@ -241,7 +294,8 @@ proc checkItemPrice*(item: ParsedItem, league: string, lang: string, tradeCookie
     let w2 = tradeGate.waitMs()
     if w2 > MaxWaitMs:
       result.ok = true
-      result.summary = $total & " anúncios (fetch aguardando rate-limit)"
+      result.summary = $total & " anúncios (fetch aguardando rate-limit)" &
+        (if result.usedFallbackOnline: " (venda presencial)" else: "")
       return
 
     var fetchFailed = 0
@@ -257,7 +311,7 @@ proc checkItemPrice*(item: ParsedItem, league: string, lang: string, tradeCookie
       var fHdrs = "Accept: application/json\r\n" & TradeEnHeaders
       if tradeCookie.len > 0:
         fHdrs &= "Cookie: " & tradeCookie & "\r\n"
-      let fResp = httpRequest("GET", host, fetchPath, fHdrs, "", 10000)
+      let fResp = tradeHttpCall("GET", host, fetchPath, fHdrs, "", 10000'i32)
       tradeGate.syncFromHeaders(fResp.headersRaw)
       if fResp.statusCode != 200:
         fetchFailed = fResp.statusCode
@@ -280,13 +334,15 @@ proc checkItemPrice*(item: ParsedItem, league: string, lang: string, tradeCookie
       for ls in result.listings:
         raw.add(ListingPrice(amount: ls.amount, currency: ls.currency))
       result.estimate = estimatePrice(raw, rates)
-      result.summary = estimateSummary(result.estimate, total)
+      result.summary = estimateSummary(result.estimate, total) &
+        (if result.usedFallbackOnline: " (venda presencial)" else: "")
       priceCache[cacheKey] = (nowMs, result)
     elif fetchFailed != 0:
       result.error = "Fetch HTTP " & $fetchFailed
     else:
       result.ok = true
-      result.summary = $total & " anúncios encontrados"
+      result.summary = $total & " anúncios encontrados" &
+        (if result.usedFallbackOnline: " (venda presencial)" else: "")
       priceCache[cacheKey] = (nowMs, result)
   except CatchableError as e:
     result.error = "Falha ao ler JSON do trade: " & e.msg
@@ -474,7 +530,7 @@ proc fetchTradeStatsHost(host, path, cacheFile: string, forceRefresh = false): T
     except CatchableError:
       discard
 
-  let resp = httpRequest("GET", host, path, "Accept: application/json\r\n", "", 10000)
+  let resp = tradeHttpCall("GET", host, path, "Accept: application/json\r\n", "", 10000)
   if resp.error.len == 0 and resp.statusCode == 200 and resp.body.len > 10:
     result = parseStatsJsonIntoTable(resp.body)
     if result.len > 0:
@@ -527,7 +583,7 @@ proc parseItemModsForCustomSearch*(item: ParsedItem, statsPt, statsEn: Table[str
     if ln.strip().len > 0:
       result.add(resolveLine(ln, false))
 
-proc buildCustomTradeQuery*(item: ParsedItem, mods: seq[MatchedMod], pct: int, enName = "", enBaseType = ""): JsonNode =
+proc buildCustomTradeQuery*(item: ParsedItem, mods: seq[MatchedMod], pct: int, enName = "", enBaseType = "", statusOption = "securable"): JsonNode =
   ## Monta query oficial do Trade2 usando apenas mods selecionados com slider `pct` (ex.: 80%).
   let qName = if enName.len > 0: enName else: item.name
   let qBase = if enBaseType.len > 0: enBaseType else: item.baseType
@@ -543,7 +599,7 @@ proc buildCustomTradeQuery*(item: ParsedItem, mods: seq[MatchedMod], pct: int, e
     statFilters.add(f)
 
   var queryObj = %*{
-    "status": {"option": "securable"},
+    "status": {"option": statusOption},
     "stats": [{"type": "and", "filters": statFilters}]
   }
   if item.rarity == irUnique and qName.len > 0:
@@ -569,6 +625,10 @@ proc buildCustomTradeQuery*(item: ParsedItem, mods: seq[MatchedMod], pct: int, e
     if not queryObj.hasKey("filters"):
       queryObj["filters"] = newJObject()
     queryObj["filters"]["map_filters"] = %*{"filters": {"map_tier": {"min": item.waystoneTier}}}
+  if needsIlvlMinFilter(item):
+    if not queryObj.hasKey("filters"):
+      queryObj["filters"] = newJObject()
+    queryObj["filters"]["misc_filters"] = %*{"filters": {"ilvl": {"min": item.itemLevel}}}
 
   %*{"query": queryObj, "sort": {"price": "asc"}}
 
@@ -578,8 +638,9 @@ proc searchCustomTrade*(
   pct: int,
   league, tradeCookie: string,
   enName = "",
-  enBaseType = ""
-): tuple[ok: bool, searchUrl, summary, error: string, total: int, listings: seq[PriceListing]] =
+  enBaseType = "",
+  rates: Table[string, float] = initTable[string, float]()
+): tuple[ok: bool, searchUrl, summary, error: string, total: int, usedFallbackOnline: bool, estimate: PriceEstimate, listings: seq[PriceListing]] =
   if not item.valid:
     result.error = "Item inválido."
     return
@@ -588,14 +649,14 @@ proc searchCustomTrade*(
     result.error = "Limite do trade ativo — aguarde " & $((w + 999) div 1000) & "s."
     return
 
-  let payload = $buildCustomTradeQuery(item, mods, pct, enName, enBaseType)
+  let payload = $buildCustomTradeQuery(item, mods, pct, enName, enBaseType, "securable")
   let path = TradeApiPrefix & "/search/poe2/" & encodeUrlComponent(league)
   var hdrs = "Content-Type: application/json\r\nAccept: application/json\r\n" & TradeEnHeaders
   if tradeCookie.len > 0:
     hdrs &= "Cookie: " & tradeCookie & "\r\n"
 
   tradeGate.recordHit()
-  let resp = httpRequest("POST", TradeSiteHost, path, hdrs, payload, 10000)
+  let resp = tradeHttpCall("POST", TradeSiteHost, path, hdrs, payload, 10000'i32)
   tradeGate.syncFromHeaders(resp.headersRaw)
   if resp.error.len > 0:
     result.error = resp.error
@@ -608,18 +669,39 @@ proc searchCustomTrade*(
     return
 
   try:
-    let j = parseJson(resp.body)
-    let searchId = j{"id"}.getStr("")
+    var j = parseJson(resp.body)
+    var searchId = j{"id"}.getStr("")
     result.total = j{"total"}.getInt(0)
-    result.searchUrl = if searchId.len > 0:
-      TradeSiteOrigin & "/trade/search/poe2/" & encodeUrlComponent(league) & "/" & searchId
-    else:
-      TradeSiteOrigin & "/trade/search/poe2/" & encodeUrlComponent(league)
     var ids: seq[string]
     if j.hasKey("result") and j["result"].kind == JArray:
       for el in j["result"]:
         ids.add(el.getStr(""))
-        if ids.len >= 8: break
+        if ids.len >= 10: break
+
+    # Fallback automático: sem anúncios securable -> consulta online (venda presencial).
+    if ids.len == 0 and tradeGate.waitMs() <= MaxWaitMs:
+      let fbPayload = $buildCustomTradeQuery(item, mods, pct, enName, enBaseType, "online")
+      tradeGate.recordHit()
+      let fbResp = tradeHttpCall("POST", TradeSiteHost, path, hdrs, fbPayload, 10000'i32)
+      tradeGate.syncFromHeaders(fbResp.headersRaw)
+      if fbResp.error.len == 0 and fbResp.statusCode == 200:
+        let fbJ = parseJson(fbResp.body)
+        var fbIds: seq[string]
+        if fbJ.hasKey("result") and fbJ["result"].kind == JArray:
+          for el in fbJ["result"]:
+            fbIds.add(el.getStr(""))
+            if fbIds.len >= 10: break
+        if fbIds.len > 0:
+          j = fbJ
+          searchId = fbJ{"id"}.getStr("")
+          result.total = fbJ{"total"}.getInt(0)
+          ids = fbIds
+          result.usedFallbackOnline = true
+
+    result.searchUrl = if searchId.len > 0:
+      TradeSiteOrigin & "/trade/search/poe2/" & encodeUrlComponent(league) & "/" & searchId
+    else:
+      TradeSiteOrigin & "/trade/search/poe2/" & encodeUrlComponent(league)
     if ids.len == 0:
       result.ok = true
       result.summary = "0 anúncios encontrados"
@@ -627,14 +709,15 @@ proc searchCustomTrade*(
     let w2 = tradeGate.waitMs()
     if w2 > MaxWaitMs:
       result.ok = true
-      result.summary = $result.total & " anúncios (fetch aguardando rate-limit)"
+      result.summary = $result.total & " anúncios (fetch aguardando rate-limit)" &
+        (if result.usedFallbackOnline: " (venda presencial)" else: "")
       return
     tradeGate.recordHit()
     let fetchPath = TradeApiPrefix & "/fetch/" & ids.join(",") & "?query=" & searchId & "&realm=poe2"
     var fHdrs = "Accept: application/json\r\n" & TradeEnHeaders
     if tradeCookie.len > 0:
       fHdrs &= "Cookie: " & tradeCookie & "\r\n"
-    let fResp = httpRequest("GET", TradeSiteHost, fetchPath, fHdrs, "", 10000)
+    let fResp = tradeHttpCall("GET", TradeSiteHost, fetchPath, fHdrs, "", 10000'i32)
     tradeGate.syncFromHeaders(fResp.headersRaw)
     if fResp.statusCode == 200:
       let fj = parseJson(fResp.body)
@@ -650,8 +733,14 @@ proc searchCustomTrade*(
             result.listings.add(PriceListing(amount: amt, currency: cur, account: acc, whisper: wh))
     result.ok = true
     if result.listings.len > 0:
-      result.summary = $result.total & " anúncios · mín " & $result.listings[0].amount & " " & result.listings[0].currency
+      var raw: seq[ListingPrice]
+      for ls in result.listings:
+        raw.add(ListingPrice(amount: ls.amount, currency: ls.currency))
+      result.estimate = estimatePrice(raw, rates)
+      result.summary = estimateSummary(result.estimate, result.total) &
+        (if result.usedFallbackOnline: " (venda presencial)" else: "")
     else:
-      result.summary = $result.total & " anúncios encontrados"
+      result.summary = $result.total & " anúncios encontrados" &
+        (if result.usedFallbackOnline: " (venda presencial)" else: "")
   except CatchableError as e:
     result.error = "Erro JSON na busca detalhada: " & e.msg

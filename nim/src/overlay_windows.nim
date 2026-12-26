@@ -447,7 +447,7 @@ proc syncAllOverlaySizes*() =
       resizeWebView2(gOverlays[k].wv)
 
 proc updateOverlayHitTests*() =
-  for k in [ovTree, ovStash]:
+  for k in [ovTree, ovStash, ovScreenScan]:
     let sl = addr gOverlays[k]
     if sl.hwnd == nil or not sl.visible or sl.rects.len == 0: continue
     if gOvDragHwnd == sl.hwnd:
@@ -469,6 +469,21 @@ proc updateOverlayHitTests*() =
     if wantThrough != sl.clickThroughActive:
       setClickThrough(sl.hwnd, wantThrough)
       sl.clickThroughActive = wantThrough
+
+proc isCursorOverOverlayRects*(k: OverlayKind): bool =
+  let sl = addr gOverlays[k]
+  if sl.hwnd == nil or not sl.visible or sl.rects.len == 0:
+    return false
+  var pt: POINT
+  var rc: RECT
+  if GetCursorPos(addr pt) == 0 or GetWindowRect(sl.hwnd, addr rc) == 0:
+    return false
+  let lx = float(pt.x - rc.left)
+  let ly = float(pt.y - rc.top)
+  for r in sl.rects:
+    if lx >= r.x - 6.0 and lx <= r.x + r.w + 6.0 and ly >= r.y - 6.0 and ly <= r.y + r.h + 6.0:
+      return true
+  false
 
 proc startWindowDragEx*(hwnd: HWND, isOverlay = false, kind = ovLayouts) =
   if hwnd == nil: return

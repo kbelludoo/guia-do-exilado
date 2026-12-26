@@ -873,9 +873,12 @@ suite "Local Server Security (WebUI + OBS)":
       poll()
       sleep(5)
     try:
-      result = cli.recv(8192, timeout = 1500)
+      while true:
+        let chunk = cli.recv(16384, timeout = 500)
+        if chunk.len == 0: break
+        result.add(chunk)
     except CatchableError:
-      result = ""
+      discard
     cli.close()
 
   test "token, host and origin primitives":
@@ -951,7 +954,21 @@ suite "Local Server Security (WebUI + OBS)":
     let pageOk = rawHttp(srv.port,
       "GET /?t=" & srv.sessionToken & " HTTP/1.1\r\nHost: 127.0.0.1:" & $srv.port & "\r\n\r\n", poll)
     check "200 OK" in pageOk
-    check "__GUIA_TOKEN__" in pageOk
+    check ("/nim-bridge.js?t=" & srv.sessionToken) in pageOk or "__GUIA_TOKEN__" in pageOk
+    let bridgeNoTok = rawHttp(srv.port,
+      "GET /nim-bridge.js HTTP/1.1\r\nHost: 127.0.0.1:" & $srv.port & "\r\n\r\n", poll)
+    check "401" in bridgeNoTok
+    let bridgeOk = rawHttp(srv.port,
+      "GET /nim-bridge.js?t=" & srv.sessionToken & " HTTP/1.1\r\nHost: 127.0.0.1:" & $srv.port & "\r\n\r\n", poll)
+    check "200 OK" in bridgeOk
+    check "window.__GUIA_TOKEN__" in bridgeOk
+    check "X-Guia-Token" in bridgeOk
+    check "window.exilado = api" in bridgeOk
+    check "authWinOpen === false" in bridgeOk
+    let cspHtml = "<html><head><meta http-equiv=\"Content-Security-Policy\" content=\"script-src 'self'\"></head><body></body></html>"
+    let injected = injectBridgeScript(cspHtml, srv.sessionToken)
+    check ("<script src=\"/nim-bridge.js?t=" & srv.sessionToken & "\"></script>") in injected
+    check "<script>" notin injected
 
 suite "Castles (faction war backend)":
   # Fixture derived from the real public reply shape (verified 21/12/2026):

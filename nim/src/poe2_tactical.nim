@@ -6,7 +6,7 @@
 ## 5. Craft 2.0 Guide (Omens, Soul Cores, Runes, Vaal Odds) & Alva Currency Spread
 ## 6. Passive Session Telemetry (Client.txt only, 100% ToS-safe)
 
-import std/[json, strutils, math]
+import std/[json, strutils, math, os, tables]
 
 type
   ZoneSessionRecord* = object
@@ -34,6 +34,9 @@ type
     startCharLevel*: int
     lastCharLevel*: int
     recentZones*: seq[ZoneSessionRecord]
+    totalLootEx*: float
+    lastInvEx*: float
+    snapshotsCount*: int
 
   ModRule = object
     needle: string
@@ -96,6 +99,53 @@ const
       note: "Aumenta volume de drops."),
     ModRule(needle: "pack size", label: "Tamanho dos Packs", severity: "reward", profiles: "all",
       note: "Mais monstros = mais XP e currency."),
+    # PT-BR equivalents & Abyssal / Desecrated modifiers (0.2-0.4 / 1.0)
+    ModRule(needle: "reflet", label: "Reflect de Dano", severity: "brick", profiles: "all",
+      note: "Risco de morte instantânea ao atacar."),
+    ModRule(needle: "não podem regenerar", label: "Sem Regeneração (Vida/Mana)", severity: "brick", profiles: "all,life,es",
+      note: "Desliga regen de Vida/ES/Mana — exige leech ou frascos."),
+    ModRule(needle: "nao podem regenerar", label: "Sem Regeneração (Vida/Mana)", severity: "brick", profiles: "all,life,es",
+      note: "Desliga regen de Vida/ES/Mana — exige leech ou frascos."),
+    ModRule(needle: "sem regeneração", label: "Sem Regeneração", severity: "brick", profiles: "all,life,es",
+      note: "Sem recuperação passiva."),
+    ModRule(needle: "resistências máximas", label: "-Resistência Máxima", severity: "brick", profiles: "all",
+      note: "Aumenta drasticamente o dano elemental recebido."),
+    ModRule(needle: "fraqueza elemental", label: "Elemental Weakness", severity: "high", profiles: "all",
+      note: "Verifique se suas resistências estão com folga acima de 75%."),
+    ModRule(needle: "penetram", label: "Penetração Elemental", severity: "high", profiles: "all",
+      note: "Ignora parte do cap de resistência — letal em bosses."),
+    ModRule(needle: "golpe crítico", label: "Crítico + Dano Crítico", severity: "high", profiles: "all",
+      note: "Risco alto de one-shot com packs raros."),
+    ModRule(needle: "dano extra como", label: "Dano Extra Elemental/Caos", severity: "high", profiles: "all",
+      note: "Multiplica dano de projéteis e slams."),
+    ModRule(needle: "projéteis adicionais", label: "Projéteis Extras", severity: "high", profiles: "all",
+      note: "Muito perigoso em corredores (shotgun)."),
+    ModRule(needle: "menos recuperação", label: "Menos Recuperação", severity: "high", profiles: "life,es,minion",
+      note: "Reduz regen, leech e frascos."),
+    ModRule(needle: "menos armadura", label: "Menos Armour", severity: "medium", profiles: "armour",
+      note: "Enfraquece mitigação física."),
+    ModRule(needle: "menos evasão", label: "Menos Evasion", severity: "medium", profiles: "evasion",
+      note: "Aumenta chance de ser atingido."),
+    ModRule(needle: "menos escudo de energia", label: "Menos Energy Shield", severity: "high", profiles: "es",
+      note: "Reduz pool efetivo de ES."),
+    ModRule(needle: "envenenar ao acertar", label: "Veneno ao Acertar", severity: "medium", profiles: "all,es",
+      note: "Cuidado com Chaos Res baixa."),
+    ModRule(needle: "sangramento ao acertar", label: "Sangramento ao Acertar", severity: "medium", profiles: "all,evasion",
+      note: "Tenha charm/frasco contra bleed."),
+    ModRule(needle: "chão em chamas", label: "Chão em Chamas", severity: "medium", profiles: "es",
+      note: "Impede recarga de Energy Shield."),
+    ModRule(needle: "chão congelado", label: "Chão Congelado", severity: "medium", profiles: "all",
+      note: "Reduz velocidade de movimento."),
+    ModRule(needle: "desecrated", label: "Mod Desecrated (Abyss)", severity: "high", profiles: "all",
+      note: "Inimigos fortalecidos por Abyss — maior risco e drops melhores."),
+    ModRule(needle: "abyssal", label: "Abyssal (Rise of the Abyssals)", severity: "reward", profiles: "all",
+      note: "Adiciona fissuras e recompensas de Abyssal Jewels/Desecrated."),
+    ModRule(needle: "tamanho dos grupos", label: "Tamanho dos Packs", severity: "reward", profiles: "all",
+      note: "Mais monstros = mais XP e currency."),
+    ModRule(needle: "raridade de itens", label: "Raridade de Itens", severity: "reward", profiles: "all",
+      note: "Aumenta qualidade dos drops."),
+    ModRule(needle: "quantidade de itens", label: "Quantidade de Itens", severity: "reward", profiles: "all",
+      note: "Aumenta volume de drops."),
   ]
 
 proc extractPct(line, key: string): int =
@@ -130,32 +180,46 @@ proc analyzeWaystoneText*(rawText: string, profile = "all"): JsonNode =
   var rewardScore = 0
   var hasBrick = false
   var highCount = 0
+  var sectionIdx = 0
+  var explicitModCount = 0
 
   for rawLine in lines:
     let ln = rawLine.strip()
-    if ln.len == 0 or ln == "--------": continue
+    if ln.len == 0: continue
+    if ln == "--------":
+      inc sectionIdx
+      continue
     let low = ln.toLowerAscii()
-    if itemName.len == 0 and not low.startsWith("item class:") and not low.startsWith("rarity:"):
+    if itemName.len == 0 and not low.startsWith("item class:") and not low.startsWith("classe do item:") and
+       not low.startsWith("rarity:") and not low.startsWith("raridade:"):
       itemName = ln
-    if "item class: waystone" in low or low.startsWith("waystone tier:") or "waystone drop chance:" in low:
+    if "item class: waystone" in low or "classe do item: pedras de caminho" in low or
+       low.startsWith("waystone tier:") or low.startsWith("nível da pedra de caminho:") or
+       "waystone drop chance:" in low or "chance de queda de pedra" in low:
       isWaystone = true
-    if low.startsWith("waystone tier:"):
+    if low.startsWith("waystone tier:") or low.startsWith("nível da pedra de caminho:") or low.startsWith("nivel da pedra de caminho:"):
       let val = ln.split(':')[^1].strip().split(' ')[0]
       try: tier = parseInt(val) except ValueError: discard
-    elif "waystone drop chance:" in low:
-      wsDrop = extractPct(ln, "waystone drop chance")
-    elif "item rarity:" in low:
-      rarity = extractPct(ln, "item rarity")
-    elif "item quantity:" in low:
-      qty = extractPct(ln, "item quantity")
-    elif "monster pack size:" in low:
-      packSize = extractPct(ln, "monster pack size")
-    elif "delirious" in low and "%" in ln:
-      delirious = extractPct(ln, "delirious")
-    elif low == "corrupted":
+    elif "waystone drop chance:" in low or "chance de queda" in low:
+      wsDrop = extractPct(ln, if "waystone drop chance" in low: "waystone drop chance" else: "chance de queda")
+    elif "item rarity:" in low or "raridade de itens:" in low:
+      rarity = extractPct(ln, if "item rarity" in low: "item rarity" else: "raridade de itens")
+    elif "item quantity:" in low or "quantidade de itens:" in low:
+      qty = extractPct(ln, if "item quantity" in low: "item quantity" else: "quantidade de itens")
+    elif "monster pack size:" in low or "tamanho dos grupos:" in low:
+      packSize = extractPct(ln, if "monster pack size" in low: "monster pack size" else: "tamanho dos grupos")
+    elif ("delirious" in low or "delirante" in low) and "%" in ln:
+      delirious = extractPct(ln, if "delirious" in low: "delirious" else: "delirante")
+    elif low == "corrupted" or low == "corrompido" or low == "corrompida":
       corrupted = true
-    elif low == "mirrored":
+    elif low == "mirrored" or low == "espelhado" or low == "espelhada":
       mirrored = true
+    elif sectionIdx >= 2 and not low.startsWith("item level:") and not low.startsWith("nível do item:") and
+         not low.startsWith("nivel do item:") and not low.startsWith("requires:") and
+         not low.startsWith("requisitos:") and not low.startsWith("map tier:") and
+         not low.startsWith("note:") and not low.startsWith("nota:") and
+         not low.contains("right click") and not low.contains("clique direito"):
+      inc explicitModCount
 
     for rule in WaystoneRules:
       if rule.needle in low and rule.needle notin seenNeedles:
@@ -184,6 +248,9 @@ proc analyzeWaystoneText*(rawText: string, profile = "all"): JsonNode =
         break
 
   rewardScore += (rarity div 3) + (qty div 2) + packSize + (wsDrop div 5)
+  let tabletSlots = if explicitModCount >= 6: 3
+                    elif explicitModCount >= 3: 2
+                    else: 1
   let verdict = if hasBrick: "BRICK"
                 elif highCount >= 2 or dangerScore >= 40: "DANGER"
                 elif dangerScore >= 18: "CAUTION"
@@ -192,6 +259,7 @@ proc analyzeWaystoneText*(rawText: string, profile = "all"): JsonNode =
   %*{
     "ok": true,
     "isWaystone": isWaystone,
+    "isTablet": false,
     "name": if itemName.len > 0: itemName else: "Waystone",
     "profile": prof,
     "tier": tier,
@@ -202,9 +270,97 @@ proc analyzeWaystoneText*(rawText: string, profile = "all"): JsonNode =
     "delirious": delirious,
     "corrupted": corrupted,
     "mirrored": mirrored,
+    "explicitModCount": explicitModCount,
+    "tabletSlotsUnlocked": tabletSlots,
     "dangerScore": dangerScore,
     "rewardScore": rewardScore,
     "verdict": verdict,
+    "mods": modsArr,
+  }
+
+proc isTabletText*(rawText: string): bool =
+  let low = rawText.toLowerAscii()
+  ("precursor tablet" in low) or ("tabuleta precursora" in low) or
+    ("item class: tablet" in low) or ("classe do item: tabuleta" in low)
+
+proc analyzeTabletText*(rawText: string): JsonNode =
+  ## Analisador tático de Precursor Tablets (0.2-0.4 / 1.0): Breach, Ritual, Expedition,
+  ## Delirium, Abyss, Overseer e Irradiated. Retorna formato compatível com o painel `Alt+W`.
+  let lines = rawText.splitLines()
+  var name = ""
+  var tabletType = "Generic"
+  var uses = 0
+  var qty = 0
+  var rarity = 0
+  var packSize = 0
+  var score = 0
+  var modsArr = newJArray()
+
+  let lowAll = rawText.toLowerAscii()
+  if "breach" in lowAll or "fenda" in lowAll: tabletType = "Breach"
+  elif "ritual" in lowAll: tabletType = "Ritual"
+  elif "expedition" in lowAll or "expedição" in lowAll or "expedicao" in lowAll: tabletType = "Expedition"
+  elif "delirium" in lowAll or "delírio" in lowAll or "delirio" in lowAll: tabletType = "Delirium"
+  elif "abyss" in lowAll or "abismo" in lowAll: tabletType = "Abyss"
+  elif "overseer" in lowAll: tabletType = "Overseer"
+  elif "irradiated" in lowAll or "irradiad" in lowAll: tabletType = "Irradiated"
+
+  for rawLine in lines:
+    let ln = rawLine.strip()
+    if ln.len == 0 or ln == "--------": continue
+    let low = ln.toLowerAscii()
+    if name.len == 0 and not low.startsWith("item class:") and not low.startsWith("classe do item:") and
+       not low.startsWith("rarity:") and not low.startsWith("raridade:"):
+      name = ln
+    if "uses remaining:" in low or "usos restantes:" in low:
+      let p = ln.split(':')[^1].strip().split(' ')[0]
+      try: uses = parseInt(p) except ValueError: discard
+    elif "quantity of items" in low or "quantidade de itens" in low:
+      let v = extractPct(ln, if "quantity" in low: "quantity" else: "quantidade")
+      qty += v; score += v * 2
+      modsArr.add(%*{"text": ln, "label": "Quantidade", "severity": "reward", "affectsProfile": true, "note": "Escala drops do mapa."})
+    elif "rarity of items" in low or "raridade de itens" in low:
+      let v = extractPct(ln, if "rarity" in low: "rarity" else: "raridade")
+      rarity += v; score += v
+      modsArr.add(%*{"text": ln, "label": "Raridade", "severity": "reward", "affectsProfile": true, "note": "Escala qualidade de drops."})
+    elif "pack size" in low or "tamanho dos grupos" in low:
+      let v = extractPct(ln, if "pack size" in low: "pack size" else: "tamanho dos grupos")
+      packSize += v; score += v * 2
+      modsArr.add(%*{"text": ln, "label": "Pack Size", "severity": "reward", "affectsProfile": true, "note": "Mais monstros e XP."})
+    elif "additional" in low or "extra" in low or "adicional" in low or "adicionais" in low or "omen" in low or "defer" in low or "logbook" in low:
+      score += 18
+      modsArr.add(%*{"text": ln, "label": "Bônus " & tabletType, "severity": "reward", "affectsProfile": true, "note": "Escala recompensa da mecânica."})
+
+  if uses >= 8: score += 15
+  elif uses >= 4: score += 8
+  let tip = case tabletType
+    of "Ritual": "Priorize Omens de craft (Whittling/Erasure) e Audience with the King; use Defer se faltar Tribute."
+    of "Abyss": "Foque em mods Desecrated/Abyssal e Abyssal Jewels de alto tier."
+    of "Breach": "Otimize Pack Size e velocidade de clear para farmar Splinters e Xesht."
+    of "Expedition": "Use com Logbooks e priorize Dannig (troca) e Tujen (currency); evite Remnants brick."
+    of "Delirium": "Combina com Pack Size alto para maximizar Simulacrum Splinters."
+    of "Overseer": "Excelente em mapas de boss para sustento de Waystones T15/T16."
+    of "Irradiated": "+1 nível de área — ótimo para bases ilvl 82+ e XP endgame."
+    else: "Slot junto de Waystones com 3/6 mods para desbloquear até 3 slots de Tablet."
+
+  let verdict = if score >= 55: "PREMIUM"
+                elif score >= 25: "GOOD"
+                else: "NORMAL"
+  %*{
+    "ok": true,
+    "isWaystone": false,
+    "isTablet": true,
+    "name": if name.len > 0: name else: tabletType & " Precursor Tablet",
+    "tabletType": tabletType,
+    "usesRemaining": uses,
+    "quantity": qty,
+    "rarity": rarity,
+    "packSize": packSize,
+    "tabletScore": score,
+    "rewardScore": score,
+    "dangerScore": 0,
+    "verdict": verdict,
+    "tip": tip,
     "mods": modsArr,
   }
 
@@ -316,7 +472,38 @@ proc calcSpiritBudget*(req: JsonNode): JsonNode =
     "overBudget": freeSpirit < 0,
   }
 
-proc bossAlertForArea*(areaId: string): JsonNode =
+var
+  gAtlasMapsLoaded = false
+  gAtlasMapsById = initTable[string, tuple[name, boss: string]]()
+
+proc loadAtlasMaps*(repoRoot: string) =
+  if gAtlasMapsLoaded: return
+  if repoRoot.len == 0: return
+  for cand in [
+    repoRoot / "renderer" / "public" / "data" / "atlas-maps.json",
+    repoRoot / "dist" / "guia-do-exilado" / "browser" / "data" / "atlas-maps.json",
+  ]:
+    if fileExists(cand):
+      try:
+        let j = parseJson(readFile(cand))
+        let arr = j{"maps"}
+        if arr != nil and arr.kind == JArray:
+          for m in arr:
+            let id = m{"id"}.getStr("").strip().toLowerAscii()
+            let nm = m{"name"}.getStr(id).strip()
+            let bs = m{"boss"}.getStr("").strip()
+            if id.len > 0:
+              gAtlasMapsById[id] = (nm, bs)
+        gAtlasMapsLoaded = true
+        return
+      except CatchableError:
+        discard
+  gAtlasMapsLoaded = true
+
+proc atlasMapCount*(): int =
+  gAtlasMapsById.len
+
+proc bossAlertForArea*(areaId: string, repoRoot = ""): JsonNode =
   let a = areaId.strip().toLowerAscii()
   if a == "g1_12":
     return %*{
@@ -437,11 +624,110 @@ proc bossAlertForArea*(areaId: string): JsonNode =
       "mechanics": ["Ondas crescentes com Kosis/Omniphobia", "Cuidado com sobreposição de mods"],
       "rewards": ["Delirium Atlas points"]
     }
+  if "king_ritual" in a or "audience" in a:
+    return %*{
+      "hasAlert": true, "areaId": a, "bossName": "The King in the Mists (Ritual Pinnacle)",
+      "threatLevel": "PINNACLE", "recommendedRes": "Chaos 75% / Cold 75%+",
+      "mechanics": ["Debuff vermelho: pare de se mover; debuff roxo: continue se movendo", "Fase de labirinto com wisps — siga o caminho iluminado"],
+      "rewards": ["Ritual Atlas points", "Ingenuity / Omens raros"]
+    }
+  if "vaal_temple" in a or "atziri" in a:
+    return %*{
+      "hasAlert": true, "areaId": a, "bossName": "Atziri / Temple of Vaal (Fate of the Vaal)",
+      "threatLevel": "PINNACLE", "recommendedRes": "Fire / Lightning 75%+ / Chaos 75%",
+      "mechanics": ["Flameblasts duplos no chão — nunca fique no centro", "Fase de espelho/clones — não acerte o clone com espelho (reflect)"],
+      "rewards": ["Drops do Templo Vaal", "Salas corrompidas / Double Corrupt"]
+    }
+  if "abyss_pinnacle" in a or "abyssal_depths" in a:
+    return %*{
+      "hasAlert": true, "areaId": a, "bossName": "Abyssal Depths (Rise of the Abyssals)",
+      "threatLevel": "PINNACLE", "recommendedRes": "Chaos 75% / Phys mitigação alta",
+      "mechanics": ["Fissuras com ondas necromânticas — saia das linhas verdes no chão", "Priorize fechar as fissuras rapidamente"],
+      "rewards": ["Abyssal Atlas points", "Preserved Bones / Desecrated mods"]
+    }
+  if "stone_citadel" in a:
+    return %*{
+      "hasAlert": true, "areaId": a, "bossName": "Stone Citadel — Doryani (Uber)",
+      "threatLevel": "PINNACLE", "recommendedRes": "Tri-Elemental 75%+ / Chaos 75%",
+      "mechanics": ["Laser giratório central", "Fase meca com esferas elétricas e slam de fogo"],
+      "rewards": ["Ancient Crisis Fragment (Arbiter)"]
+    }
+  if "copper_citadel" in a:
+    return %*{
+      "hasAlert": true, "areaId": a, "bossName": "Copper Citadel — Jamanra (Uber)",
+      "threatLevel": "PINNACLE", "recommendedRes": "Lightning 75%+ / Phys alto",
+      "mechanics": ["Tempestade de areia: esconda-se atrás do escudo da Asala", "Pilares e lanças elétricas"],
+      "rewards": ["Faded Crisis Fragment (Arbiter)"]
+    }
+  if "iron_citadel" in a:
+    return %*{
+      "hasAlert": true, "areaId": a, "bossName": "Iron Citadel — Count Geonor (Uber)",
+      "threatLevel": "PINNACLE", "recommendedRes": "Cold 75%+ (max res ideal)",
+      "mechanics": ["Névoa com lobos e estocadas — circule sem parar"],
+      "rewards": ["Weathered Crisis Fragment (Arbiter)"]
+    }
+  if "tangmazu" in a:
+    return %*{
+      "hasAlert": true, "areaId": a, "bossName": "Tangmazu, the Raven Trickster (Delirium Pinnacle)",
+      "threatLevel": "PINNACLE", "recommendedRes": "Tri-Elemental 75%+ / Chaos 75%",
+      "mechanics": ["Ilusões e clones com dano explosivo", "Mantenha mobilidade constante no espelho"],
+      "rewards": ["Delirium Pinnacle drops / Raven's Reflection"]
+    }
+  if "kulemak" in a or "well_of_souls" in a:
+    return %*{
+      "hasAlert": true, "areaId": a, "bossName": "Vessel of Kulemak (Abyss Pinnacle)",
+      "threatLevel": "PINNACLE", "recommendedRes": "Chaos 75% / Phys alto",
+      "mechanics": ["Fissuras necromânticas e ondas de área amplas", "Priorize fechar os totens/fissuras"],
+      "rewards": ["Abyss Atlas points / Desecrated high-tier"]
+    }
+  if "zarokh" in a:
+    return %*{
+      "hasAlert": true, "areaId": a, "bossName": "Zarokh, the Temporal (Sekhemas Pinnacle)",
+      "threatLevel": "PINNACLE", "recommendedRes": "Honour Res 75% (Relics) / Cold-Lightning 75%",
+      "mechanics": ["Ampulhetas no chão — colete todas antes do fim do tempo", "Ataques temporais com telegraph longo"],
+      "rewards": ["4ª Ascendancy / Temporalis / Relíquias raras"]
+    }
+  if "trialmaster" in a:
+    return %*{
+      "hasAlert": true, "areaId": a, "bossName": "The Trialmaster (Trial of Chaos Pinnacle)",
+      "threatLevel": "PINNACLE", "recommendedRes": "Tri-Elemental 75%+ / Chaos 75%",
+      "mechanics": ["Pausa de tempo — saia da linha dos ataques", "Cuidado com mods acumulados de Ruin e Impending Doom"],
+      "rewards": ["4ª Ascendancy / Adorned / Soul Cores raros"]
+    }
+
+  # Lookup dinâmico em atlas-maps.json (97 mapas do Atlas PoE 2)
+  if repoRoot.len > 0:
+    loadAtlasMaps(repoRoot)
+  if gAtlasMapsById.len > 0:
+    var normId = a.replace("_", "").replace("map", "").strip()
+    var hitKey = ""
+    if gAtlasMapsById.hasKey(a):
+      hitKey = a
+    elif gAtlasMapsById.hasKey(normId):
+      hitKey = normId
+    else:
+      for k, _ in gAtlasMapsById:
+        if k.len >= 5 and k in normId:
+          hitKey = k
+          break
+    if hitKey.len > 0:
+      let entry = gAtlasMapsById[hitKey]
+      let bLabel = if entry.boss.len > 0: entry.boss else: "Boss do Mapa"
+      return %*{
+        "hasAlert": true,
+        "areaId": a,
+        "bossName": entry.name & " — " & bLabel,
+        "threatLevel": "MEDIUM",
+        "recommendedRes": "Cap Elemental 75% / Chaos positiva",
+        "mechanics": ["Derrotar o boss conclui o mapa no Atlas 1.0", "Use Alt+W na Waystone antes de abrir"],
+        "rewards": ["Conclusão do mapa", "Drops de Waystone / Precursor Tablet"]
+      }
+
   %*{"hasAlert": false, "areaId": a}
 
 proc allBossAlertsJson*(): JsonNode =
   result = newJArray()
-  for id in ["g1_12", "g1_13_2", "g1_15", "g2_2", "g2_7", "g2_12", "g2_13", "g3_7", "g3_10_airlock", "g3_14", "g3_17", "g4_11_2", "g_endgame_town", "arbiter", "xesht", "olroth", "simulacrum"]:
+  for id in ["g1_12", "g1_13_2", "g1_15", "g2_2", "g2_7", "g2_12", "g2_13", "g3_7", "g3_10_airlock", "g3_14", "g3_17", "g4_11_2", "g_endgame_town", "arbiter", "xesht", "olroth", "simulacrum", "king_ritual", "vaal_temple", "abyss_pinnacle", "stone_citadel", "copper_citadel", "iron_citadel", "tangmazu", "kulemak", "zarokh", "trialmaster"]:
     result.add(bossAlertForArea(id))
 
 proc getCraft2GuideJson*(): JsonNode =
@@ -471,6 +757,24 @@ proc getCraft2GuideJson*(): JsonNode =
       {"outcome": "Implicit Corrupted (Enchant)", "chance": "~25%", "note": "Pode dar socket extra, +1 level ou resistência."},
       {"outcome": "Reroll de magnitude (Sanctified/Overroll)", "chance": "~25%", "note": "Pode escalar até ~1.22x ou reduzir valores."},
       {"outcome": "Brick (re-roll raro aleatório)", "chance": "~25%", "note": "Perde os mods originais em um raro aleatório."},
+    ],
+    "desecrated": [
+      {"name": "Omen of Abyssal Echoes", "use": "Permite re-rolar as opções de revelação de um mod Desecrated."},
+      {"name": "Preserved Rib / Collarbone / Jawbone", "use": "Aplica mod Desecrated de Abyss em armadura/acessório/arma."},
+      {"name": "Bloodmarked Mods", "use": "Mods especiais de alto tier vindos de encontros endgame (use com cautela em craft)."},
+    ],
+    "expeditionVendors": [
+      {"name": "Gwennen", "focus": "Armas e Quivers (Broken Circle Artifacts)", "tip": "Procure Phys% alto, flat phys ou +5/+6 spell skill levels."},
+      {"name": "Rog", "focus": "Armaduras e Shields (Order Artifacts)", "tip": "Excelente para bases ES/Armour altas e upgrades progressivos."},
+      {"name": "Tujen", "focus": "Joias e Currency (Black Scythe Artifacts)", "tip": "Melhor fonte de currency e anéis/amuletos com espírito/resistências."},
+      {"name": "Dannig", "focus": "Troca de artefatos e Logbooks (Sun Artifacts)", "tip": "Troque excedentes por Black Scythe e compre Expedition Logbooks."},
+    ],
+    "expeditionBrickRemnants": [
+      "Monsters are Immune to <seu elemento/tipo de dano>",
+      "Monsters Cull players below 20% Life",
+      "Hits cannot be Evaded / Crits bypass Resistances",
+      "Monsters steal Frenzy/Power/Endurance Charges & regenerate huge Life",
+      "All Damage from Hits inflicts Poison/Bleed + extra Chaos Damage",
     ]
   }
 
@@ -552,7 +856,17 @@ proc onDeath*(t: var SessionTelemetry) =
   inc t.deaths
   inc t.currentZoneDeaths
 
-proc toJson*(t: SessionTelemetry, nowMs: uint64): JsonNode =
+proc recordLootSnapshot*(t: var SessionTelemetry, invTotalEx: float) =
+  ## Registra o valor total do inventário (12x5) usando o primeiro snapshot como baseline
+  ## e somando apenas deltas positivos nos snapshots seguintes (0.0 zera após stash).
+  if invTotalEx < 0.0:
+    return
+  if t.snapshotsCount > 0 and invTotalEx > t.lastInvEx:
+    t.totalLootEx += (invTotalEx - t.lastInvEx)
+  t.lastInvEx = invTotalEx
+  inc t.snapshotsCount
+
+proc toJson*(t: SessionTelemetry, nowMs: uint64, divRate = 120.0): JsonNode =
   let liveElapsed = if t.currentZoneId.len > 0 and nowMs >= t.currentZoneStartMs: nowMs - t.currentZoneStartMs else: 0'u64
   let totalCombatMs = t.combatMs + (if not t.currentZoneIsTown: liveElapsed else: 0'u64)
   let totalTownMs = t.townMs + (if t.currentZoneIsTown: liveElapsed else: 0'u64)
@@ -560,6 +874,10 @@ proc toJson*(t: SessionTelemetry, nowMs: uint64): JsonNode =
   let sessionHrs = float(sessionMs) / 3_600_000.0
   let mapsPerHr = if sessionHrs > 0.01: float(t.mapsCompleted) / sessionHrs else: 0.0
   let avgMapSec = if t.mapsCompleted > 0: (float(t.combatMs) / 1000.0) / float(t.mapsCompleted) else: 0.0
+  let effDiv = if divRate > 1.0: divRate else: 120.0
+  let exPerHr = if sessionHrs > 0.001: t.totalLootEx / sessionHrs else: 0.0
+  let divPerHr = exPerHr / effDiv
+  let exPerMap = if t.mapsCompleted > 0: t.totalLootEx / float(t.mapsCompleted) else: t.totalLootEx
 
   var recArr = newJArray()
   for r in t.recentZones:
@@ -585,5 +903,11 @@ proc toJson*(t: SessionTelemetry, nowMs: uint64): JsonNode =
     "avgMapSec": round(avgMapSec * 10.0) / 10.0,
     "deaths": t.deaths,
     "levelsGained": t.levelsGained,
+    "totalLootEx": round(t.totalLootEx * 100.0) / 100.0,
+    "lastInvEx": round(t.lastInvEx * 100.0) / 100.0,
+    "snapshotsCount": t.snapshotsCount,
+    "exPerMap": round(exPerMap * 10.0) / 10.0,
+    "exPerHour": round(exPerHr * 10.0) / 10.0,
+    "divPerHour": round(divPerHr * 100.0) / 100.0,
     "recentZones": recArr,
   }

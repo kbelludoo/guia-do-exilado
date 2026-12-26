@@ -1,9 +1,9 @@
 ## Parity integration tests covering EventBus, Zoom, all 16 OverlayKinds,
 ## LootFilter editor, Follow stage updates, Files export, and IPC endpoints.
 
-import std/[unittest, json, os, strutils, net, base64]
+import std/[unittest, json, os, strutils, net, base64, times, atomics]
 import ../src/[win32, overlay_windows, lootfilter, ipc_handlers, overlay_ui, config, tree_overlay, obs_server, pob_lua_host, live_search, trade_auth, trade_client]
-import ../src/[inflate_pure, lua_table, pob_build_xml, poe2_tactical, page_scraper, pob_evaluator, updater]
+import ../src/[inflate_pure, lua_table, pob_build_xml, poe2_tactical, page_scraper, pob_evaluator, updater, client_log, screen_scan_ui, item_parser, webui_server]
 
 suite "Proportional Zoom & Overlay Specs (16 secondary overlays)":
   test "overlayZoom matches main/src/windowing/zoom.cjs formula":
@@ -329,6 +329,8 @@ suite "Hidden WebView2 Page Scraper (URL guard & DOM extraction)":
     check vault.sourceKind == "PoE-Vault"
     check vault.nodes.len == 5
 
+var gTestAsyncPostCalls: Atomic[int]
+
 suite "Final 4 Polish Items (PoB Evaluator, Live Timers, Updater)":
   test "evaluateMetricsPresentation computes verdicts and enforces CAP_LOST & NOT_VIABLE guardrails":
     let item = %*{"name": "Fast Boots", "base_name": "Wrapped Sandals", "rarity": "RARE", "type": "Boots"}
@@ -445,3 +447,290 @@ suite "Final 4 Polish Items (PoB Evaluator, Live Timers, Updater)":
     check not fBody["ok"].getBool()
     check fBody["status"].getInt() == 429
     check fBody["retry"].getInt() >= 1
+
+  test "IPC /api/screen/calibrate, /api/screen/pin, /api/poe2/tablet and /api/poe2/waystone contracts":
+    var st = OverlayState(
+      cfg: AppConfig(league: "Standard", lang: "pt"),
+      obsPort: 0,
+      treePlan: defaultTreePlan(),
+    )
+    # Calibrate with out-of-bounds offsets -> clamped to [-200, 200] & persisted
+    let calRes = handleIpcRequest("POST", "/api/screen/calibrate",
+      """{"invDx":12,"invDy":-8,"ritDx":250,"ritDy":-300}""", st, nil)
+    check calRes.handled
+    let calJ = parseJson(calRes.body)
+    check calJ["ok"].getBool()
+    check calJ["calib"]["invDx"].getInt() == 12
+    check calJ["calib"]["invDy"].getInt() == -8
+    check calJ["calib"]["ritDx"].getInt() == 200
+    check calJ["calib"]["ritDy"].getInt() == -200
+    check calJ["calib"]["ritRect"]["cols"].getInt() == 12
+    check calJ["calib"]["ritRect"]["rows"].getInt() == 10
+    check fileExists(appDataDir() / "scan_calib.json")
+
+    # Invalid JSON must not crash
+    let calBad = handleIpcRequest("POST", "/api/screen/calibrate", """{not-json""", st, nil)
+    check calBad.handled and parseJson(calBad.body)["ok"].getBool()
+
+    # Reset restores 0,0,0,0
+    let calRst = handleIpcRequest("POST", "/api/screen/calibrate", """{"reset":true}""", st, nil)
+    check calRst.handled
+    let rstJ = parseJson(calRst.body)
+    check rstJ["calib"]["invDx"].getInt() == 0 and rstJ["calib"]["ritDy"].getInt() == 0
+
+    # Pin toggle
+    let pOn = handleIpcRequest("POST", "/api/screen/pin", """{"pinned":true}""", st, nil)
+    check pOn.handled and parseJson(pOn.body)["pinned"].getBool()
+    let pOff = handleIpcRequest("POST", "/api/screen/pin", """{"pinned":false}""", st, nil)
+    check pOff.handled and not parseJson(pOff.body)["pinned"].getBool()
+
+    # Tablet endpoint & auto-route via /api/poe2/waystone
+    let tabJson = $(%*{"text": "Item Class: Tablet\nRarity: Magic\nRitual Precursor Tablet\n--------\nUses Remaining: 10\n--------\n+20% Quantity of Items\n+15% Monster Pack Size\nAdditional Omen"})
+    let tabRes = handleIpcRequest("POST", "/api/poe2/tablet", tabJson, st, nil)
+    check tabRes.handled
+    let tabBody = parseJson(tabRes.body)
+    check tabBody["isTablet"].getBool()
+    check tabBody["tabletType"].getStr() == "Ritual"
+    check tabBody["verdict"].getStr() == "PREMIUM"
+
+    let wsAutoTab = handleIpcRequest("POST", "/api/poe2/waystone", tabJson, st, nil)
+    check wsAutoTab.handled and parseJson(wsAutoTab.body)["isTablet"].getBool()
+
+    let wsPt = $(%*{"text": "Classe do Item: Pedras de Caminho\nRaridade: Raro\n--------\nNível da Pedra de Caminho: 14\n--------\nOs monstros refletem dano\nMod 2\nMod 3\n"})
+    let wsRes = handleIpcRequest("POST", "/api/poe2/waystone", wsPt, st, nil)
+    check wsRes.handled
+    let wsBody = parseJson(wsRes.body)
+    check wsBody["isWaystone"].getBool()
+    check wsBody["verdict"].getStr() == "BRICK"
+    check wsBody["tabletSlotsUnlocked"].getInt() == 2
+
+    # Trade Whisper Companion IPC + Craft Inspector + Patrimony Div/h
+    gTradeWhispers.setLen(0)
+    let evW = LogEvent(
+      kind: leWhisperIn, character: "TestBuyer",
+      tradeItem: "Dusk Band", tradePrice: "2 divine", tradeLeague: "Standard",
+      stashTab: "Sell", stashLeft: 4, stashTop: 2, whisperText: "Hi buy"
+    )
+    check onClientTradeEvent(evW)
+    let wList = handleIpcRequest("GET", "/api/trade/whispers", "", st, nil)
+    check wList.handled and parseJson(wList.body)["whispers"].len == 1
+    let wId = parseJson(wList.body)["whispers"][0]["id"].getInt()
+    # Test all 6 explicit 1-click actions + invalid action + empty buyer + CR/LF / injection blocking
+    for actPair in [
+      ("invite", "/invite TestBuyer"),
+      ("trade", "/tradewith TestBuyer"),
+      ("wait", "@TestBuyer 1 min, estou em mapa/boss!"),
+      ("thanks", "@TestBuyer ty, bom jogo!"),
+      ("kick", "/kick TestBuyer")
+    ]:
+      let wr = handleIpcRequest("POST", "/api/trade/whisper-action", $(%*{"id": wId, "action": actPair[0]}), st, nil)
+      check wr.handled
+      let wj = parseJson(wr.body)
+      check wj["ok"].getBool()
+      check wj["command"].getStr() == actPair[1]
+      check '\r' notin wj["command"].getStr() and '\n' notin wj["command"].getStr()
+    check gTradeWhispers.len == 0 # kick removed whisper
+
+    check onClientTradeEvent(evW)
+    let wId2 = parseJson(handleIpcRequest("GET", "/api/trade/whispers", "", st, nil).body)["whispers"][0]["id"].getInt()
+    let wBadAct = handleIpcRequest("POST", "/api/trade/whisper-action", $(%*{"id": wId2, "action": "auto_spam"}), st, nil)
+    check wBadAct.handled and not parseJson(wBadAct.body)["ok"].getBool()
+    let wEmpty = handleIpcRequest("POST", "/api/trade/whisper-action", $(%*{"action": "invite", "buyer": ""}), st, nil)
+    check wEmpty.handled and not parseJson(wEmpty.body)["ok"].getBool()
+    for badBuyer in ["Buyer\n/kick all", "Bad\r\n@x", "/destroy", "A B", "Semi;colon", "At@sign"]:
+      let wb = handleIpcRequest("POST", "/api/trade/whisper-action", $(%*{"action": "invite", "buyer": badBuyer}), st, nil)
+      check wb.handled and not parseJson(wb.body)["ok"].getBool()
+    let wDis = handleIpcRequest("POST", "/api/trade/whisper-action", $(%*{"id": wId2, "action": "dismiss"}), st, nil)
+    check wDis.handled and parseJson(wDis.body)["ok"].getBool()
+    check gTradeWhispers.len == 0
+
+    let patSnap = handleIpcRequest("POST", "/api/patrimony/snapshot", """{"exalted":240}""", st, nil)
+    check patSnap.handled and parseJson(patSnap.body)["ok"].getBool()
+    let patSt = handleIpcRequest("GET", "/api/patrimony/state", "", st, nil)
+    check patSt.handled and parseJson(patSt.body)["lastInvEx"].getFloat() >= 240.0
+
+    var stRepo = st
+    stRepo.repoRoot = currentSourcePath().parentDir().parentDir().parentDir()
+    let ciRes = handleIpcRequest("POST", "/api/poe2/craft-inspect",
+      $(%*{"text": "Item Class: Rings\nRarity: Rare\nCoil\nAmethyst Ring\n--------\nItem Level: 75\n--------\n+110 to maximum Life\n+7 to Strength\n"}),
+      stRepo, nil)
+    check ciRes.handled and parseJson(ciRes.body)["ok"].getBool()
+    check parseJson(ciRes.body)["craft"]["whittlingNote"].getStr().len > 0
+
+  test "ScreenScanHtmlPage has zero innerHTML, uses textContent/createTextNode and allowlists tone":
+    check "innerHTML" notin ScreenScanHtmlPage
+    check "outerHTML" notin ScreenScanHtmlPage
+    check "document.write" notin ScreenScanHtmlPage
+    check "['good', 'warn', 'danger'].includes(it.tone)" in ScreenScanHtmlPage
+    check "createTextNode(w.buyer || '')" in ScreenScanHtmlPage
+    check "bPs.textContent = ps" in ScreenScanHtmlPage
+    check "spSlug.textContent = String(d.craft.slug || '')" in ScreenScanHtmlPage
+    check "wsp.textContent = 'Whittling" in ScreenScanHtmlPage
+
+  test "startQuickCtrlCPriceAsync is non-blocking, coalesces concurrent calls, delivers via poll and shuts down cleanly":
+    gTestAsyncPostCalls.store(0)
+    tradeGate = RateGate(rules: @[RateRule(maxHits: 20, periodSec: 10)])
+    tradeHttpOverride = proc(meth, host, path, headers, body: string, timeoutMs: int32): HttpResponse {.gcsafe.} =
+      if meth == "POST":
+        discard gTestAsyncPostCalls.fetchAdd(1)
+        sleep(60)
+        return HttpResponse(statusCode: 200, body: """{"id":"async1","total":3,"result":["x1","x2","x3"]}""")
+      return HttpResponse(statusCode: 200, body: """{"result":[
+        {"listing":{"price":{"amount":20,"currency":"exalted"},"account":{"name":"s1"}}},
+        {"listing":{"price":{"amount":22,"currency":"exalted"},"account":{"name":"s2"}}},
+        {"listing":{"price":{"amount":24,"currency":"exalted"},"account":{"name":"s3"}}}
+      ]}""")
+    defer:
+      shutdownAsyncQuickPrice()
+      tradeHttpOverride = nil
+
+    gEventLog.setLen(0)
+    gEventSeq = 0
+    var st = OverlayState(
+      cfg: AppConfig(league: "Standard", lang: "en"),
+      obsPort: 0,
+      treePlan: defaultTreePlan(),
+      repoRoot: currentSourcePath().parentDir().parentDir().parentDir()
+    )
+    let rawRing = "Item Class: Rings\nRarity: Rare\nAsync Coil\nAmethyst Ring\n--------\nItem Level: 75\n--------\n+110 to maximum Life\n+7 to Strength\n"
+    let it = parseItemText(rawRing)
+    check it.valid
+
+    let t0 = epochTime()
+    startQuickCtrlCPriceAsync(st, it, 200, 200)
+    let dispatchMs = (epochTime() - t0) * 1000.0
+    echo "    [METRIC] async_ctrlc_dispatch_ms=", formatFloat(dispatchMs, ffDecimal, 3)
+    check dispatchMs < 50.0 # returns immediately despite 60ms HTTP mock delay
+    check isAsyncQuickPriceBusy()
+    # Immediate preview event must have loading=true and craft data
+    check gEventLog.len >= 1
+    let previewJ = parseJson(gEventLog[^1].payloadJson)
+    check previewJ["loading"].getBool(false)
+    check previewJ["craft"]["ok"].getBool(false)
+
+    # Concurrent call while busy must NOT spawn a second HTTP request
+    let beforeConcurrent = gTestAsyncPostCalls.load()
+    startQuickCtrlCPriceAsync(st, it, 210, 210)
+    sleep(180)
+    var waited = 0
+    while isAsyncQuickPriceBusy() and waited < 20:
+      sleep(20)
+      inc waited
+    check not isAsyncQuickPriceBusy()
+    check gTestAsyncPostCalls.load() == 1
+    echo "    [METRIC] async_ctrlc_post_calls=", gTestAsyncPostCalls.load(), " before_concurrent=", beforeConcurrent
+
+    pollAsyncQuickPrice()
+    var sawFinal = false
+    for ev in gEventLog:
+      if ev.channel == "screen:quick-price":
+        let pj = parseJson(ev.payloadJson)
+        if not pj["loading"].getBool(true) and pj["ok"].getBool(false):
+          sawFinal = true
+          check pj["craft"]["ok"].getBool(false)
+          check pj["label"].getStr("").len > 0
+    check sawFinal
+    shutdownAsyncQuickPrice()
+    check not isAsyncQuickPriceBusy()
+
+  test "trade_auth cookie builder, WebView2 probe parser, auth-status fields and login polling bridge":
+    let ck = buildAuthCookieHeader(@[
+      ("other", "123"),
+      ("POESESSID", "sess_abc123456"),
+      ("poesessid", "duplicate_ignored"),
+      ("cf_clearance", "cf_tok_xyz"),
+      ("__cf_bm", "bm_tok_999"),
+      ("analytics", "drop_me")
+    ])
+    check ck.sess == "sess_abc123456"
+    check ck.cf == "cf_tok_xyz"
+    check "POESESSID=sess_abc123456" in ck.header
+    check "cf_clearance=cf_tok_xyz" in ck.header
+    check "__cf_bm=bm_tok_999" in ck.header
+    check "duplicate_ignored" notin ck.header
+    check "other=" notin ck.header
+    check "analytics=" notin ck.header
+
+    let pLogin = parseWebViewAuthProbe("""{"host":"pathofexile2.com","path":"/login","state":"","account":""}""")
+    check pLogin.ok and pLogin.onSite and pLogin.onLogin and not pLogin.verified
+
+    let pOkDouble = parseWebViewAuthProbe(""""{\"host\":\"pathofexile2.com\",\"path\":\"/trade/search/poe2/Standard\",\"state\":\"ok\",\"account\":\"\"}"""")
+    check pOkDouble.ok and pOkDouble.onSite and not pOkDouble.onLogin and pOkDouble.verified
+
+    let pMyAcc = parseWebViewAuthProbe("""{"host":"www.pathofexile2.com","path":"/my-account/overview","state":"pending","account":"kbellu-1234"}""")
+    check pMyAcc.ok and pMyAcc.onSite and pMyAcc.onMyAccount and pMyAcc.account == "kbellu-1234"
+
+    let pUnauth = parseWebViewAuthProbe("""{"host":"pathofexile2.com","path":"/trade","state":"unauth","account":""}""")
+    check pUnauth.ok and pUnauth.onSite and not pUnauth.verified and pUnauth.state == "unauth"
+
+    check not parseWebViewAuthProbe("null").ok
+    check not parseWebViewAuthProbe("{bad-json").ok
+
+    var st = OverlayState(
+      cfg: AppConfig(league: "Standard", lang: "pt"),
+      obsPort: 0,
+      treePlan: defaultTreePlan()
+    )
+    gAuthOpen = true
+    gAuthLastVerifyStatus = "waiting_login"
+    defer:
+      gAuthOpen = false
+      gAuthLastVerifyStatus = ""
+    let asRes = handleIpcRequest("GET", "/api/trade/auth-status", "", st, nil)
+    check asRes.handled
+    let asJ = parseJson(asRes.body)
+    check asJ["ok"].getBool()
+    check asJ["authWinOpen"].getBool()
+    check asJ["verifyStatus"].getStr() == "waiting_login"
+    check asJ["data"]["authWinOpen"].getBool()
+    check asJ["data"]["verifyStatus"].getStr() == "waiting_login"
+
+    check "/api/trade/auth-status" in NimBridgeJs
+    check "authWinOpen === false" in NimBridgeJs
+    check "st.data.loggedIn" in NimBridgeJs
+
+    # Verify DPAPI reload policy across HTTP 200 / 401 / 302 / 403 / 503 / 0 (timeout) + Origin/Referer headers
+    var mockCode = 200
+    var sawOrigin = false
+    var sawReferer = false
+    var sawIgnorePath = false
+    authHttpOverride = proc(meth, host, path, headers, body: string, timeoutMs: int32): HttpResponse =
+      sawIgnorePath = (path == "/api/trade/ignore")
+      sawOrigin = ("Origin: https://pathofexile2.com" in headers)
+      sawReferer = ("Referer: https://pathofexile2.com/trade" in headers)
+      HttpResponse(statusCode: mockCode, body: if mockCode == 200: "[]" else: "")
+    defer:
+      authHttpOverride = nil
+      gAuthLoggedIn = false
+      gAuthCookieHeader = ""
+      gAuthAccount = ""
+      gAuthLastVerifyStatus = ""
+
+    let fakeCk = "POESESSID=fake_sess_123456; cf_clearance=fake_cf"
+    mockCode = 200
+    applyLoadedTradeAuth(fakeCk, "")
+    check sawIgnorePath and sawOrigin and sawReferer
+    check gAuthLoggedIn and gAuthCookieHeader == fakeCk and gAuthLastVerifyStatus == "verified_http"
+
+    mockCode = 403
+    applyLoadedTradeAuth(fakeCk, "")
+    check gAuthLoggedIn and gAuthCookieHeader == fakeCk and gAuthLastVerifyStatus == "kept_http_403"
+
+    mockCode = 503
+    applyLoadedTradeAuth(fakeCk, "")
+    check gAuthLoggedIn and gAuthCookieHeader == fakeCk and gAuthLastVerifyStatus == "kept_http_503"
+
+    mockCode = 0
+    applyLoadedTradeAuth(fakeCk, "")
+    check gAuthLoggedIn and gAuthCookieHeader == fakeCk and gAuthLastVerifyStatus == "kept_http_0"
+
+    mockCode = 401
+    applyLoadedTradeAuth(fakeCk, "")
+    check (not gAuthLoggedIn) and gAuthCookieHeader == "" and gAuthLastVerifyStatus == "expired_401"
+
+    mockCode = 302
+    applyLoadedTradeAuth(fakeCk, "")
+    check (not gAuthLoggedIn) and gAuthCookieHeader == "" and gAuthLastVerifyStatus == "expired_302"
+
+    applyLoadedTradeAuth("other=1", "")
+    check (not gAuthLoggedIn) and gAuthLastVerifyStatus == "no_cookie"

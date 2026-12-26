@@ -10,6 +10,10 @@ type
     leLevel
     leDeath
     leLogin
+    leWhisperIn
+    leWhisperOut
+    leAreaJoin
+    leAreaLeave
 
   LogEvent* = object
     kind*: LogEventKind
@@ -21,6 +25,13 @@ type
     className*: string
     level*: int
     initial*: bool
+    whisperText*: string
+    tradeItem*: string
+    tradePrice*: string
+    tradeLeague*: string
+    stashTab*: string
+    stashLeft*: int
+    stashTop*: int
 
   LogWatcher* = object
     filePath*: string
@@ -72,6 +83,66 @@ proc parseDigitsPrefix(s: string): int =
   try: parseInt(s[0 ..< i])
   except CatchableError: -1
 
+proc parseTradeWhisperFields(ev: var LogEvent, msg: string) =
+  ## Extrai item, preço, liga, aba do baú e coordenadas (left, top) de whispers oficiais EN/PT-BR.
+  let low = msg.toLowerAscii()
+  var body = ""
+  var isPt = false
+  if "i would like to buy your " in low:
+    body = msg[low.find("i would like to buy your ") + "i would like to buy your ".len .. ^1]
+  elif "eu gostaria de comprar o seu item " in low:
+    body = msg[low.find("eu gostaria de comprar o seu item ") + "eu gostaria de comprar o seu item ".len .. ^1]
+    isPt = true
+  elif "gostaria de comprar " in low:
+    body = msg[low.find("gostaria de comprar ") + "gostaria de comprar ".len .. ^1]
+    isPt = true
+  else:
+    return
+
+  let pMarker = if isPt: " listado por " else: " listed for "
+  let lMarker = if isPt: " na liga " else: " in "
+  let pm = body.toLowerAscii().find(pMarker)
+  if pm <= 0:
+    return
+  ev.tradeItem = body[0 ..< pm].strip()
+  let afterPrice = body[pm + pMarker.len .. ^1]
+  let lm = afterPrice.toLowerAscii().find(lMarker)
+  if lm <= 0:
+    ev.tradePrice = afterPrice.strip()
+    return
+  ev.tradePrice = afterPrice[0 ..< lm].strip()
+  let afterLeague = afterPrice[lm + lMarker.len .. ^1]
+  let paren = afterLeague.find(" (")
+  if paren < 0:
+    ev.tradeLeague = afterLeague.strip()
+    return
+  ev.tradeLeague = afterLeague[0 ..< paren].strip()
+  let meta = afterLeague[paren + 2 .. ^1]
+  let q1 = meta.find('"')
+  if q1 >= 0:
+    let q2 = meta.find('"', q1 + 1)
+    if q2 > q1:
+      ev.stashTab = meta[q1 + 1 ..< q2]
+  let metaLow = meta.toLowerAscii()
+  let leftKey = if isPt: "esquerda " else: "left "
+  let topKey = if isPt: "topo " else: "top "
+  let li = metaLow.find(leftKey)
+  if li >= 0:
+    let v = parseDigitsPrefix(meta[li + leftKey.len .. ^1])
+    if v > 0: ev.stashLeft = v
+  let ti = metaLow.find(topKey)
+  if ti >= 0:
+    let v = parseDigitsPrefix(meta[ti + topKey.len .. ^1])
+    if v > 0: ev.stashTop = v
+
+proc stripGuildPrefix(rawWho: string): string =
+  var s = rawWho.strip()
+  if s.startsWith("<"):
+    let cl = s.find('>')
+    if cl > 0:
+      s = s[cl + 1 .. ^1].strip()
+  s
+
 proc parseLogLine*(line: string): LogEvent =
   result.kind = leNone
   result.timeStr = extractTimestamp(line)
@@ -103,7 +174,23 @@ proc parseLogLine*(line: string): LogEvent =
           result.seed = rest[sm + seedMarker.len .. ^1].strip()
         return
 
-  # 2. System messages `] : <Name> ...`
+  # 2. Whispers `@From` / `@To`
+  let trimmedAfter = afterBracket.strip()
+  if trimmedAfter.startsWith("@From ") or trimmedAfter.startsWith("@To "):
+    let isIn = trimmedAfter.startsWith("@From ")
+    let rest = trimmedAfter[(if isIn: 6 else: 4) .. ^1]
+    let colon = rest.find(": ")
+    if colon > 0:
+      let who = stripGuildPrefix(rest[0 ..< colon])
+      let msg = rest[colon + 2 .. ^1].strip()
+      if who.len > 0 and msg.len > 0:
+        result.kind = if isIn: leWhisperIn else: leWhisperOut
+        result.character = who
+        result.whisperText = msg
+        parseTradeWhisperFields(result, msg)
+        return
+
+  # 3. System messages `] : <Name> ...`
   if afterBracket.startsWith(" : "):
     let msg = afterBracket[3 .. ^1]
     # Level up: `<Name> (<Class>) <tail><N>`
@@ -125,7 +212,7 @@ proc parseLogLine*(line: string): LogEvent =
               result.level = lv
               return
 
-    # Death: `<Name> has been slain.` / `morreu.`
+    # Death / Area join / Area leave
     let sp = msg.find(' ')
     if sp > 0 and ':' notin msg[0 ..< sp]:
       let who = msg[0 ..< sp]
@@ -136,8 +223,18 @@ proc parseLogLine*(line: string): LogEvent =
         result.kind = leDeath
         result.character = who
         return
+      if rest in ["has joined the area.", "has joined the area",
+                  "entrou na área.", "entrou na area."]:
+        result.kind = leAreaJoin
+        result.character = who
+        return
+      if rest in ["has left the area.", "has left the area",
+                  "saiu da área.", "saiu da area."]:
+        result.kind = leAreaLeave
+        result.character = who
+        return
 
-  # 3. Login / connect
+  # 4. Login / connect
   if " connected to " in afterBracket and ".login." in afterBracket:
     result.kind = leLogin
     return

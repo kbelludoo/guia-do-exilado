@@ -4,7 +4,7 @@
 import std/[os, strutils, times, json, random, tables]
 import win32, config, client_log, campaign, item_parser, regex_engine
 import craft_engine, economy_stash, lootfilter, obs_server, tree_overlay, pob_bridge, pob_lua_host, trade_auth
-import svg_renderer, instill, live_search, overlay_ui, overlay_windows, ipc_handlers, webui_server, webview2_host, poe2_tactical, poe2_ai_advisor, sell_valuator
+import svg_renderer, instill, live_search, overlay_ui, overlay_windows, ipc_handlers, webui_server, webview2_host, poe2_tactical, poe2_ai_advisor, sell_valuator, screen_scanner
 
 const
   AppVersion* = "0.9.4-nim.7"
@@ -49,6 +49,8 @@ const
   ActTogglePoe2Kit = 24
   ActScanWaystone = 25
   ActScanScreen = 26
+  ActScanQuests = 27
+  ActQuickCtrlCPrice = 28
   ActQuickRegex1 = 100
 
 var
@@ -70,6 +72,15 @@ var
   gHudOnlyWithGame = false
   gHudHiddenByFocus = false
   gHasCliLogOverride = false
+  gScreenScanShownMs: uint64 = 0
+  gScreenScanAnchorPt: POINT
+  gScreenScanIdleTimeoutMs: uint64 = 9000'u64
+  gLastCtrlCTickMs: uint64 = 0
+  gLastScanETickMs: uint64 = 0
+  gLastScanQTickMs: uint64 = 0
+  gScanEHeld = false
+  gScanQHeld = false
+  gCtrlCHeld = false
 
 proc defaultHudCoords(): tuple[x, y: int32] =
   let sw = max(800'i32, GetSystemMetrics(0))
@@ -237,11 +248,17 @@ proc processLogEvents() =
         let isTown = (ev.areaId in gState.campData.areas and gState.campData.areas[ev.areaId].town)
         gSessionTelemetry.onArea(ev.areaId, aName, ev.areaLevel, isTown, nowMs)
         if not ev.initial and gBossAlertsEnabled and ev.areaId != prevArea:
-          let alert = bossAlertForArea(ev.areaId)
+          let alert = bossAlertForArea(ev.areaId, gState.repoRoot)
           if alert{"hasAlert"}.getBool(false):
             gLastBossAlertJson = $alert
             showOverlay(ovBossAlert, closeOthers = false)
             pushEvent("poe2:boss-alert", gLastBossAlertJson)
+      of leWhisperIn, leWhisperOut, leAreaJoin, leAreaLeave:
+        if not ev.initial and onClientTradeEvent(ev):
+          gScreenScanShownMs = GetTickCount64()
+          discard GetCursorPos(addr gScreenScanAnchorPt)
+          gScreenScanIdleTimeoutMs = 15000'u64
+          showOverlay(ovScreenScan, closeOthers = false)
       of leLevel:
         if gState.cfg.character.len == 0 or ev.character.toLowerAscii() == gState.cfg.character.toLowerAscii():
           gState.progress.characterName = ev.character
@@ -281,7 +298,13 @@ proc processLogEvents() =
       discard InvalidateRect(gState.hwnd, nil, 0)
 
 proc kbHookProc(code: int32, wp: WPARAM, lp: LPARAM): LRESULT {.stdcall.} =
-  if code >= 0 and (wp == WM_KEYDOWN or wp == WM_SYSKEYDOWN) and not gKeyCapture:
+  if code >= 0 and (wp == WM_KEYUP or wp == 0x0105'u32):
+    let kbUp = cast[ptr KBDLLHOOKSTRUCT](lp)
+    let vkUp = int32(kbUp.vkCode)
+    if vkUp == ord('E'): gScanEHeld = false
+    elif vkUp == ord('Q'): gScanQHeld = false
+    elif vkUp == VK_C: gCtrlCHeld = false
+  elif code >= 0 and (wp == WM_KEYDOWN or wp == WM_SYSKEYDOWN) and not gKeyCapture:
     let kb = cast[ptr KBDLLHOOKSTRUCT](lp)
     if (kb.flags and LLKHF_INJECTED) == 0:
       let ctrl = isKeyDown(VK_CONTROL)
@@ -289,6 +312,7 @@ proc kbHookProc(code: int32, wp: WPARAM, lp: LPARAM): LRESULT {.stdcall.} =
       let shift = isKeyDown(VK_SHIFT)
       let vk = int32(kb.vkCode)
       let targetHwnd = if gHudHwnd != nil: gHudHwnd else: gState.hwnd
+      let nowTick = GetTickCount64()
 
       if vk == VK_H and alt and not ctrl and not shift and targetHwnd != nil:
         discard PostMessageW(targetHwnd, WM_APP_ACTION, WPARAM(ActToggleHud), 0)
@@ -325,13 +349,29 @@ proc kbHookProc(code: int32, wp: WPARAM, lp: LPARAM): LRESULT {.stdcall.} =
         elif vk == ord('W') and alt and not ctrl and not shift:
           discard PostMessageW(targetHwnd, WM_APP_ACTION, WPARAM(ActScanWaystone), 0); return 1
         elif vk == ord('E') and ctrl and shift and not alt:
-          discard PostMessageW(targetHwnd, WM_APP_ACTION, WPARAM(ActScanScreen), 0); return 1
+          if not gScanEHeld and (nowTick - gLastScanETickMs > 300'u64):
+            gScanEHeld = true
+            gLastScanETickMs = nowTick
+            discard PostMessageW(targetHwnd, WM_APP_ACTION, WPARAM(ActScanScreen), 0)
+          return 1
+        elif vk == ord('Q') and ctrl and shift and not alt:
+          if not gScanQHeld and (nowTick - gLastScanQTickMs > 300'u64):
+            gScanQHeld = true
+            gLastScanQTickMs = nowTick
+            discard PostMessageW(targetHwnd, WM_APP_ACTION, WPARAM(ActScanQuests), 0)
+          return 1
         elif vk == VK_D and ctrl and alt:
           discard PostMessageW(targetHwnd, WM_APP_ACTION, WPARAM(ActPriceCheckLocked), 0); return 1
         elif vk == VK_D and ctrl and not alt:
           discard PostMessageW(targetHwnd, WM_APP_ACTION, WPARAM(ActPriceCheck), 0); return 1
         elif vk == VK_C and ctrl and shift and not alt:
           discard PostMessageW(targetHwnd, WM_APP_ACTION, WPARAM(ActCompareItem), 0); return 1
+        elif vk == VK_C and ctrl and not shift and not alt:
+          if not gCtrlCHeld and (nowTick - gLastCtrlCTickMs > 350'u64):
+            gCtrlCHeld = true
+            gLastCtrlCTickMs = nowTick
+            discard PostMessageW(targetHwnd, WM_APP_ACTION, WPARAM(ActQuickCtrlCPrice), 0)
+          # Não consumir o Ctrl+C: deixa o jogo copiar o texto do item normalmente.
         elif vk == VK_CAPITAL and not ctrl and not alt:
           discard PostMessageW(targetHwnd, WM_APP_ACTION, WPARAM(ActToggleItemInfo), 0); return 1
         elif vk == VK_F5 and not ctrl and not alt:
@@ -621,16 +661,42 @@ proc dispatchHudAction(act: int) =
     toggleOverlay(ovPoe2Kit)
   of ActScanWaystone:
     let it = grabItemFromGameOrClip()
-    let ws = analyzeWaystoneText(it.rawText, gWaystoneProfile)
+    let ws = if isTabletText(it.rawText): analyzeTabletText(it.rawText)
+             else: analyzeWaystoneText(it.rawText, gWaystoneProfile)
     gLastWaystoneJson = $ws
     showOverlay(ovPoe2Kit, closeOthers = false)
     pushEvent("poe2:waystone", gLastWaystoneJson)
   of ActScanScreen:
     if gOverlays[ovScreenScan].visible:
+      gScreenScanPinned = false
       hideOverlay(ovScreenScan)
     else:
       discard grabItemFromGameOrClip()
       discard runScreenScanNow(gState, runOcr = true)
+      gScreenScanShownMs = GetTickCount64()
+      discard GetCursorPos(addr gScreenScanAnchorPt)
+      gScreenScanPinned = false
+      gScreenScanIdleTimeoutMs = 9000'u64
+      showOverlay(ovScreenScan, closeOthers = false)
+  of ActScanQuests:
+    discard runQuestScanNow(gState)
+    gScreenScanShownMs = GetTickCount64()
+    discard GetCursorPos(addr gScreenScanAnchorPt)
+    gScreenScanPinned = false
+    gScreenScanIdleTimeoutMs = 4500'u64
+    showOverlay(ovScreenScan, closeOthers = false)
+  of ActQuickCtrlCPrice:
+    Sleep(85)
+    let raw = getClipboardUtf8()
+    let it = parseItemText(raw)
+    if it.valid:
+      var pt: POINT
+      discard GetCursorPos(addr pt)
+      startQuickCtrlCPriceAsync(gState, it, pt.x, pt.y)
+      gScreenScanShownMs = GetTickCount64()
+      gScreenScanAnchorPt = pt
+      gScreenScanPinned = false
+      gScreenScanIdleTimeoutMs = 7500'u64
       showOverlay(ovScreenScan, closeOthers = false)
   of ActToggleMacros:
     toggleOverlay(ovMacros)
@@ -824,12 +890,20 @@ proc wndProc(hwnd: HWND, msg: UINT, wp: WPARAM, lp: LPARAM): LRESULT {.stdcall.}
     elif wp == TimerPollWebUiId:
       pollWebUiServer(gWebUi, gState, handleWebAction)
       pollTradeAuthCookies()
+      pollAsyncQuickPrice()
       updateActiveDrag()
       syncHudWindowSize()
       syncAllOverlaySizes()
       updateHudHitTest()
       updateOverlayHitTests()
       let nowTick = GetTickCount64()
+      if gOverlays[ovScreenScan].visible and gTradeWhispers.len == 0:
+        var curPt: POINT
+        if GetCursorPos(addr curPt) != 0 and
+           shouldAutoDismissOverlay(gScreenScanShownMs, nowTick, gScreenScanAnchorPt.x, gScreenScanAnchorPt.y,
+             curPt.x, curPt.y, gScreenScanPinned, isCursorOverOverlayRects(ovScreenScan),
+             idleTimeoutMs = gScreenScanIdleTimeoutMs):
+          hideOverlay(ovScreenScan)
       let poeF = isPoe2Focused()
       applyHudFocusVisibility(poeF)
       if poeF != gLastEnvPoeFocused or (nowTick - gLastEnvPushMs > 5000'u64):
@@ -1053,6 +1127,10 @@ proc main() =
   defer: discard CloseHandle(hMutex)
 
   initAppState(clientLogOverride, langOverride, buildFileOverride)
+  gAuthOnStateChanged = proc(loggedIn: bool, account: string) =
+    gTradeAuthLoggedIn = loggedIn
+    gTradeAuthAccount = account
+    pushEvent("trade:auth", $(%*{"loggedIn": loggedIn, "authenticated": loggedIn, "account": account}))
   loadTradeAuthFromDisk()
   loadPoe2KitSettings()
   startWarmLeaguesAsync()
@@ -1228,6 +1306,7 @@ proc main() =
     discard KillTimer(gMainHwnd, TimerPollLogId)
     discard KillTimer(gMainHwnd, TimerPollWebUiId)
     removeTrayIcon(gMainHwnd)
+    shutdownAsyncQuickPrice()
     closeTradeAuth()
     shutdownPobLuaHost(gPobLuaHost)
     destroyAllOverlays()
