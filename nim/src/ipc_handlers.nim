@@ -1205,7 +1205,7 @@ proc handleIpcRequest*(meth, rawUrl, reqBody: string, st: var OverlayState,
     try: createDir(dir) except CatchableError: discard
     discard ShellExecuteW(nil, newWideCString("open"), newWideCString(dir), nil, nil, SW_SHOW)
     return (true, "200 OK", okTrue)
-  if meth == "POST" and urlPath == "/api/files/open-item-log":
+  if meth == "POST" and (urlPath == "/api/files/open-item-log" or urlPath == "/api/files/open-debug-log" or urlPath == "/api/sessions/reveal"):
     let dir = appDataDir()
     discard ShellExecuteW(nil, newWideCString("open"), newWideCString(dir), nil, nil, SW_SHOW)
     return (true, "200 OK", okTrue)
@@ -1676,6 +1676,10 @@ proc handleIpcRequest*(meth, rawUrl, reqBody: string, st: var OverlayState,
       return (true, "200 OK", $(%*{"ok": false, "error": "Travel HTTP " & $resp.statusCode, "status": resp.statusCode}))
     except CatchableError as e:
       return (true, "200 OK", $(%*{"ok": false, "error": e.msg, "status": 0}))
+  if meth == "POST" and urlPath == "/api/price/forget-failures":
+    return (true, "200 OK", okTrue)
+  if meth == "POST" and urlPath == "/api/price/history":
+    return (true, "200 OK", """{"ok":true,"data":null}""")
   if meth == "POST" and urlPath == "/api/price/ninja":
     try:
       let j = if reqBody.strip().len > 0: parseJson(reqBody) else: newJObject()
@@ -1968,6 +1972,8 @@ proc handleIpcRequest*(meth, rawUrl, reqBody: string, st: var OverlayState,
       let lr = gPobLuaHost.dispatchLuaRpc("get_build_info", "{}")
       if lr.ok: return (true, "200 OK", unwrapLuaRpcResponse(lr.rawJson).normalizedJson)
     return (true, "200 OK", """{"ok":true,"data":{}}""")
+  if meth == "POST" and urlPath == "/api/pob/damage-skills":
+    return (true, "200 OK", """{"ok":true,"data":[]}""")
   if meth == "POST" and urlPath == "/api/pob/evaluate":
     try:
       let j = parseJson(reqBody)
@@ -2164,6 +2170,21 @@ proc handleIpcRequest*(meth, rawUrl, reqBody: string, st: var OverlayState,
       return (true, "200 OK", """{"ok":true,"data":""" & ls & "}")
     except CatchableError:
       return (true, "200 OK", """{"ok":false}""")
+  if meth == "POST" and urlPath == "/api/live/stop":
+    try:
+      let j = parseJson(reqBody)
+      let sid = j{"id"}.getStr("")
+      for i in 0 ..< st.liveEntries.len:
+        if $st.liveEntries[i].uid == sid:
+          closeLiveSocket(st.liveEntries[i])
+          st.liveEntries[i].active = false
+          st.liveEntries[i].pausedReason = "manual"
+          break
+      let ls = loadLiveStateJson(st)
+      pushEvent("live:state", ls)
+      return (true, "200 OK", """{"ok":true,"data":""" & ls & "}")
+    except CatchableError:
+      return (true, "200 OK", """{"ok":false}""")
   if meth == "POST" and urlPath == "/api/live/remove":
     try:
       let j = parseJson(reqBody)
@@ -2268,6 +2289,19 @@ proc handleIpcRequest*(meth, rawUrl, reqBody: string, st: var OverlayState,
       return (true, "200 OK", $(%*{"ok": false, "error": e.msg}))
 
   # ---- Character import parity (PoB2 code or allowlisted paste link) ----
+  if meth == "POST" and urlPath == "/api/character/open-file":
+    let picked = openFileDialog(gOvMainHwndRef, "Selecionar arquivo de build PoB2",
+      [("Build (*.xml;*.build;*.txt)", "*.xml;*.build;*.txt"), ("Todos (*.*)", "*.*")])
+    if picked.len > 0 and fileExists(picked):
+      try:
+        return (true, "200 OK", $importCharacterToDisk(readFile(picked), appDataDir() / "pob-builds"))
+      except CatchableError:
+        return (true, "200 OK", """{"ok":false,"code":"read"}""")
+    return (true, "200 OK", """{"ok":false,"code":"cancelled"}""")
+  if meth == "POST" and urlPath == "/api/character/stage":
+    return (true, "200 OK", """{"ok":false,"code":"unsupported"}""")
+  if meth == "POST" and (urlPath == "/api/whiteboard/mode" or urlPath == "/api/whiteboard/save-png"):
+    return (true, "200 OK", """{"ok":false,"code":"offline"}""")
   if meth == "POST" and urlPath == "/api/character/import":
     try:
       let j = parseJson(reqBody)

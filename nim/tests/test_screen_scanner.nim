@@ -494,10 +494,10 @@ Item Level: 82
     let normItem = ParsedItem(valid: true, rarity: irNormal, itemClass: "Rings", baseType: "Iron Ring", explicits: @[])
     check not inspectItemCraft(normItem, repoRoot).ok
 
-  test "loads all 97 Atlas maps, new 1.0 Pinnacles, Div/h snapshots, Tactical OCR badges and PT-BR quests":
+  test "loads all 143 Atlas maps, new 1.0 Pinnacles, Div/h snapshots, Tactical OCR badges and PT-BR quests":
     let repoRoot = currentSourcePath().parentDir().parentDir().parentDir()
     loadAtlasMaps(repoRoot)
-    check atlasMapCount() == 97
+    check atlasMapCount() == 143
     let m1 = bossAlertForArea("alpineridge", repoRoot)
     check m1["hasAlert"].getBool(false) and "beira" in m1["bossName"].getStr("").toLowerAscii()
     let m2 = bossAlertForArea("augury", repoRoot)

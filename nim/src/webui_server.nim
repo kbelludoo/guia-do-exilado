@@ -835,6 +835,9 @@ const NimBridgeJs* = """(function(){
       onUpdate: on('env:update'),
       keyCapture: (flag) => { void postJson('/api/env/key-capture', { on: !!flag }); },
     },
+    sessions: {
+      reveal: () => { void postJson('/api/sessions/reveal', {}); },
+    },
     clipboard: {
       write: async (txt) => { await postAct('clip_write', txt); return true; },
     },
@@ -842,6 +845,7 @@ const NimBridgeJs* = """(function(){
       saveExport: async (fileName, content) => { const r = await postJson('/api/files/save-export', { fileName, content }); return r?.path || null; },
       openExports: async () => { await postJson('/api/files/open-exports', {}); return true; },
       openItemLog: async () => { await postJson('/api/files/open-item-log', {}); return true; },
+      openDebugLog: async () => { await postJson('/api/files/open-debug-log', {}); return true; },
       openExternal: async (url) => { await postAct('open_external', url); return true; },
     },
     channel: {
@@ -927,6 +931,7 @@ const NimBridgeJs* = """(function(){
       listPresets: async () => getJson('/api/pob/list-presets', { presets: [] }),
       setPreset: async (opts) => postJson('/api/pob/set-preset', opts || {}),
       evaluate: async (opts) => postJson('/api/pob/evaluate', opts || {}),
+      damageSkills: async (opts) => postJson('/api/pob/damage-skills', opts || {}),
       deleteXml: async (filePath) => { const r = await postJson('/api/pob/delete-xml', { filePath: String(filePath || '') }); return !!r?.ok; },
       buildData: async (profileId) => getJson('/api/pob/build-data?profileId=' + encodeURIComponent(String(profileId || '')), { ok: false }),
     },
@@ -962,6 +967,17 @@ const NimBridgeJs* = """(function(){
       close: () => { void postJson('/api/overlay/close', { kind: 'tree' }); },
       resetPosition: () => { void postJson('/api/overlay/reset-pos', { kind: 'tree' }); },
     },
+    whiteboard: {
+      onShow: on('whiteboard:show'),
+      onMode: on('whiteboard:mode'),
+      onKey: on('whiteboard:key'),
+      setMode: (play) => { void postJson('/api/whiteboard/mode', { play: play === true }); },
+      setRects: () => {},
+      savePrefs: () => {},
+      resetPosition: () => {},
+      savePng: async (dataUrl) => postJson('/api/whiteboard/save-png', { dataUrl: String(dataUrl ?? '') }),
+      close: () => {},
+    },
     stash: {
       onShow: on('stash:show'),
       rects: (rects) => ovRects('stash', rects),
@@ -978,6 +994,11 @@ const NimBridgeJs* = """(function(){
       focus: async () => { await postJson('/api/overlay/focus', { kind: 'runes' }); return true; },
       blur: () => { void postJson('/api/overlay/blur', { kind: 'runes' }); },
     },
+    rewardsScan: {
+      onShow: on('rscan:show'),
+      painted: () => {},
+      close: () => {},
+    },
     character: {
       import: async (input) => {
         const s = String(input ?? '');
@@ -985,6 +1006,8 @@ const NimBridgeJs* = """(function(){
         const j = await postJson('/api/character/import', { input: s });
         return j && typeof j.ok === 'boolean' && (j.ok || j.code) ? j : { ok: false, code: 'fetch' };
       },
+      openFile: async () => postJson('/api/character/open-file', {}),
+      stage: async (itemSetId, treeSetId) => postJson('/api/character/stage', { itemSetId: String(itemSetId ?? ''), treeSetId: String(treeSetId ?? '') }),
     },
     follow: {
       import: async (inp) => {
@@ -1041,6 +1064,7 @@ const NimBridgeJs* = """(function(){
       renew: async (id) => postJson('/api/live/renew', { id: String(id ?? '') }),
       start: async (id) => postJson('/api/live/start', { id: String(id ?? '') }),
       startAll: async () => postJson('/api/live/start-all', {}),
+      stop: async (id) => postJson('/api/live/stop', { id: String(id ?? '') }),
       remove: async (id) => postJson('/api/live/remove', { id: String(id ?? '') }),
       clearFound: async () => postJson('/api/live/clear-found', {}),
       travel: async (key) => postJson('/api/live/travel', { key: String(key ?? '') }),
@@ -1082,6 +1106,17 @@ const NimBridgeJs* = """(function(){
       pin: (pinned) => { void postJson('/api/overlay/pin', { kind: 'castles', pinned: !!pinned }); },
       openTab: () => { void postJson('/api/live/open-tab', {}); },
     },
+    treq: {
+      act: async (id, action) => postJson('/api/trade/whisper-action', { id: Number(id) || 0, action: String(action ?? '') }),
+      onCard: on('treq:card'),
+      size: () => {},
+      close: () => {},
+      dragStart: () => {},
+      dragEnd: () => {},
+      pin: () => {},
+      item: async (id) => getJson('/api/trade/whispers?id=' + encodeURIComponent(String(id ?? '')), { ok: false }),
+      tip: (item, rowTop) => { void postJson('/api/price/tip', { item: item ?? null, rowTop: Number(rowTop) || 0 }); },
+    },
     services: {
       list: async (league, kind, force) => {
         const j = await postJson('/api/services/list', { league: String(league ?? ''), kind: String(kind ?? ''), force: force === true });
@@ -1101,6 +1136,10 @@ const NimBridgeJs* = """(function(){
       request: async (serviceId, mode, qty) => postJson('/api/services/request', { serviceId: Number(serviceId), mode: mode === 'copy' ? 'copy' : 'whisper', qty: qty == null ? null : Number(qty) }).then(j => j && j.ok ? j : { ok: false, code: 'offline', error: 'Servicos offline no modo Nim.' }),
       requests: async () => postJson('/api/services/requests', {}).then(j => j && j.ok ? j : { ok: false, code: 'offline', error: 'Servicos offline no modo Nim.' }),
       vouch: async (requestId, stars, text) => postJson('/api/services/vouch', { requestId: Number(requestId), stars: Number(stars), text: String(text ?? '') }).then(j => j && j.ok ? j : { ok: false, code: 'offline', error: 'Servicos offline no modo Nim.' }),
+      reminders: async () => ({ ok: true, data: [] }),
+      onReminders: on('services:reminders-changed'),
+      dismissReminder: async () => ({ ok: true }),
+      rateReminder: async () => ({ ok: false, code: 'offline', error: 'Servicos offline no modo Nim.' }),
     },
     patrimony: {
       state: async () => {
@@ -1188,10 +1227,12 @@ const NimBridgeJs* = """(function(){
       data: async () => getJson('/api/price/data', { ok: false, error: 'Erro ao carregar dados do trade.' }),
       statsPt: async () => getJson('/api/price/stats-pt', { ok: false, error: 'Erro ao carregar dados do trade.' }),
       openCheck: () => { void postJson('/api/price/open-check', {}); },
+      forgetFailures: () => { void postJson('/api/price/forget-failures', {}); },
       search: async (league, query) => postJson('/api/price/search', { league, query }),
       fetch: async (ids, queryId) => postJson('/api/price/fetch', { ids, queryId }),
       exchange: async (league, query) => postJson('/api/price/exchange', { league, query }),
       ninja: async (league, type, force) => postJson('/api/price/ninja', { league, type, force: !!force }),
+      history: async (league, force) => postJson('/api/price/history', { league: String(league ?? ''), force: force === true }),
       authStatus: async () => getJson('/api/trade/auth-status', { ok: true, data: { loggedIn: false, authenticated: false } }),
       login: async () => {
         const r = await postJson('/api/trade/auth-login', {});
