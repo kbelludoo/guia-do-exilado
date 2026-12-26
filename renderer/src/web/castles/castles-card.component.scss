@@ -1,101 +1,124 @@
-@use '../ui/overlay-type' as type;
-
+// The edge of the capsule and its glow need room inside the window.
 :host {
   display: inline-block;
+  padding: 3px;
 }
 
-.cc {
-  @include type.overlay-type-scale;
-  display: flex;
-  flex-direction: column;
-  width: 300px;
-  font-size: var(--fs-md);
-  &::before {
-    content: '';
-    position: absolute;
-    inset: 0 0 auto;
-    height: 2px;
-    opacity: 0.85;
-    background: linear-gradient(90deg, transparent, var(--copper) 20%, var(--ember) 50%, var(--copper) 80%, transparent);
-    pointer-events: none;
+.castles-card {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 13px;
+  height: 44px;
+  padding: 0 15px 0 10px;
+  border: 1px solid #7d5a39;
+  border-radius: 22px;
+  background:
+    radial-gradient(150px 70px at 26px 50%, rgba(201, 120, 55, 0.2), transparent),
+    #1a1613;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.6);
+  color: #fff;
+  font: 600 18px var(--font-body);
+  white-space: nowrap;
+  user-select: none;
+  cursor: grab;
+  &:hover,
+  &.dragging {
+    border-color: #c08a58;
+  }
+  &.dragging {
+    cursor: grabbing;
   }
   &.alert {
-    border-color: rgba(255, 74, 54, 0.7);
+    border-color: #b8452f;
+    box-shadow:
+      inset 0 0 0 1px rgba(0, 0, 0, 0.6),
+      inset 0 0 16px rgba(255, 74, 54, 0.28);
   }
 }
 
-.card.pinned {
-  border-color: var(--copper-dim);
-}
-
-.cc-body {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-sm);
-  padding: var(--space-sm) var(--space-md) var(--space-md);
-}
-
-.fbar {
-  display: flex;
-  height: 6px;
-  border-radius: 3px;
-  overflow: hidden;
-  background: rgba(255, 255, 255, 0.08);
-  i {
-    display: block;
-    height: 100%;
-  }
-}
-
-.counts {
-  display: flex;
-  justify-content: space-between;
-  .fc {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    b {
-      color: #f1e6d4;
-      font-size: var(--fs-lg);
-      font-variant-numeric: tabular-nums;
-    }
-  }
-}
-
-.line {
-  display: flex;
+.fc,
+.tail {
+  display: inline-flex;
   align-items: center;
   gap: 6px;
-  margin: 0;
-  color: var(--text-2);
-  font-size: var(--fs-sm);
-  &.bad {
-    color: #ff8a7a;
-    font-weight: 600;
-  }
-  &.good {
-    color: #ffd98a;
-  }
-  &.warn {
-    color: var(--warn);
-    font-size: var(--fs-xs);
-  }
-  &.link {
-    padding: 0;
-    border: 0;
-    background: none;
-    color: var(--copper-2);
-    font-family: var(--font-body);
-    text-align: left;
-    cursor: pointer;
-    &:hover {
-      color: var(--title);
-    }
+  font-variant-numeric: tabular-nums;
+}
+.old {
+  opacity: 0.55;
+}
+.sep {
+  width: 1px;
+  height: 22px;
+  background: #4a3626;
+}
+
+// Wide enough for the buttons that cover it on hover, so the window never changes size under the mouse.
+.tail {
+  min-width: 50px;
+  color: #e9dfd0;
+  font-size: 16px;
+}
+.bad {
+  color: #ff8a78;
+}
+.text {
+  padding-left: 6px;
+  font-weight: 500;
+}
+
+button {
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: #e0a871;
+  font: inherit;
+  cursor: pointer;
+  &:hover {
+    color: #ffd9b0;
   }
 }
 
-.empty {
-  margin: 0;
-  color: var(--text-2);
-  font-size: var(--fs-sm);
+.acts {
+  position: absolute;
+  top: 1px;
+  right: 1px;
+  bottom: 1px;
+  display: none;
+  align-items: center;
+  gap: 2px;
+  padding: 0 8px 0 24px;
+  border-radius: 0 21px 21px 0;
+  background: linear-gradient(90deg, transparent, #1a1613 8px);
+  .castles-card:hover &,
+  .dragging & {
+    display: flex;
+  }
+  // A sentence would be cut: the buttons get their own place beside it.
+  .castles-card:has(.text, .link) & {
+    position: static;
+    display: flex;
+    padding: 0 0 0 4px;
+    background: none;
+  }
+  button {
+    display: grid;
+    place-items: center;
+    width: 25px;
+    height: 25px;
+    border-radius: 50%;
+    color: #a99c8a;
+    &:hover {
+      background: rgba(255, 255, 255, 0.07);
+      color: #fff;
+    }
+  }
+  .on {
+    background: rgba(201, 138, 82, 0.24);
+    color: #ffcf9a;
+  }
+  .x {
+    font-size: 19px;
+    line-height: 1;
+  }
 }

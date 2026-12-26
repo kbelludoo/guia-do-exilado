@@ -40,7 +40,7 @@
           </span>
           @if (r.danger) {
             <span class="pill red">{{ 'castles.map.attacked' | t }}</span>
-          } @else {
+          } @else if (r.safe) {
             <span class="ok">{{ 'castles.map.safe' | t }}</span>
           }
         </button>

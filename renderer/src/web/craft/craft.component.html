@@ -23,7 +23,7 @@
       @if (cur.minLvl) {
         <p class="sm">{{ 'craft.minLvl' | t: { n: cur.minLvl } }}</p>
       }
-      <p class="sm price">{{ priceOf(cur.name) }}</p>
+      <p class="sm price"><app-craft-price [name]="cur.name" /></p>
       @if (state.blocked().get(cur.id); as why) {
         <p class="sm bad">{{ 'craft.blocked' | t: { why: why } }}</p>
       }
@@ -33,7 +33,7 @@
     } @else if (state.hoverOmen(); as om) {
       <b>{{ state.shown(om.name) }}</b>
       <p>{{ omenDesc(om) }}</p>
-      <p class="sm price">{{ priceOf(om.name) }}</p>
+      <p class="sm price"><app-craft-price [name]="om.name" /></p>
     }
   </div>
   <div #cursor class="cursor" [class.on]="state.sel() && !state.overMats()">

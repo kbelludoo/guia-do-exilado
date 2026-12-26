@@ -1,17 +1,10 @@
 @if (state(); as st) {
-  <div class="card" [class.pinned]="st.pinned">
-    <div class="topbar" [class.dragging]="dragging()" (mousedown)="barDown($event)">
-      <span class="tb-title">
-        <app-icon name="swords" [size]="13" />
-        <span class="tb-name">{{ st.profileName || ('compare.title' | t) }}</span>
-        @if (st.context) {
-          <span class="tb-ctx">{{ (st.context === 'BOSS' ? 'compare.ctx.boss' : 'compare.ctx.map') | t }}</span>
-        }
-      </span>
-      <button class="tb-btn pin" [class.on]="st.pinned" (click)="togglePin()" [title]="(st.pinned ? 'compare.unpin' : 'compare.pin') | t" [attr.aria-label]="'compare.pin' | t">
-        <svg viewBox="0 0 16 16" width="13" height="13"><path d="M9.5 1.5l5 5-1.4 1.4-1-.3-2.6 2.6.3 2.2-1.2 1.2-2.7-2.7L2 14.2 1.8 14l3.3-3.4L2.4 7.9l1.2-1.2 2.2.3 2.6-2.6-.3-1z" fill="currentColor" /></svg>
+  <div #card class="card" [class.dragging]="dragging()" (mousedown)="down($event)">
+    <div class="acts">
+      <button type="button" [class.on]="st.pinned" (click)="togglePin()" [title]="(st.pinned ? 'compare.unpin' : 'compare.pin') | t" [attr.aria-label]="(st.pinned ? 'compare.unpin' : 'compare.pin') | t" [attr.aria-pressed]="st.pinned">
+        <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M9.5 1.5l5 5-1.4 1.4-1-.3-2.6 2.6.3 2.2-1.2 1.2-2.7-2.7L2 14.2 1.8 14l3.3-3.4L2.4 7.9l1.2-1.2 2.2.3 2.6-2.6-.3-1z" fill="currentColor" /></svg>
       </button>
-      <button class="tb-btn x" (click)="close()" [title]="'compare.close' | t" [attr.aria-label]="'widget.close' | t">×</button>
+      <button type="button" class="x" (click)="close()" [title]="'widget.close' | t" [attr.aria-label]="'widget.close' | t">×</button>
     </div>
 
     @switch (st.status) {
@@ -29,13 +22,6 @@
         </div>
       }
 
-      @case ('no-pob') {
-        <div class="state warn">
-          <b>{{ 'compare.noPob.title' | t }}</b>
-          <p>{{ 'compare.noPob.body' | t }}</p>
-        </div>
-      }
-
       @case ('error') {
         <div class="state bad">
           <b>{{ errorTitle() }}</b>
@@ -45,7 +31,7 @@
 
       @case ('ready') {
         @if (st.data) {
-          <app-compare-result [data]="st.data" [raw]="st.raw" [(selected)]="selectedSlot" [(expanded)]="expanded" />
+          <app-compare-card [data]="st.data" [raw]="st.raw" [(selected)]="selectedSlot" [(expanded)]="expanded" />
           @if (untranslated()) {
             <p class="lang-note">{{ 'compare.untranslated' | t: { n: untranslated() } }}</p>
           }

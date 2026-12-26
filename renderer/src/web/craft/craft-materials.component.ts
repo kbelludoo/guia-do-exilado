@@ -3,6 +3,7 @@ import { TPipe } from '../i18n/i18n';
 import { IconComponent } from '../ui/icon.component';
 import { TrimmedIconDirective } from './trimmed-icon.directive';
 import { CURRENCIES, FLUXES, OMENS, essenceType, maxSockets } from './craft-engine';
+import { CraftPriceComponent } from './craft-price.component';
 import type { Material, Omen } from './craft-types';
 import { CraftState, Group } from './craft.state';
 
@@ -11,7 +12,7 @@ type MatTab = 'currencies' | 'essences' | 'desecrate' | 'alloys' | 'fluxes' | 's
 @Component({
   selector: 'app-craft-materials',
   host: { style: 'display: contents' },
-  imports: [TPipe, IconComponent, TrimmedIconDirective],
+  imports: [TPipe, IconComponent, TrimmedIconDirective, CraftPriceComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './craft-materials.component.html',
   styleUrls: ['./shared.scss', './craft-materials.component.scss'],

@@ -1,18 +1,30 @@
 import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } from '@angular/core';
 import { bridge, type AuthorFilter, type AuthorFiltersState, type LootfilterReply } from '../background/bridge';
 import { I18n, TPipe } from '../i18n/i18n';
+import { BusyDirective } from '../ui/busy.directive';
 import { IconComponent } from '../ui/icon.component';
+import { classIcon } from './lootfilter-text';
 import { LootfilterState } from './lootfilter.state';
 
 const isState = (r: LootfilterReply<AuthorFiltersState> | undefined): r is AuthorFiltersState => !!r && typeof r === 'object' && 'filters' in r;
 
+type Section = 'campaign' | 'endgame' | 'services' | 'other';
+
+const SECTIONS: readonly Section[] = ['campaign', 'endgame', 'services', 'other'];
+
+function sectionOf(f: AuthorFilter): Section {
+  if (f.tags.includes('campaign')) return 'campaign';
+  if (f.tags.length) return 'endgame';
+  return /service/i.test(f.name) ? 'services' : 'other';
+}
+
 // The author's own filters, read from his profile page; following happens on the site, by the player's click.
 @Component({
   selector: 'app-lootfilter-author',
-  imports: [TPipe, IconComponent],
+  imports: [BusyDirective, TPipe, IconComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './lootfilter-author.component.html',
-  styleUrl: './lootfilter-author.component.scss',
+  styleUrls: ['./shared.scss', './lootfilter-author.component.scss'],
 })
 export class LootfilterAuthorComponent implements OnInit {
   private i18n = inject(I18n);
@@ -20,14 +32,18 @@ export class LootfilterAuthorComponent implements OnInit {
   private api = bridge.lootfilter;
 
   protected readonly data = signal<AuthorFiltersState | null>(null);
-  protected readonly reading = signal(false);
-  protected readonly following = signal('');
+  readonly reading = signal(false);
+  readonly following = signal('');
   protected readonly justClosed = signal('');
   protected readonly failed = signal(false);
 
   protected readonly filters = computed(() => this.data()?.filters ?? []);
 
-  protected readonly readAt = computed(() => {
+  protected readonly sections = computed(() =>
+    SECTIONS.map((id) => ({ id, filters: this.filters().filter((f) => sectionOf(f) === id) })).filter((s) => s.filters.length),
+  );
+
+  readonly readAt = computed(() => {
     const at = this.data()?.fetchedAt;
     if (!at) return '';
     const date = new Date(at).toLocaleString(this.i18n.locale(), { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
@@ -38,13 +54,36 @@ export class LootfilterAuthorComponent implements OnInit {
     void this.load('cache').then(() => this.load('auto'));
   }
 
-  protected day(f: AuthorFilter): string {
+  protected icon(f: AuthorFilter): string {
+    const section = sectionOf(f);
+    if (section === 'services') return 'scale';
+    if (section !== 'campaign') return f.tags.includes('uber') ? 'skull' : 'map';
+    const weapon = classIcon([f.name]);
+    return weapon === 'bag' ? 'steps' : weapon;
+  }
+
+  protected inUse(f: AuthorFilter): boolean {
+    return !!f.file && this.lf.status()?.active?.file === f.file;
+  }
+
+  protected about(f: AuthorFilter): string {
+    const day = this.day(f);
+    return [
+      f.version && this.i18n.t('lf.zh.version', { v: f.version }),
+      day && this.i18n.t('lf.zh.updated', { date: day }),
+      f.followers !== null && this.i18n.t('lf.zh.followers', { n: f.followers }),
+    ]
+      .filter(Boolean)
+      .join(' · ');
+  }
+
+  private day(f: AuthorFilter): string {
     if (!f.updatedAt) return '';
     const [y, m, d] = f.updatedAt.split('-').map(Number);
     return new Date(y, m - 1, d).toLocaleDateString(this.i18n.locale(), { day: '2-digit', month: '2-digit', year: 'numeric' });
   }
 
-  protected async refresh(): Promise<void> {
+  async refresh(): Promise<void> {
     await this.load('force');
   }
 
@@ -80,7 +119,8 @@ export class LootfilterAuthorComponent implements OnInit {
   }
 
   protected adjust(f: AuthorFilter): void {
-    if (f.file) void this.lf.select(f.file);
+    if (this.inUse(f)) this.lf.screen.set('adjust');
+    else if (f.file) void this.lf.select(f.file);
   }
 
   private load(mode: 'cache' | 'auto' | 'force'): Promise<void> {

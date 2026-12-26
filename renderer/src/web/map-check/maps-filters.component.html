@@ -1,0 +1,25 @@
+@let f = trade.filters();
+<label class="f league">
+  <span>{{ 'mp.t.league' | t }}</span>
+  <app-select [compact]="true" [sort]="false" [options]="leagueOptions()" [value]="trade.league()" (valueChange)="trade.setLeague($any($event))" />
+</label>
+<div class="f" role="group" [attr.aria-label]="'mp.t.tier' | t">
+  <span>{{ 'mp.t.tier' | t }}</span>
+  <div class="pair">
+    <input class="tier" type="number" [min]="tierMin" [max]="tierMax" [value]="f.tierMin" (change)="setTier('tierMin', $any($event.target))" [attr.aria-label]="('mp.t.tier' | t) + ' ' + ('mp.t.min' | t)" />
+    <input class="tier" type="number" [min]="tierMin" [max]="tierMax" [value]="f.tierMax" (change)="setTier('tierMax', $any($event.target))" [attr.aria-label]="('mp.t.tier' | t) + ' ' + ('mp.t.max' | t)" />
+  </div>
+</div>
+<div class="f" role="group" [attr.aria-label]="'rxb.priceMax' | t">
+  <span>{{ 'rxb.priceMax' | t }}</span>
+  <div class="pair">
+    <input class="price" type="number" min="0" placeholder="—" [value]="f.priceMax || ''" (change)="setPriceMax($any($event.target))" [attr.aria-label]="'rxb.priceMax' | t" />
+    <app-select class="cur" [compact]="true" [sort]="false" [options]="currencyOptions()" [value]="f.priceCurrency" (valueChange)="trade.patchFilters({ priceCurrency: $any($event) })" />
+  </div>
+</div>
+<div class="f">
+  <span class="blank" aria-hidden="true">&nbsp;</span>
+  <button class="more" [class.on]="hiddenCount()" (click)="state.moreOpen.set(!state.moreOpen())" [attr.aria-expanded]="state.moreOpen()">
+    {{ hiddenCount() ? ('mp.more.n' | t: { n: hiddenCount() }) : ('mp.more' | t) }} <app-icon [name]="state.moreOpen() ? 'chevronUp' : 'chevronDown'" [size]="14" />
+  </button>
+</div>

@@ -334,6 +334,7 @@ await test('a new character starting over after a long run: old run saved, new o
   play(30);
   const oldId = t.run().id;
   clock.now += 30 * 60_000;
+  app.login();
   go('g1_1');
   clock.now += 90_000;
   app.level('Novo', 2);
@@ -349,6 +350,7 @@ await test('the Riverbank entered from a hideout is not a fresh start (no seed t
   play(30);
   go('g2_1');
   clock.now += 30 * 60_000;
+  app.login();
   go('hideoutfelled', 'g1_1');
   clock.now += 90_000;
   app.level('Novo', 2);
@@ -360,6 +362,7 @@ await test('a new level-2 character right after the run began only takes the run
   const { app, t, play } = running();
   play(20);
   const id = t.run().id;
+  app.login();
   app.level('Novo', 2);
   assert.equal(t.run().id, id);
   assert.equal(t.run().character, 'Novo');

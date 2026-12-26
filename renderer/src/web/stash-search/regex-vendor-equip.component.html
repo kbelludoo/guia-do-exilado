@@ -1,21 +1,16 @@
-<section class="col equip">
-  <div class="col-head">
-    <h2>{{ 'regex.sec.equip' | t }}</h2>
-    @if (state.classes().size) {
-      <span class="n-sel">{{ state.classes().size }}</span>
-    }
-  </div>
-  @for (g of classGroups; track g.id) {
-    <div class="grp">
-      <h3><span>{{ state.groupName(g) }}</span><i></i></h3>
-      <div class="eq-grid">
-        @for (c of g.options; track c.id) {
-          <button class="eq" [class.on]="state.classes().has(c.id)" (click)="state.toggleClass(c.id)" [title]="c.pattern">
-            <app-icon [name]="icon[c.id] || 'bag'" [size]="16" [stroke]="1.6" />
-            <span>{{ state.label(c).main }}</span>
-          </button>
-        }
-      </div>
+@for (g of classGroups; track g.id) {
+  <div>
+    <h3 class="zone-h">{{ state.groupName(g) }}</h3>
+    <div class="rows">
+      @for (c of g.options; track c.id) {
+        <button class="row" [class.on]="state.classes().has(c.id)" [attr.aria-pressed]="state.classes().has(c.id)" (click)="state.toggleClass(c.id)" [title]="state.label(c).main">
+          <app-regex-item-pic [item]="item[c.id]" [icon]="icon[c.id] || 'bag'" />
+          <span class="nm">{{ state.label(c).main }}</span>
+          @if (state.classes().has(c.id)) {
+            <app-icon class="ok" name="check" [size]="14" [stroke]="2.6" />
+          }
+        </button>
+      }
     </div>
-  }
-</section>
+  </div>
+}

@@ -82,11 +82,11 @@ export function describeIntent(i: LootfilterIntent): { key: string; params: Reco
     case 'set-enabled':
       return { key: i.enabled ? 'lf.chg.on' : 'lf.chg.off', params: {} };
     case 'move-base':
-      return { key: 'lf.chg.move', params: { base: i.base, from: i.from } };
+      return { key: 'lf.saidMove', params: {} };
     case 'remove-base':
-      return { key: 'lf.chg.remove', params: { base: i.base } };
+      return { key: 'lf.saidRemove', params: {} };
     case 'add-base':
-      return { key: 'lf.chg.add', params: { base: i.base } };
+      return { key: 'lf.saidAdd', params: {} };
     case 'set-threshold':
       return { key: 'lf.chg.threshold', params: { cond: i.condition, op: i.operator, value: String(i.value) } };
     case 'set-action':
@@ -139,19 +139,4 @@ export const GAME_COLORS: Record<string, string> = {
   Orange: '#ff9a3c',
   Pink: '#ff6fb5',
   Purple: '#b26bff',
-};
-
-export const MINIMAP_SHAPES: Record<string, string> = {
-  Circle: '●',
-  Diamond: '◆',
-  Hexagon: '⬢',
-  Square: '■',
-  Star: '★',
-  Triangle: '▲',
-  Cross: '✚',
-  Moon: '☾',
-  Raindrop: '⬮',
-  Kite: '⬥',
-  Pentagon: '⬟',
-  UpsideDownHouse: '⯆',
 };

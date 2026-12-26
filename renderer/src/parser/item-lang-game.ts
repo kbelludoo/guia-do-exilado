@@ -100,6 +100,12 @@ export function gameStat(text: string, tradeId: string | undefined, g: GameDicts
     const inc = gameStat(text.replace(/\breduced\b/, 'increased'), undefined, g);
     if (inc !== text.replace(/\breduced\b/, 'increased')) return inc.replace(/\baumentad([oa]s?)\b/, 'reduzid$1');
   }
+  // Tablet implicits come in two lines, the second with the uses left; half translated would read worse than English.
+  const lines = text.split('\n');
+  if (lines.length > 1) {
+    const done = lines.map((l) => gameStat(l.trim(), undefined, g));
+    if (done.every((l, i) => l !== lines[i].trim())) return done.join('\n');
+  }
   return text;
 }
 

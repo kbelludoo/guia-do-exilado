@@ -119,5 +119,10 @@ ok(sl.passesMin(0.001, rates, 'exalted', 0), 'sem mínimo mostra tudo com preço
 ok(!sl.passesMin(0, rates, 'exalted', 0), 'sem preço não aparece');
 same([...sl.bestIds([{ id: 'a', div: 1 }, { id: 'b', div: 3 }, { id: 'c', div: 2 }, { id: 'd', div: 3 }, { id: 'e', div: 0 }])], ['b', 'd', 'c'], 'os 3 mais caros, empate na ordem do baú');
 
+// Every tab and currency has a picture that ships with the app.
+const art = await import('../renderer/src/web/stash-prices/stash-art.ts');
+same(Object.keys(art.TAB_ICON).sort(), Object.keys(data.tabs).sort(), 'um ícone para cada aba');
+for (const file of [...Object.values(art.TAB_ICON), ...Object.values(art.UNIT_ICON)]) ok(fs.existsSync(path.join(root, 'renderer/public', file)), `ícone existe: ${file}`);
+
 console.log(errors ? `\n${errors} erro(s) em ${checked} checagens` : `ok: ${checked} checagens`);
 process.exit(errors ? 1 : 0);

@@ -1,34 +1,59 @@
 <aside class="panel">
   <header class="ph">
-    <div class="ph-top">
-      <h3>{{ 'rxb.title' | t }}</h3>
-      @if (canClear()) {
-        <button class="link-btn clear" (click)="clear.emit()"><app-icon name="reset" [size]="14" /> {{ 'regex.clearSel' | t }}</button>
-      }
-    </div>
-    <label class="name">
-      <app-icon name="edit" [size]="14" />
-      <input [placeholder]="namePlaceholder() || ('regex.saved.name' | t)" [value]="name()" (input)="nameChange.emit($any($event.target).value)" (keydown.enter)="canUse() && save.emit(false)" maxlength="80" [attr.aria-label]="'regex.s.name' | t" />
-    </label>
-  </header>
-
-  <div class="pb">
-    @if (baseChips().length) {
-      <div class="picks">
-        @for (c of baseChips(); track c.id) {
-          <span class="pick b"><span class="pn">{{ c.name }}</span><button (click)="removeChip.emit(c.id)" [attr.aria-label]="('regex.mod.remove' | t) + ': ' + c.name">×</button></span>
+    @if (pics().length) {
+      <div class="medals">
+        @for (p of shownPics(); track p.id) {
+          <app-regex-item-pic class="medal" [item]="p.item" [icon]="p.icon" />
+        }
+        @if (morePics() > 0) {
+          <span class="more">+{{ morePics() }}</span>
         }
       </div>
     }
+    <div class="ttl">
+      <div class="tl">
+        <h3>{{ 'rxb.title' | t }}</h3>
+        @if (canClear()) {
+          <button class="link-btn clear" (click)="clear.emit()" [title]="'regex.clearSel' | t" [attr.aria-label]="'regex.clearSel' | t"><app-icon name="trash" [size]="14" /> <span>{{ 'regex.none' | t }}</span></button>
+        }
+      </div>
+      <label class="name">
+        <app-icon name="edit" [size]="14" />
+        <input [placeholder]="namePlaceholder() || ('regex.saved.name' | t)" [value]="name()" (input)="nameChange.emit($any($event.target).value)" (keydown.enter)="canUse() && save.emit(false)" maxlength="80" [attr.aria-label]="'regex.s.name' | t" />
+      </label>
+    </div>
+  </header>
+
+  <div class="pb">
+    @if (rarities().length) {
+      <div class="rar" role="group" [attr.aria-label]="'regex.mod.rarity' | t">
+        <span>{{ 'regex.mod.rarity' | t }}</span>
+        @for (r of rarities(); track r.id) {
+          <button [class.on]="r.on" [class.normal]="r.id === 'normal'" [class.magic]="r.id === 'magic'" [class.rare]="r.id === 'rare'" [attr.aria-pressed]="r.on" (click)="toggleRarity.emit(r.id)">{{ r.name }}</button>
+        }
+      </div>
+    }
+    @for (f of numbers(); track f.id) {
+      <div class="num" role="group" [attr.aria-label]="f.label">
+        <span>{{ f.label }}</span>
+        <div class="step">
+          <button (click)="setNumber(f, f.value - 1)" [attr.aria-disabled]="!f.value" [attr.aria-label]="'rxb.less' | t">−</button>
+          <input type="number" min="0" [max]="f.max" [value]="f.value || ''" (input)="typeNumber(f, $any($event.target))" placeholder="—" [attr.aria-label]="f.label" />
+          <button (click)="setNumber(f, f.value + 1)" [attr.aria-disabled]="f.value >= f.max" [attr.aria-label]="'rxb.more' | t">+</button>
+        </div>
+      </div>
+    }
     <div class="picks">
-      @for (c of modChips(); track c.id) {
+      @for (c of chips(); track c.id) {
         <span class="pick" [class.w]="c.state === 'want'" [class.x]="c.state === 'avoid'" [title]="c.name">
-          <span class="mk">{{ c.state === 'want' ? '✓' : '✕' }}</span>
+          @if (c.state !== 'base') {
+            <span class="mk">{{ c.state === 'want' ? '✓' : '✕' }}</span>
+          }
           <span class="pn">{{ c.name }}@if (c.min) { ≥ {{ c.min }}}</span>
           <button (click)="removeChip.emit(c.id)" [attr.aria-label]="('regex.mod.remove' | t) + ': ' + c.name">×</button>
         </span>
       } @empty {
-        @if (!baseChips().length) {
+        @if (!anyFilter()) {
           <span class="empty">{{ 'rxb.empty' | t }}</span>
         }
       }
@@ -104,22 +129,20 @@
     }
   </div>
 
-  <footer class="pf" [class.no-trade]="!trade()">
-    <button class="btn primary" [class.ok]="done() === 'copy'" (click)="copy.emit()" [disabled]="!canUse()">
+  <footer class="pf">
+    <button class="btn primary grow" [class.ok]="done() === 'copy'" (click)="copy.emit()" [disabled]="!canUse()" [title]="'rxb.copyHint' | t">
       <app-icon [name]="done() === 'copy' ? 'check' : 'copy'" [size]="16" /> {{ (done() === 'copy' ? 'regex.copiedBtn' : 'rxb.copy') | t }}
     </button>
     @if (trade()) {
-      <button class="btn tr" (click)="openTrade.emit()" [disabled]="!canTrade() || busy()">
-        <app-icon name="external" [size]="16" /> {{ 'rxb.trade' | t }}
+      <button class="btn buy grow" (click)="openTrade.emit()" [disabled]="!canTrade() || busy()" [appBusy]="busy()" [title]="'rxb.tradeHint' | t">
+        <app-icon name="cart" [size]="16" /> {{ 'rxb.trade' | t }}
       </button>
     }
-    <div class="save-row">
-      <button class="btn wide" [class.ok]="done() === 'save'" (click)="save.emit(false)" [disabled]="!canUse()">
-        <app-icon [name]="done() === 'save' ? 'check' : 'bookmark'" [size]="16" /> {{ (done() === 'save' ? 'rxb.saved' : 'rxb.save') | t }}
-      </button>
-      <button class="btn star" [class.ok]="done() === 'star'" (click)="save.emit(true)" [disabled]="!canUse()" [title]="'rxb.saveF6' | t" [attr.aria-label]="'rxb.saveF6' | t">
-        <app-icon [name]="done() === 'star' ? 'check' : 'star'" [size]="16" />
-      </button>
-    </div>
+    <button class="btn sq" [class.ok]="done() === 'save'" (click)="save.emit(false)" [disabled]="!canUse()" [title]="(done() === 'save' ? 'rxb.saved' : 'rxb.save') | t" [attr.aria-label]="(done() === 'save' ? 'rxb.saved' : 'rxb.save') | t">
+      <app-icon [name]="done() === 'save' ? 'check' : 'bookmark'" [size]="17" />
+    </button>
+    <button class="btn sq" [class.ok]="done() === 'star'" (click)="save.emit(true)" [disabled]="!canUse()" [title]="'rxb.saveF6' | t" [attr.aria-label]="'rxb.saveF6' | t">
+      <app-icon [name]="done() === 'star' ? 'check' : 'star'" [size]="17" />
+    </button>
   </footer>
 </aside>

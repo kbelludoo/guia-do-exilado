@@ -5,23 +5,28 @@
         <div class="outline" [style.left.px]="o.left" [style.top.px]="o.top" [style.width.px]="o.size" [style.height.px]="o.size"></div>
       }
       @for (t of tags(); track t.key) {
-        <div class="tag" [class.best]="t.best" [style.left.px]="t.left" [style.top.px]="t.top" [style.min-width.px]="t.width" [style.--cell]="t.width + 'px'">
-          {{ t.n }}<span class="u">{{ t.unit }}</span>
+        <div class="tag" [class.best]="t.best" [class.long]="t.long" [style.left.px]="t.left" [style.top.px]="t.top" [style.--cell]="t.width + 'px'">
+          <span class="n">{{ t.n }}</span><img [src]="unitIcon[t.unit]" [alt]="t.unit" draggable="false" />
         </div>
       }
 
-      <div class="top">
+      <div class="side" [style.left.px]="side().left" [style.top.px]="side().top">
         <div class="strip">
-          <span class="lbl">{{ 'stashov.strip' | t }}</span>
+          <span class="lbl">{{ 'stashov.tab' | t }}</span>
           @for (b of tabs(); track b.id) {
-            <button type="button" class="tab" [class.on]="b.id === tab()" (click)="pick(b.id)">{{ b.label | t }}</button>
+            <button type="button" class="tab" [class.on]="b.id === tab()" [attr.aria-pressed]="b.id === tab()" (click)="pick(b.id)">
+              @if (b.icon) {
+                <img [src]="b.icon" alt="" draggable="false" />
+              }
+              {{ b.label | t }}
+            </button>
           }
         </div>
         @if (message(); as m) {
           <p class="msg">{{ m | t }}</p>
         }
         @if (demo) {
-          <p class="msg demo-note">{{ 'stashov.demo' | t }}</p>
+          <p class="msg">{{ 'stashov.demo' | t }}</p>
         }
       </div>
     </div>

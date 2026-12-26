@@ -15,10 +15,11 @@ local t_sort = table.sort
 local M = {}
 
 local BASE_SLOTS = {
-	"Weapon 1", "Weapon 2", "Weapon 1 Swap", "Weapon 2 Swap",
+	"Weapon 1", "Weapon 2", "Weapon 1 Swap", "Weapon 2 Swap", "Weapon 1 Set 3", "Weapon 2 Set 3",
 	"Helmet", "Body Armour", "Gloves", "Boots",
 	"Amulet", "Ring 1", "Ring 2", "Ring 3", "Belt",
-	"Charm 1", "Charm 2", "Charm 3", "Flask 1", "Flask 2",
+	-- PoB2 0.27 has up to six charm slots; slots the loaded PoB2 lacks are skipped.
+	"Charm 1", "Charm 2", "Charm 3", "Charm 4", "Charm 5", "Charm 6", "Flask 1", "Flask 2",
 }
 
 local AUGMENTABLE_SLOTS = {
@@ -26,11 +27,21 @@ local AUGMENTABLE_SLOTS = {
 	["Weapon 2"] = true,
 	["Weapon 1 Swap"] = true,
 	["Weapon 2 Swap"] = true,
+	["Weapon 1 Set 3"] = true,
+	["Weapon 2 Set 3"] = true,
 	["Helmet"] = true,
 	["Body Armour"] = true,
 	["Gloves"] = true,
 	["Boots"] = true,
 }
+
+-- Weapon slots: only the set the build is calculated with (see bridge.lua), not the one left open in PoB2.
+local function is_slot_in_use(slot)
+	if slot and slot.weaponSet and gde_weapon_set then
+		return slot.weaponSet == gde_weapon_set()
+	end
+	return slot and slot.shown and slot.shown()
+end
 
 local IGNORED_PSEUDO = {
 	"^pseudo.lake",
@@ -42,6 +53,29 @@ local IGNORED_PSEUDO = {
 }
 
 local _queryModsCache = nil
+local _completedTypes = {}
+local _failedTypes = {}
+
+-- Stats only a Bloodmarked mod gives (Mageblood's "Legacy of Granite"). The trade site keeps them under "fractured." ids,
+-- so an "explicit." filter finds nothing and only pushes the real belt mods out of the search.
+local function drop_bloodmarked(mods)
+	local sources = type(data) == "table" and data.itemMods or {}
+	local only = {}
+	local function mark(list, value)
+		for _, mod in pairs(type(list) == "table" and list or {}) do
+			for hash in pairs(type(mod.tradeHashes) == "table" and mod.tradeHashes or {}) do only[tostring(hash)] = value end
+		end
+	end
+	mark(sources.Bloodmarked, true)
+	mark(sources.Item, nil)
+	mark(sources.Desecrated, nil)
+	mark(sources.Jewel, nil)
+	for key, entry in pairs(mods or {}) do
+		local id = type(entry) == "table" and entry.tradeMod and tostring(entry.tradeMod.id)
+		local hash = id and id:match("stat_(%d+)")
+		if hash and only[hash] then mods[key] = nil end
+	end
+end
 
 local function get_query_mods()
 	if _queryModsCache then
@@ -54,8 +88,122 @@ local function get_query_mods()
 			message = "Data/QueryMods.lua could not be loaded from PoB2 installation: " .. tostring(mod_data),
 		})
 	end
+	drop_bloodmarked(mod_data.Explicit)
 	_queryModsCache = mod_data
+	_completedTypes = {}
+	_failedTypes = {}
 	return _queryModsCache
+end
+
+-- PoB2 0.28 split "Shield" and "Staff" into these types, and its QueryMods.lua has almost none of their mods.
+local NEW_TYPES = {
+	["Targe"] = "Targe", ["Tower Shield"] = "TowerShield", ["Crest Shield"] = "CrestShield", ["Buckler"] = "Buckler",
+	["Quarterstaff"] = "Quarterstaff",
+}
+local NEW_SHIELDS = { "Targe", "TowerShield", "CrestShield", "Buckler" }
+
+-- A failure is remembered this long: each try goes through PoB's whole mod list.
+local RETRY_SECONDS = 60
+
+-- The tags most bases of the type have: an odd one (Golden Shield) must not decide the mods of the others.
+local function type_tags(item_type)
+	local count, total = {}, 0
+	for _, base in pairs(data.itemBases) do
+		if base.type == item_type and not base.hidden then
+			total = total + 1
+			for tag in pairs(base.tags or {}) do count[tag] = (count[tag] or 0) + 1 end
+		end
+	end
+	local tags = {}
+	for tag, n in pairs(count) do tags[tag] = n > total / 2 or nil end
+	return tags
+end
+
+-- PoB's own rule: the first weight whose tag the base has decides.
+local function mod_can_spawn(mod, tags)
+	for i, key in ipairs(mod.weightKey or {}) do
+		if key ~= "default" and tags[key] then return (mod.weightVal[i] or 0) > 0 end
+	end
+	return false
+end
+
+local function query_generator(mod_data)
+	if not common.classes.TradeQueryGenerator then
+		-- Its file asks for PoB's network library, used only to download what already ships with PoB.
+		local curl = package.loaded["lcurl.safe"]
+		package.loaded["lcurl.safe"] = curl or {}
+		local ok, err = pcall(LoadModule, "Classes/TradeQueryGenerator")
+		package.loaded["lcurl.safe"] = curl
+		if not ok then error(err, 0) end
+	end
+	return setmetatable({ modData = mod_data }, { __index = common.classes.TradeQueryGenerator })
+end
+
+-- PoB keeps the stats of an implicit in its Exclusive list, found by the text of the line.
+local function implicit_mods(item_type)
+	local lines, mods = {}, {}
+	for _, base in pairs(data.itemBases) do
+		if base.type == item_type and not base.hidden then
+			for line in tostring(base.implicit or ""):gmatch("[^\n]+") do lines[line] = true end
+		end
+	end
+	for _, mod in pairs(data.itemMods.Exclusive or {}) do
+		if lines[mod[1]] and type(mod.tradeHashes) == "table" then
+			t_insert(mods, { type = "Implicit", tradeHashes = mod.tradeHashes })
+		end
+	end
+	return mods
+end
+
+-- PoB still files the runes of any armour under "Shield" only; the ones of a single kind of shield are already under it.
+local function copy_armour_runes(mod_data)
+	for _, entry in pairs(mod_data.Rune or {}) do
+		local own = false
+		for _, shield in ipairs(NEW_SHIELDS) do own = own or entry[shield] ~= nil end
+		if entry.Shield and not own then
+			for _, shield in ipairs(NEW_SHIELDS) do entry[shield] = entry.Shield end
+		end
+	end
+end
+
+local function add_type_mods(mod_data, item_type, category)
+	local gen = query_generator(mod_data)
+	local tags = type_tags(item_type)
+	local only = { [category] = true }
+	local tried, failed, last_error = 0, 0, nil
+	local function add(mod)
+		local ok, err = pcall(gen.ProcessMod, gen, mod, only, only)
+		tried = tried + 1
+		if not ok then failed, last_error = failed + 1, err end
+	end
+	for _, source in ipairs({ "Item", "Desecrated", "Corruption" }) do
+		for _, mod in pairs(data.itemMods[source] or {}) do
+			if type(mod.tradeHashes) == "table" and mod_can_spawn(mod, tags) then add(mod) end
+		end
+	end
+	if tried == 0 then error("PoB2 lists no mods for this type", 0) end
+	for _, mod in ipairs(implicit_mods(item_type)) do add(mod) end
+	if failed == tried then error(last_error, 0) end
+	copy_armour_runes(mod_data)
+end
+
+-- Adds the missing mods from PoB's own list, with PoB's own ProcessMod: nothing changes once its QueryMods.lua is complete.
+-- Returns why it could not, or nil.
+local function complete_new_type(mod_data, item, category)
+	local item_type = item and item.base and (item.type or item.base.type)
+	if not item_type or NEW_TYPES[item_type] ~= category or _completedTypes[category] then return nil end
+	local last = _failedTypes[category]
+	if last and os.time() - last.at < RETRY_SECONDS then return last.reason end
+	local ok, err = pcall(add_type_mods, mod_data, item_type, category)
+	if ok then
+		_completedTypes[category] = true
+		_failedTypes[category] = nil
+		return nil
+	end
+	local reason = tostring(err):gsub("%s+", " ")
+	_failedTypes[category] = { at = os.time(), reason = reason }
+	ConPrintf("[upgrader] mods of " .. category .. ": " .. reason)
+	return reason
 end
 
 local function num(v, fallback)
@@ -63,6 +211,24 @@ local function num(v, fallback)
 		return v
 	end
 	return fallback or 0
+end
+
+-- A per-use skill's CombinedDPS is its damage per hit (showAverage), so its rate is the hit DPS plus its DoT (poison, ignite).
+local function dps_of(output)
+	local full = num(output.FullDPS)
+	if full > 0 then
+		return full
+	end
+	local combined = num(output.CombinedDPS)
+	local hit = num(output.TotalDPS)
+	local average = num(output.AverageDamage)
+	if combined > 0 and hit > 0 and m_abs(hit - combined) > m_max(1e-6, combined * 1e-6)
+		and m_abs(combined - average) <= m_max(1e-6, average * 1e-6) then
+		return hit + num(output.TotalDotDPS)
+	end
+	local own = combined > 0 and combined or hit
+	-- A minion build deals no damage of its own.
+	return own <= 0 and output.Minion and dps_of(output.Minion) or own
 end
 
 local function sanitize_number(v)
@@ -122,6 +288,11 @@ local function resolve_stat_weights(raw_weights)
 	return resolved
 end
 
+-- A skill marked for Full DPS that deals no damage leaves it at 0: the damage of the main skill counts then, as in dps_of.
+local function lacks_full_dps(base_output, new_output)
+	return not (num(base_output.FullDPS) > 0 and new_output.FullDPS)
+end
+
 local function weighted_ratio_outputs(base_output, new_output, stat_weights)
 	local mean_stat_diff = 0
 	local max_inc = (data.misc and data.misc.maxStatIncrease) or 2
@@ -144,7 +315,7 @@ local function weighted_ratio_outputs(base_output, new_output, stat_weights)
 
 	for _, stat_table in ipairs(stat_weights) do
 		local mod_sum_ratio
-		if stat_table.stat == "FullDPS" and not (base_output["FullDPS"] and new_output["FullDPS"]) then
+		if stat_table.stat == "FullDPS" and lacks_full_dps(base_output, new_output) then
 			mod_sum_ratio = ratio_mod_sums({ stat = "TotalDPS" }, { stat = "TotalDotDPS" }, { stat = "CombinedDPS" })
 		else
 			mod_sum_ratio = ratio_mod_sums(stat_table)
@@ -168,7 +339,7 @@ end
 
 local function get_trade_stat_ratio(base_output, new_output, stat_table)
 	local max_inc = (data.misc and data.misc.maxStatIncrease) or 2
-	local use_fallback = stat_table.stat == "FullDPS" and not (base_output.FullDPS and new_output.FullDPS)
+	local use_fallback = stat_table.stat == "FullDPS" and lacks_full_dps(base_output, new_output)
 	local base_stat = get_trade_stat_value(base_output, stat_table, use_fallback)
 	local new_stat = get_trade_stat_value(new_output, stat_table, use_fallback)
 	if base_stat == math.huge then
@@ -265,6 +436,9 @@ local function resolve_category(slot_name, existing_item, jewel_type)
 		cat = "LifeFlask"
 	elseif cat == "Mana Flask" then
 		cat = "ManaFlask"
+	elseif cat == "Targe" then
+		-- PoB2 0.28 answers "armour.focus" here.
+		q_str = "armour.targe"
 	end
 	return q_str, cat
 end
@@ -272,6 +446,9 @@ end
 local function is_weapon_category(q_str)
 	return type(q_str) == "string" and q_str:sub(1, 7) == "weapon."
 end
+
+-- Spell and minion weapons have no damage of their own to sort by.
+local SPELL_WEAPONS = { ["weapon.sceptre"] = true, ["weapon.wand"] = true, ["weapon.staff"] = true }
 
 local function parse_item_raw(raw)
 	local item = new("Item")
@@ -299,10 +476,12 @@ local function encode_trade_url(league, query_table)
 		return s_format("%%%02X", string.byte(c))
 	end):gsub(" ", "+")
 	local json_str = dkjson.encode(query_table)
-	if tradeHelpers and type(tradeHelpers.B64GzipEncode) == "function" then
-		local encoded_q = tradeHelpers.B64GzipEncode(json_str)
+	-- The site's own search ids are gzip of the query alone, base64url without padding (checked 20/12/2026).
+	local inner = type(query_table) == "table" and query_table.query or nil
+	if type(inner) == "table" and tradeHelpers and type(tradeHelpers.B64GzipEncode) == "function" then
+		local encoded_q = tradeHelpers.B64GzipEncode(dkjson.encode(inner))
 		if encoded_q then
-			return "https://pathofexile2.com/trade/search/poe2/" .. encoded_league .. "/" .. encoded_q
+			return "https://pathofexile2.com/trade/search/poe2/" .. encoded_league .. "/" .. encoded_q:gsub("=+$", "")
 		end
 	end
 	return "https://pathofexile2.com/trade/search/poe2/" .. encoded_league .. "?q=" .. url_encode_str(json_str)
@@ -319,6 +498,15 @@ end
 
 local function strip_pob_colors(line)
 	return tostring(line or ""):gsub("%^x%x%x%x%x%x%x", ""):gsub("%^%d", "")
+end
+
+-- What decides if the character can wear an item; "current" and "candidate" of the comparison's own checks.
+local WEAR_FIELDS = { "Str", "Dex", "Int", "ReqStr", "ReqDex", "ReqInt", "SpiritUnreserved" }
+
+local function wear_metrics(output)
+	local out = { CharacterLevel = build.characterLevel, QuestSpiritMissing = gde_quest_spirit_missing() }
+	for _, field in ipairs(WEAR_FIELDS) do out[field] = output[field] end
+	return out
 end
 
 local function build_item_summary(item)
@@ -351,14 +539,32 @@ local function search_rarity(target)
 	return target and "unique" or "nonunique"
 end
 
-local function apply_unique_target(query, target)
+-- The unique may have none of the heaviest mods, so none is demanded. True when the "at least N mods" group left (its sort goes too).
+local function apply_unique_target(query, target, keep_min)
 	if not target or type(query) ~= "table" then
-		return
+		return false
 	end
 	query.name = target.name
 	if type(target.type) == "string" and target.type ~= "" then
 		query.type = target.type
 	end
+	local dropped = false
+	local kept = {}
+	for _, group in ipairs(query.stats or {}) do
+		if group.type == "count" then
+			dropped = true
+		else
+			if group.type == "weight" and not keep_min then
+				group.value = { min = 0 }
+			end
+			kept[#kept + 1] = group
+		end
+	end
+	if dropped and #kept == 0 then
+		kept[1] = { type = "and", filters = {} }
+	end
+	query.stats = kept
+	return dropped
 end
 -- unique search: end
 
@@ -401,6 +607,29 @@ local function recalc_build_output()
 	end
 end
 
+-- Same fields as OFFENSE_FIELDS in pob-evaluator.cjs: Full DPS stays: the swap already took the lost skill out of it.
+local LOST_DAMAGE = { "CombinedDPS", "TotalDPS", "TotalDotDPS", "AverageDamage" }
+local function without_main_skill(output)
+	local copy = {}
+	for key, value in pairs(output) do copy[key] = value end
+	for _, key in ipairs(LOST_DAMAGE) do copy[key] = 0 end
+	copy.Minion = nil
+	return copy
+end
+
+-- Same rules as the comparison: the skills of the item under test replace those of the equipped one and keep their supports.
+local function with_granted_groups(phys_slot, item, fn)
+	local skills = gde_snapshot_skill_state()
+	local lost = false
+	local ok, res = pcall(function()
+		lost = gde_swap_granted_groups(phys_slot, item)
+		return fn()
+	end)
+	gde_restore_skill_state(skills)
+	if not ok then error(res) end
+	return lost and without_main_skill(res) or res
+end
+
 local function with_temporary_baseline(slot, phys_slot, existing_item, baseline_raw, recalc, fn)
 	local raw_str = type(baseline_raw) == "string" and baseline_raw or ""
 	if raw_str:gsub("%s+", "") == "" then
@@ -420,13 +649,22 @@ local function with_temporary_baseline(slot, phys_slot, existing_item, baseline_
 		return fn(existing_item)
 	end
 
-	local prev_id = slot.selItemId or 0
+	-- Every slot: the item under test can push out charms or the off hand.
+	local selection = {}
+	for slot_name, each in pairs(it.slots) do selection[slot_name] = each.selItemId or 0 end
+	local charms = gde_snapshot_charm_state()
 	it:AddItem(tmp_item, true)
 	local added_id = tmp_item.id
+	local skills = gde_snapshot_skill_state()
+	gde_hold_weapon_sets(true)
+	gde_hold_level(true)
 
 	local function cleanup()
 		pcall(function()
-			slot:SetSelItemId(prev_id)
+			it.activeItemSet.charmLimit = charms.limit
+			for slot_name, item_id in pairs(selection) do
+				if it.slots[slot_name].selItemId ~= item_id then it.slots[slot_name]:SetSelItemId(item_id) end
+			end
 			it.items[added_id] = nil
 			for idx = #it.itemOrderList, 1, -1 do
 				if it.itemOrderList[idx] == added_id then
@@ -435,17 +673,22 @@ local function with_temporary_baseline(slot, phys_slot, existing_item, baseline_
 				end
 			end
 			it:PopulateSlots()
+			gde_restore_charm_state(charms)
+			gde_restore_skill_state(skills)
 			if recalc then
 				recalc_build_output()
 			else
 				build.buildFlag = true
 			end
 		end)
+		gde_hold_weapon_sets(false)
+		gde_hold_level(false)
 	end
 
 	local ok, res = xpcall(function()
 		slot:SetSelItemId(added_id)
 		it:PopulateSlots()
+		gde_carry_granted_groups(phys_slot, tmp_item)
 		if recalc then
 			recalc_build_output()
 		end
@@ -533,7 +776,7 @@ function M.detect_slot_for_item(params)
 	local candidates = {}
 	for _, slot_name in ipairs(BASE_SLOTS) do
 		local slot = it.slots[slot_name]
-		if slot and slot.shown and slot.shown() then
+		if is_slot_in_use(slot) then
 			local q_str, cat = resolve_category(slot_name, item, jewel_type)
 			if cat ~= nil and q_str ~= "flask" and it:IsItemValidForSlot(item, slot_name) then
 				local existing = slot.selItemId and it.items[slot.selItemId] or nil
@@ -541,7 +784,7 @@ function M.detect_slot_for_item(params)
 					slot_name = slot_name,
 					label = slot.label or slot_name,
 					node_id = nil,
-					is_swap = slot_name:find(" Swap$") ~= nil,
+					is_swap = false,
 					existing = existing,
 				})
 			end
@@ -668,7 +911,7 @@ function M.get_meta(_params)
 
 	for _, slot_name in ipairs(BASE_SLOTS) do
 		local slot = it.slots[slot_name]
-		if slot and slot.shown and slot.shown() then
+		if is_slot_in_use(slot) then
 			add_slot(slot, slot_name, nil)
 		end
 		if active_jewel_sockets[slot_name] then
@@ -738,6 +981,7 @@ function M.list_slot_mods(params)
 		if not item_category then
 			return { mods = {} }
 		end
+		complete_new_type(mod_data, active_item, item_category)
 
 		local mods = {}
 		local included = {}
@@ -797,6 +1041,7 @@ function M.generate_query(params)
 		if not item_category or not item_category_q then
 			error({ code = "SLOT_UNSUPPORTED", message = "Slot is not supported for trade upgrade search: " .. tostring(phys_slot) })
 		end
+		local incomplete = complete_new_type(mod_data, active_item, item_category)
 
 		local stat_weights = resolve_stat_weights(params.stat_weights)
 		local test_item_type = active_item and active_item.baseName or "Diamond"
@@ -1018,6 +1263,10 @@ function M.generate_query(params)
 			})
 		end
 
+		-- What is left without the type's own mods (runes, the few PoB2 0.28 has) would pass for a complete answer.
+		if incomplete and #and_filters == 0 then
+			error({ code = "TYPE_MODS_FAILED", message = "Could not read the mods of " .. item_category .. " from PoB2: " .. incomplete })
+		end
 		if #weight_filters == 0 and #and_filters == 0 then
 			error({ code = "NO_MODS", message = "Could not generate search, found no positive-weight modifiers for this build/slot." })
 		end
@@ -1032,7 +1281,7 @@ function M.generate_query(params)
 			filters = filters,
 		}
 
-		local is_weapon = is_weapon_category(item_category_q)
+		local is_weapon = is_weapon_category(item_category_q) and not SPELL_WEAPONS[item_category_q]
 		local anon_filters = build_base_filters()
 		local anon_query
 		local anon_sort
@@ -1117,8 +1366,12 @@ function M.generate_query(params)
 			anon_sort = top_sort_id and { ["stat." .. top_sort_id] = "desc" } or { price = "asc" }
 		end
 
-		apply_unique_target(full_query, unique_target)
-		apply_unique_target(anon_query, unique_target)
+		apply_unique_target(full_query, unique_target, type(params.min_weight) == "number")
+		if apply_unique_target(anon_query, unique_target) then
+			anon_sort = { price = "asc" }
+			anon_included_ids = {}
+			anon_weight_count = 0
+		end
 
 		local preview_weights = {}
 		local full_limit = #weight_filters
@@ -1249,11 +1502,18 @@ local function trade_entry_to_raw(trade_entry)
 	local enchant_mods = item.enchantMods or {}
 	local rune_mods = item.runeMods or {}
 	local implicit_mods = item.implicitMods or {}
-	t_insert(raw_lines, "Implicits: " .. tostring(#enchant_mods + #rune_mods + #implicit_mods))
+	-- The site sends the skill of a sceptre, wand or staff apart from the mods.
+	local skill_lines = {}
+	for _, skill in ipairs(type(item.grantedSkills) == "table" and item.grantedSkills or {}) do
+		local value = type(skill.values) == "table" and skill.values[1] and skill.values[1][1]
+		if skill.name and value then t_insert(skill_lines, tostring(skill.name) .. ": " .. tostring(value)) end
+	end
+	t_insert(raw_lines, "Implicits: " .. tostring(#enchant_mods + #rune_mods + #implicit_mods + #skill_lines))
 
 	append_mod_entries(raw_lines, enchant_mods, "{enchant}")
 	append_mod_entries(raw_lines, rune_mods, "{enchant}{rune}")
 	append_mod_entries(raw_lines, implicit_mods, "")
+	append_mod_entries(raw_lines, skill_lines, "")
 
 	-- Support both PoE2 nested flags inside explicitMods and separate arrays if returned
 	if type(item.explicitMods) == "table" and #item.explicitMods > 0 then
@@ -1264,7 +1524,7 @@ local function trade_entry_to_raw(trade_entry)
 		append_mod_entries(raw_lines, item.craftedMods, "{crafted}")
 	end
 
-	if item.mirrored then t_insert(raw_lines, "Mirrored") end
+	if item.duplicated or item.mirrored then t_insert(raw_lines, "Mirrored") end
 	if item.doubleCorrupted then
 		t_insert(raw_lines, "Twice Corrupted")
 	elseif item.corrupted then
@@ -1332,6 +1592,24 @@ local function tiers_by_text(api_item)
 	return out
 end
 -- card tiers: end
+
+-- requirement level: begin
+-- The site tags the level requirement with type 62 in every language; the name check covers listings without a type.
+local function requirement_level(api_item)
+	if type(api_item) ~= "table" or type(api_item.requirements) ~= "table" then
+		return nil
+	end
+	for _, r in ipairs(api_item.requirements) do
+		if type(r) == "table" and (r.type == 62 or r.name == "Level") then
+			local v = tonumber(r.values and r.values[1] and r.values[1][1])
+			if v and v > 0 then
+				return m_floor(v)
+			end
+		end
+	end
+	return nil
+end
+-- requirement level: end
 
 local function build_item_card(parsed_item, api_item)
 	local props = {}
@@ -1426,6 +1704,7 @@ local function build_item_card(parsed_item, api_item)
 		rarity = tostring(parsed_item.rarity or "RARE"):lower(),
 		icon = icon,
 		ilvl = api_item.ilvl or parsed_item.itemLevel or nil,
+		req_level = requirement_level(api_item),
 		sockets = sockets_count,
 		properties = props,
 		requirements = table.concat(reqs, ", "),
@@ -1440,7 +1719,7 @@ local function build_item_card(parsed_item, api_item)
 end
 
 local function build_exact_search_url(entry, parsed_item, last_query, league)
-	-- The site's ?q= wants the whole search body ({ query = ..., sort = ... }), like PoB's own "Search" button.
+	-- Built as the whole search body ({ query = ..., sort = ... }); encode_trade_url packs the query into the link path.
 	local body = nil
 	if type(last_query) == "table" then
 		body = copyTable(last_query, true)
@@ -1523,13 +1802,7 @@ function M.evaluate_results(params)
 		local rates = type(params.currency_rates) == "table" and params.currency_rates or nil
 
 		local calc_func, base_output = build.calcsTab:GetMiscCalculator()
-		local base_dps = num(base_output.FullDPS)
-		if base_dps == 0 then
-			base_dps = num(base_output.CombinedDPS)
-		end
-		if base_dps == 0 then
-			base_dps = num(base_output.TotalDPS)
-		end
+		local base_dps = dps_of(base_output)
 		local base_ehp = num(base_output.TotalEHP)
 
 		local evaluated = {}
@@ -1581,16 +1854,14 @@ function M.evaluate_results(params)
 						end
 						new_output = calc_func({ addNodes = added_nodes })
 					else
-						new_output = calc_func({ repSlotName = phys_slot, repItem = item })
+						new_output = with_granted_groups(phys_slot, item, function() return calc_func({ repSlotName = phys_slot, repItem = item }) end)
 					end
 
 					local stat_value = weighted_ratio_outputs(base_output, new_output, stat_weights)
 					local stat_details = compute_stat_details(base_output, new_output, stat_weights)
 					local score_percent = get_result_score_percent(stat_details)
 
-					local new_dps = num(new_output.FullDPS)
-					if new_dps == 0 then new_dps = num(new_output.CombinedDPS) end
-					if new_dps == 0 then new_dps = num(new_output.TotalDPS) end
+					local new_dps = dps_of(new_output)
 					local dps_delta = sanitize_number(new_dps - base_dps)
 					local dps_pct = base_dps > 0 and sanitize_number((new_dps / base_dps - 1) * 100) or 0
 
@@ -1641,10 +1912,14 @@ function M.evaluate_results(params)
 						trade_weight = raw_entry.weight,
 						stat_value = stat_value,
 						score_percent = score_percent,
+						base_dps = base_dps,
 						dps_delta = dps_delta,
 						dps_pct = dps_pct,
+						base_ehp = base_ehp,
 						ehp_delta = ehp_delta,
 						ehp_pct = ehp_pct,
+						requirements = gde_item_requirements(item),
+						metrics = wear_metrics(new_output),
 						stat_details = stat_details,
 						compare_lines = compare_lines,
 						card = build_item_card(item, raw_entry.api_item),
@@ -1664,6 +1939,8 @@ function M.evaluate_results(params)
 			equipped_label = active_item and ((active_item.title or active_item.name or "") .. (active_item.baseName and active_item.baseName ~= "" and (", " .. active_item.baseName) or "")) or "",
 			evaluated_count = #evaluated,
 			filtered_out_count = filtered_out,
+			equipped_requirements = gde_item_requirements(active_item),
+			metrics = wear_metrics(base_output),
 			items = evaluated,
 		}
 	end)
@@ -1682,6 +1959,10 @@ function M.parse_url(params)
 	local paths = {}
 	for p in path_only:gmatch("[^/]+") do
 		t_insert(paths, p)
+	end
+	-- A link copied from a live search tab ends in "/live".
+	if #paths > 0 and paths[#paths]:lower() == "live" then
+		paths[#paths] = nil
 	end
 	local league
 	local json_str
@@ -1703,11 +1984,15 @@ function M.parse_url(params)
 		end
 	end
 	if not json_str or json_str == "" then
-		error({ code = "INVALID_URL", message = "URL query payload could not be decoded (paste a ?q= or encoded query URL)." })
+		error({ code = "INVALID_URL", message = "URL search code could not be decoded." })
 	end
 	local decoded = dkjson.decode(json_str)
 	if type(decoded) == "table" and type(decoded.query) == "table" then
 		decoded = decoded.query
+	end
+	-- Searches with no stat filter may leave "stats" out of the site's packed id.
+	if type(decoded) == "table" and (decoded.stats == nil or (type(decoded.stats) == "table" and decoded.stats[1] == nil)) then
+		decoded.stats = { { type = "and", filters = {} } }
 	end
 	if type(decoded) ~= "table" or type(decoded.stats) ~= "table" or type(decoded.stats[1]) ~= "table" then
 		error({ code = "INVALID_URL", message = "Decoded URL query is malformed." })
@@ -1741,13 +2026,14 @@ function M.compare_lines(params)
 	local raw = tostring(params.item_raw or "")
 	local slot_name = tostring(params.slot_name or "")
 	local node_id = slot_name:match("^Jewel (%d+)$")
+	if gde_active_weapon_slot then slot_name = gde_active_weapon_slot(slot_name) end
 	local _, phys_slot = resolve_slot_and_item(node_id and nil or slot_name, node_id)
 	local ok_parse, item = pcall(function() return parse_item_raw(raw) end)
 	if not ok_parse or not item or not item.base then
 		return { lines = {} }
 	end
 	local calc_func, base_output = build.calcsTab:GetMiscCalculator()
-	local new_output = calc_func({ repSlotName = phys_slot, repItem = item })
+	local new_output = with_granted_groups(phys_slot, item, function() return calc_func({ repSlotName = phys_slot, repItem = item }) end)
 	local lines = {}
 	local collector = {
 		AddLine = function(_self, _size, text)
@@ -1767,6 +2053,8 @@ end
 
 function M.handle_json(json_text)
 	local req = dkjson.decode(json_text)
+	-- PoB2 0.27 does not list sceptres here, takes them for two-handed when it tries an item and drops the off hand.
+	data.weaponTypeInfo["Sceptre"] = data.weaponTypeInfo["Sceptre"] or { oneHand = true, melee = false }
 	local ok, result = xpcall(function()
 		local method = req and req.method
 		local params = (req and req.params) or {}

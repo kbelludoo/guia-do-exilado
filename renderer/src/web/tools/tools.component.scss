@@ -6,3 +6,11 @@
 .tool-page {
   padding: var(--space-lg) var(--page-x) var(--space-xl);
 }
+
+// Instill scrolls inside its own panels.
+.tool-page:has(> app-anoints) {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  padding-bottom: var(--space-lg);
+}

@@ -106,6 +106,103 @@ for (const [text, want] of [
 checked++;
 if (g.names.get('Chaos Orb') !== 'Orbe do Caos') fail(`moeda Chaos Orb → ${g.names.get('Chaos Orb')}`);
 
+// Lists from different days (21/12/2026 tests): a group that does not align gets no pair, but the apostrophe of a unique
+// ("Runeseekers Call" in names-pt.json) still comes back from the English list, and no wrong pair appears.
+{
+  const fill = (n, f) => Array.from({ length: n }, (_, i) => ({ type: f(i) }));
+  const enG = [{ id: 'weapon', entries: [{ name: "Runeseeker's Call", type: 'Runic Fork', flags: { unique: true } }, ...fill(30, (i) => `Base ${i}`)] }];
+  const ptG = [{ id: 'weapon', entries: [{ name: 'Vocação do Caça-runas', type: 'Forcado Rúnico', flags: { unique: true } }, ...fill(10, (i) => `Base pt ${i}`)] }];
+  const map = lang.buildNameMap(enG, ptG, [], []);
+  const d = lang.buildDicts({ uniques: { 'Runeseekers Call': 'Vocação do Caça-runas' } }, new Map(), map);
+  checked += 3;
+  if (d.exact.get('runeseekers call') !== "Runeseeker's Call") fail(`nome exato do único: ${d.exact.get('runeseekers call')}`);
+  if (map.has('Base pt 3') || map.has('Forcado Rúnico')) fail('listas de dias diferentes geraram par');
+  const out = lang.translateItemText('Classe do Item: Varinhas\nRaridade: Único\nVocação do Caça-runas\nForcado Rúnico', d);
+  if (!out.includes("Runeseeker's Call")) fail(`único traduzido sem apóstrofo: ${out.split('\n')[2]}`);
+}
+
+// The site has the same Portuguese text for the ring/glove leech and the weapon one: the item class tells which.
+{
+  const item = (cls, line) => lang.translateItemText(`Classe do Item: ${cls}\nRaridade: Raro\nTeste\n--------\n{ Modificador de Sufixo "X" (Nível: 1) }\n${line}`, dicts).split('\n').pop();
+  const LIFE = '8.88(8-8.9)% do dano de ataques físicos é roubado como vida';
+  for (const [cls, line, want] of [
+    ['Arcos', LIFE, 'Leeches 8.88(8-8.9)% of Physical Damage as Life'],
+    ['Arcos', LIFE.replace('vida', 'mana'), 'Leeches 8.88(8-8.9)% of Physical Damage as Mana'],
+    ['Anéis', LIFE, 'Leech 8.88(8-8.9)% of Physical Attack Damage as Life'],
+    ['Luvas', LIFE, 'Leech 8.88(8-8.9)% of Physical Attack Damage as Life'],
+  ]) {
+    checked++;
+    const got = item(cls, line);
+    if (got !== want) fail(`roubo em ${cls}: "${got}"`);
+  }
+  checked++;
+  // A roll with a single base value.
+  const quality = item('Anéis', 'Qualidade máxima é de 50(40)%');
+  if (quality !== 'Maximum Quality is 50(40)%') fail(`faixa de um número só: "${quality}"`);
+}
+
+// Game wordings the site lists in another form (singular or plural, "mais devagar", "-5%"): same line as the English client.
+{
+  const item = (cls, line) => lang.translateItemText(`Classe do Item: ${cls}\nRaridade: Raro\nTeste\n--------\n${line}`, dicts).split('\n').pop();
+  const forms = [
+    ['Tábua', 'Mapa contém 3(2-3) baús raros adicionais', 'Map contains 3(2-3) additional Rare Chests'],
+    ['Tábua', 'Altares ritualísticos no mapa permitem recriar favores mais 3(1-3) vezes', 'Ritual Altars in Map allow rerolling Favours 3(1-3) additional times'],
+    ['Tábua', 'Altares ritualísticos no mapa permitem recriar favores mais uma vez', 'Ritual Altars in Map allow rerolling Favours an additional time'],
+    ['Tábua', 'Mapa contém 1 altar adicional', 'Map contains an additional Shrine'],
+    ['Tábua', 'Mapa contém 2(1-2) essências adicionais', 'Map contains 2(1-2) additional Essences'],
+    ['Tábua', 'A névoa de Delírio no mapa se dissipa 28(30-20)% mais devagar', 'Delirium Fog in Map dissipates 28(30-20)% slower'],
+    ['Tábua', 'Expedições contêm 1 Relíquia Vaal no mapa', 'Expeditions contain 1 Vaal Relic in Map'],
+    ['Cintos', '-30% de dano de ataque físico mínimo', '30% less minimum Physical Attack Damage'],
+    ['Cintos', '+30(20-30)% de dano de ataque físico máximo', '+30(20-30)% more maximum Physical Attack Damage'],
+    ['Armadilhas', '8.64(8-8.9)% do dano de ataques físicos é roubado como mana', 'Leeches 8.64(8-8.9)% of Physical Damage as Mana'],
+    ['Aljavas', '8.64(8-8.9)% do dano de ataques físicos é roubado como mana', 'Leeches 8.64(8-8.9)% of Physical Damage as Mana'],
+    ['Luvas', '8.64(8-8.9)% do dano de ataques físicos é roubado como mana', 'Leech 8.64(8-8.9)% of Physical Attack Damage as Mana'],
+  ];
+  for (const [cls, line, want] of forms) {
+    checked++;
+    const got = item(cls, line);
+    if (got !== want) fail(`${cls}: "${line}" virou "${got}"`);
+  }
+  const shown = [
+    ['Has 2 Charm Slots', 'implicit.stat_1416292992', 'Tem 2 espaços de patuá'],
+    ['Hits with this Weapon Impale Frozen Enemies 5 times', 'explicit.stat_2380815789', 'Os ataques com esta arma empalam inimigos congelados 5 vezes'],
+    ['Adds Abysses to a Map\n10 uses remaining', 'implicit.stat_2369421690', 'Adiciona Abismos a um mapa\nRestam 10 utilizações'],
+  ];
+  for (const [text, id, want] of shown) {
+    checked++;
+    const got = game.gameStat(text, id, g);
+    if (got !== want) fail(`"${text}" apareceu como "${got}"`);
+  }
+}
+
+// The sign may come mid-sentence, and each ground keeps its own element.
+{
+  const line = (t) => lang.translateItemText(`Classe do Item: Pedras-guia\nRaridade: Raro\nTeste\n--------\n${t}`, dicts).split('\n').slice(4).join('\n');
+  const mods = [
+    ['Jogadores têm -36(40-36)% de recuperação de vida e de escudo de energia', '36(40-36)% less Recovery Rate of Life and Energy Shield'],
+    ['{ Rompido: Profanado: Modificador de Sufixo "de T"(Nível: 1) }', '{ Fractured Suffix Modifier "de T" (Tier: 1) }'],
+    ['{ Profanado: Modificador de Sufixo "de T"(Nível: 1) }', '{ Desecrated Suffix Modifier "de T" (Tier: 1) }'],
+    ['Habilidades de vento que podem ser potencializadas por superfícies de chão elemental têm 15% de chance\nde serem consideradas como sendo potencializadas por chão incendiado', /Ignited Ground/],
+    ['Habilidades de vento que podem ser potencializadas por superfícies de chão elemental têm 15% de chance\nde serem consideradas como sendo potencializadas por chão eletrificado', /Shocked Ground/],
+  ];
+  for (const [text, want] of mods) {
+    const got = line(text);
+    checked++;
+    if (want instanceof RegExp ? !want.test(got) : !got.includes(want)) fail(`"${text}" virou "${got}"`);
+  }
+}
+
+// A hostile clipboard text must not freeze the window.
+{
+  checked++;
+  const t0 = performance.now();
+  const long = ['{' + ' '.repeat(250) + 'x', '{' + ' '.repeat(5000) + 'x', '{ ' + '" '.repeat(145), '{ x ' + '— '.repeat(145)].join('\n');
+  lang.translateItemText(`Classe do Item: Arcos\nRaridade: Raro\nTeste\n--------\n${long}`, dicts);
+  parseItem(`Item Class: Bows\nRarity: Rare\nTest\n--------\n${long}`);
+  const ms = performance.now() - t0;
+  if (ms > 1500) fail(`texto hostil levou ${Math.round(ms)} ms`);
+}
+
 if (notRead.length) console.log(`Ficam em inglês (sem par no trade em português), ${notRead.length}:\n  ` + notRead.join('\n  '));
 console.log(`${checked} textos conferidos, ${errors} erro(s).`);
 process.exit(errors ? 1 : 0);

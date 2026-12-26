@@ -1,79 +1,201 @@
-<div class="atlas">
-  <section class="list">
-    <input class="search" type="text" [placeholder]="'atlas.search' | t" [value]="filter()" (input)="filter.set($any($event.target).value)" />
-    <label class="follow">
-      <input type="checkbox" [checked]="follow()" (change)="follow.set($any($event.target).checked)" />
-      {{ 'atlas.follow' | t }}
-    </label>
-    <div class="rows" appSlideInd=".row.on" slideAxis="y">
-      @for (m of list(); track m.id) {
-        <button class="row" [class.on]="selected()?.id === m.id" (click)="pick(m.id)">
-          <span class="n">{{ m.name }}</span>
-          @if (tracker.current()?.id === m.id) {
-            <span class="here">{{ 'atlas.here' | t }}</span>
-          }
-          <span class="b">{{ bossLabel(m.boss) }}</span>
-        </button>
-      } @empty {
-        <p class="muted pad">{{ 'atlas.none' | t }}</p>
-      }
-    </div>
-  </section>
-
-  <section class="detail">
-    @if (selected(); as m) {
-      <header>
-        <span class="eyebrow">{{ 'atlas.map' | t }}</span>
-        <h2>{{ m.name }}</h2>
-        <div class="boss"><app-icon name="skull" [size]="18" /> <b>{{ m.boss ? bossLabel(m.boss) : ('atlas.noBoss' | t) }}</b></div>
-      </header>
-
-      <div class="pics">
-        @if (mapImg(m); as img) {
-          <figure><img [src]="img" alt="" (error)="imgFailed(img)" /><figcaption>{{ 'atlas.layout' | t }}</figcaption></figure>
+<div class="page">
+  <aside class="left">
+    <section class="box side">
+      <div class="bx-h mid">
+        <h3>{{ 'atlas.mine' | t }}</h3>
+        <span class="m">{{ 'atlas.of' | t: { a: done().length, b: tracker.maps().length } }}</span>
+        @if (tracker.runs().length) {
+          <button class="del" (click)="clear()" [title]="'atlas.clear' | t" [attr.aria-label]="'atlas.clear' | t"><app-icon name="trash" [size]="15" /></button>
         }
-        @if (bossImg(m); as img) {
-          <figure><img [src]="img" alt="" (error)="imgFailed(img)" /><figcaption>{{ 'atlas.bossPic' | t }}</figcaption></figure>
+      </div>
+      <input class="search" type="text" [placeholder]="'atlas.search' | t" [attr.aria-label]="'atlas.search' | t" [value]="query()" (input)="query.set($any($event.target).value)" />
+
+      <div class="tabs">
+        <div class="tb all" [class.sel]="!open()">
+          <button class="pick" (click)="pick('')" [attr.aria-pressed]="!open()">
+            <span class="noimg"><app-icon name="map" [size]="18" /></span>
+            <span class="txt">
+              <span class="nm">{{ 'atlas.all' | t }}</span>
+              <span class="sub">{{ times(allStats()?.count ?? 0) }}</span>
+            </span>
+            @if (allStats(); as s) {
+              <span class="v">{{ clock(s.avg) }}</span>
+            }
+          </button>
+        </div>
+        @for (r of shownDone(); track r.map.id) {
+          <div class="tb" [class.sel]="open()?.id === r.map.id">
+            <button class="pick" (click)="pick(r.map.id)" [attr.aria-pressed]="open()?.id === r.map.id">
+              <img [src]="icon(r.topLevel)" alt="" loading="lazy" />
+              <span class="txt">
+                <span class="nm">{{ name(r.map) }}</span>
+                <span class="sub">{{ times(r.count) }}@if (tracker.current()?.id === r.map.id) { · <span class="here">{{ 'atlas.here' | t }}</span>}</span>
+              </span>
+              <span class="v">{{ clock(r.avg) }}</span>
+            </button>
+          </div>
+        }
+        @if (shownTodo().length) {
+          <div class="out-h">{{ 'atlas.todo' | t: { n: shownTodo().length } }}</div>
+          @for (m of shownTodo(); track m.id) {
+            <div class="tb" [class.sel]="open()?.id === m.id">
+              <button class="pick" (click)="pick(m.id)" [attr.aria-pressed]="open()?.id === m.id">
+                <span class="noimg"><app-icon name="map" [size]="18" /></span>
+                <span class="txt">
+                  <span class="nm">{{ name(m) }}</span>
+                  <span class="sub">
+                    @if (tracker.current()?.id === m.id) {
+                      <span class="here">{{ 'atlas.here' | t }}</span>
+                    } @else {
+                      {{ boss(m) }}
+                    }
+                  </span>
+                </span>
+              </button>
+            </div>
+          }
+        } @else if (!shownDone().length) {
+          <p class="empty muted">{{ 'atlas.none' | t }}</p>
         }
       </div>
 
-      <div class="orn-rule"></div>
-      <div class="stats-head">
-        <h3>{{ 'atlas.yours' | t }}</h3>
-        <label>
-          <span class="muted">{{ 'atlas.minLevel' | t }}</span>
-          <app-select [options]="levelOptions()" [value]="minLevel()" (valueChange)="minLevel.set(+$event)" [sort]="false" />
-        </label>
+      <label class="follow">
+        {{ 'atlas.follow' | t }}
+        <input type="checkbox" class="toggle" [checked]="follow()" (change)="setFollow($any($event.target).checked)" />
+      </label>
+    </section>
+  </aside>
+
+  <div class="right">
+    <section class="box hero">
+      <div class="bx-h">
+        <h3 [title]="'atlas.note' | t">@if (open(); as m) { {{ name(m) }} } @else { {{ 'atlas.title' | t }} }</h3>
+        <span class="notes">
+          @if (open(); as m) {
+            <span class="boss"><app-icon name="skull" [size]="15" /> {{ boss(m) }}</span>
+          } @else if (done().length > 1) {
+            <span>{{ 'atlas.different' | t: { n: done().length } }}</span>
+          }
+        </span>
       </div>
 
       @if (stats(); as s) {
-        @if (s.runs) {
-          <div class="cards">
-            <div class="card"><b>{{ s.runs }}</b><span>{{ 'atlas.runs' | t }}</span></div>
-            <div class="card"><b>{{ fmt(s.avgSecs) }}</b><span>{{ 'atlas.avg' | t }}</span></div>
-            <div class="card"><b>{{ fmt(s.bestSecs) }}</b><span>{{ 'atlas.best' | t }}</span></div>
-            <div class="card"><b>{{ deathRate() }}</b><span>{{ 'atlas.deathRate' | t }}</span></div>
+        <div class="sum-row">
+          <div class="total">
+            <div class="big" [title]="'atlas.col.avg' | t">{{ clock(s.avg) }}<img [src]="icon(s.topLevel)" alt="" /></div>
+            <div class="eq">{{ 'atlas.best' | t: { t: clock(s.best) } }}</div>
           </div>
-          <ul class="recent">
-            @for (r of recent(); track r.at) {
-              <li>
-                <span class="muted">{{ date(r.at) }}</span>
-                <span>{{ 'atlas.areaLevel' | t }} {{ r.level }}</span>
-                <b>{{ fmt(r.secs) }}</b>
-                @if (r.deaths) {
-                  <span class="dead"><app-icon name="skull" [size]="14" /> {{ r.deaths }}</span>
+          @if (lastRun(); as l) {
+            <div class="delta" [class.down]="l.diff > 0" [class.same]="!l.diff" [title]="'atlas.col.vsAvg' | t">
+              <b><app-icon [name]="l.diff > 0 ? 'trendUp' : l.diff < 0 ? 'trendDown' : 'minus'" [size]="16" /> {{ vsAvg(l.diff) }}</b>
+              <small>{{ 'atlas.lastTime' | t: { day: day(l.at) } }}</small>
+            </div>
+          }
+          @if (chart(); as c) {
+            <app-run-chart [data]="c" [from]="when(c.from)" [to]="when(c.to)" />
+          } @else {
+            <span class="chart-note">{{ 'hist.chart.first' | t }}</span>
+          }
+        </div>
+
+        <div class="kinds">
+          <button [class.on]="!active()" [attr.aria-pressed]="!active()" (click)="setFilter('')">
+            <span class="pic"><app-icon name="map" [size]="20" /></span>
+            <span class="k">{{ 'atlas.all' | t }}</span>
+            <b>{{ scope().length }}×</b>
+          </button>
+          @for (c of levels(); track c.id) {
+            <button [class.on]="active() === c.id" [attr.aria-pressed]="active() === c.id" (click)="setFilter(c.id)">
+              <span class="pic"><img [src]="icon(c.max)" alt="" loading="lazy" /></span>
+              <span class="k">{{ range(c) }}</span>
+              <b>{{ c.count }}×</b>
+            </button>
+          }
+          @if (deathRuns()) {
+            <button [class.on]="active() === DEAD" [attr.aria-pressed]="active() === DEAD" (click)="setFilter(DEAD)">
+              <span class="pic bad"><app-icon name="skull" [size]="20" /></span>
+              <span class="k">{{ 'atlas.dead' | t }}</span>
+              <b class="bad">{{ deathRuns() }}×</b>
+            </button>
+          }
+        </div>
+      } @else {
+        <p class="hint">{{ (open() ? 'atlas.noRuns' : 'atlas.first') | t }}</p>
+      }
+    </section>
+
+    @if (stats(); as s) {
+      <section class="box tbl-wrap">
+        <div class="scroll" #list>
+          @if (open()) {
+            <table>
+              <thead>
+                <tr>
+                  <th>{{ 'atlas.col.when' | t }}</th>
+                  <th class="n">{{ 'sess.col.level' | t }}</th>
+                  <th class="n">{{ 'sess.deaths' | t }}</th>
+                  <th class="n">{{ 'atlas.col.vsAvg' | t }}</th>
+                  <th class="n">{{ 'sess.col.time' | t }}</th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (r of runTable(); track $index) {
+                  <tr>
+                    <td class="it"><img [src]="icon(r.level)" alt="" loading="lazy" />{{ capital(when(r.at)) }}</td>
+                    <td class="n">{{ r.level }}</td>
+                    <td class="n">
+                      @if (r.deaths) {
+                        <span class="dead"><app-icon name="skull" [size]="15" />{{ r.deaths }}</span>
+                      } @else {
+                        <span class="muted">0</span>
+                      }
+                    </td>
+                    <td class="n" [class.ok]="r.secs < s.avg" [class.bad]="r.secs > s.avg">{{ signed(r.secs - s.avg) }}</td>
+                    <td class="n"><b>{{ clock(r.secs) }}</b></td>
+                  </tr>
                 }
-              </li>
-            }
-          </ul>
-        } @else {
-          <p class="muted">{{ 'atlas.noRuns' | t }}</p>
-        }
-      }
-      <p class="note muted">{{ 'atlas.note' | t }}</p>
-      @if (tracker.runs().length) {
-        <button class="link" (click)="clear()">{{ 'atlas.clear' | t }}</button>
-      }
+              </tbody>
+            </table>
+          } @else {
+            <table>
+              <thead>
+                <tr>
+                  <th>{{ 'sess.col.map' | t }}</th>
+                  <th>{{ 'atlas.col.boss' | t }}</th>
+                  <th class="n">{{ 'atlas.dead' | t }}</th>
+                  <th class="n">{{ 'atlas.col.best' | t }}</th>
+                  <th class="n">{{ 'atlas.col.avg' | t }}</th>
+                  <th class="n sort">{{ 'atlas.col.times' | t }} ▾</th>
+                  <th>{{ 'atlas.col.last' | t }}</th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (r of mapTable(); track r.map.id) {
+                  <tr class="go-map" (click)="openRow(r.map.id)">
+                    <td class="it"><img [src]="icon(r.topLevel)" alt="" loading="lazy" /><button class="open-map">{{ name(r.map) }}</button></td>
+                    <td class="tab">{{ boss(r.map) }}</td>
+                    <td class="n">
+                      @if (r.deathRuns) {
+                        <span class="dead"><app-icon name="skull" [size]="15" />{{ r.deathRuns }}</span>
+                      } @else {
+                        <span class="muted">0</span>
+                      }
+                    </td>
+                    <td class="n">{{ clock(r.best) }}</td>
+                    <td class="n">{{ clock(r.avg) }}</td>
+                    <td class="n"><b>{{ r.count }}</b></td>
+                    <td class="tab">{{ capital(day(r.last)) }}</td>
+                  </tr>
+                } @empty {
+                  <tr>
+                    <td colspan="7" class="muted empty-row">{{ 'atlas.none' | t }}</td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          }
+        </div>
+      </section>
     }
-  </section>
+  </div>
 </div>

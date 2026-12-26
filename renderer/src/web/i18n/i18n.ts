@@ -1,4 +1,4 @@
-import { Injectable, Pipe, PipeTransform, computed, inject } from '@angular/core';
+import { Injectable, Pipe, PipeTransform, computed, effect, inject } from '@angular/core';
 import { ConfigService } from '../background/config.service';
 import { DataService } from '../background/data.service';
 import { resolveGameMarkers } from '../background/game-terms';
@@ -15,6 +15,12 @@ export class I18n {
   readonly lang = computed<UiLang>(() => this.cfg.config().ui?.lang ?? 'pt-BR');
 
   readonly locale = computed(() => (this.lang() === 'en' ? 'en-US' : 'pt-BR'));
+
+  constructor() {
+    effect(() => {
+      document.documentElement.lang = this.lang();
+    });
+  }
 
   t(key: string, params?: Record<string, string | number>): string {
     const dict = DICTS[this.lang()] ?? PT_BR;

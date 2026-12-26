@@ -2,7 +2,8 @@
 import type { SavedModSel, SavedVendorSel } from '../background/models';
 
 const MAX_ITEMS = 200;
-const MAX_TEXT = 120;
+// The longest jewel modifier has 133 letters.
+const MAX_TEXT = 200;
 const MAX_NEED = 20;
 
 const strList = (v: unknown): string[] =>

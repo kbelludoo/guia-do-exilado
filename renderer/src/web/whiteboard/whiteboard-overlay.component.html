@@ -1,0 +1,80 @@
+<div class="wb-root" [class.play]="play()" [class.erase]="tool() === 'erase'">
+  <svg
+    class="wb-board"
+    [attr.viewBox]="viewBox()"
+    aria-hidden="true"
+    (pointerdown)="down($event)"
+    (pointermove)="move($event)"
+    (pointerup)="up()"
+    (pointercancel)="up()"
+  >
+    @for (p of paths(); track p.id) {
+      <path [attr.d]="p.d" [attr.stroke]="p.color" [attr.stroke-width]="p.width" fill="none" stroke-linecap="round" stroke-linejoin="round" />
+    }
+    @if (draftPath(); as p) {
+      <path [attr.d]="p.d" [attr.stroke]="p.color" [attr.stroke-width]="p.width" fill="none" stroke-linecap="round" stroke-linejoin="round" />
+    }
+  </svg>
+
+  <!-- Left out of the OBS copy (LIVE_RULES in main/src/server/obs-server.cjs): only the drawing goes on stream. -->
+  <div
+    #bar
+    class="wb-bar"
+    [class.dragging]="dragging()"
+    [style.left]="barStyle().left"
+    [style.top]="barStyle().top"
+    [style.--ink]="color()"
+    (pointerdown)="dragStart($event)"
+    (pointermove)="dragMove($event)"
+    (pointerup)="dragEnd()"
+    (pointercancel)="dragEnd()"
+  >
+    <div class="in">
+      <button #medal type="button" class="medal" [title]="medalTitle() | t" [attr.aria-label]="medalTitle() | t" (click)="medalClick()">
+        <svg width="60" height="38" viewBox="0 0 60 38" aria-hidden="true">
+          <path [attr.d]="samples[tool()]" [style.stroke-width]="sampleWidth()" />
+        </svg>
+      </button>
+
+      <div #panel class="panel">
+        @if (play()) {
+          <span class="now">{{ 'wb.playing' | t }}</span>
+        } @else if (!collapsed()) {
+          @for (t of tools; track t) {
+            <button type="button" class="tb" [class.on]="tool() === t" [attr.aria-pressed]="tool() === t" [title]="'wb.tool.' + t | t" [attr.aria-label]="'wb.tool.' + t | t" (click)="pickTool(t)">
+              <svg width="19" height="19" viewBox="0 0 24 24" aria-hidden="true"><path [attr.d]="icons[t]" /></svg>
+            </button>
+          }
+          <span class="sep" aria-hidden="true"></span>
+          @for (c of colors; track c) {
+            <button type="button" class="sw" [class.on]="color() === c" [style.--c]="c" [attr.aria-pressed]="color() === c" [title]="'wb.color' | t" [attr.aria-label]="'wb.color' | t" (click)="pickColor(c)"></button>
+          }
+          <span class="sep" aria-hidden="true"></span>
+          @for (w of widths; track w; let i = $index) {
+            <button type="button" class="th" [class.on]="width() === w" [style.--d.px]="5 + i * 4.5" [attr.aria-pressed]="width() === w" [title]="'wb.width.' + i | t" [attr.aria-label]="'wb.width.' + i | t" (click)="pickWidth(w)"></button>
+          }
+          <span class="sep" aria-hidden="true"></span>
+          <button type="button" class="tb" [disabled]="!canUndo()" [title]="'wb.undo' | t" [attr.aria-label]="'wb.undo' | t" (click)="undo()"><app-icon name="undo" [size]="19" /></button>
+          <button type="button" class="tb flip" [disabled]="!canRedo()" [title]="'wb.redo' | t" [attr.aria-label]="'wb.redo' | t" (click)="redo()"><app-icon name="undo" [size]="19" /></button>
+          <button type="button" class="tb" [disabled]="empty()" [title]="'wb.clear' | t" [attr.aria-label]="'wb.clear' | t" (click)="clear()"><app-icon name="trash" [size]="19" /></button>
+          <button type="button" class="tb" [disabled]="empty() || saving()" [appBusy]="saving()" [title]="'wb.save' | t" [attr.aria-label]="'wb.save' | t" (click)="save()"><app-icon name="download" [size]="19" /></button>
+          <span class="sep" aria-hidden="true"></span>
+        }
+
+        @if (play()) {
+          <button type="button" class="mode" (click)="toggleMode()">
+            <svg width="17" height="17" viewBox="0 0 24 24" aria-hidden="true"><path [attr.d]="icons.pen" /></svg>{{ 'wb.mode.draw' | t }}
+          </button>
+        } @else {
+          <button type="button" class="mode" [title]="'wb.mode.play.d' | t" (click)="toggleMode()">{{ 'wb.mode.play' | t }} <kbd>Esc</kbd></button>
+        }
+        <button type="button" class="x" [title]="closeTitle()" [attr.aria-label]="closeTitle()" (click)="close()">×</button>
+      </div>
+      <div role="status">
+        @if (statusText(); as s) {
+          <div class="toast">{{ s }}</div>
+        }
+      </div>
+    </div>
+  </div>
+</div>

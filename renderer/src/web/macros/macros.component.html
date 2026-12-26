@@ -1,117 +1,91 @@
-<div class="page" [class.flat]="embedded()">
-  <section class="keycards">
-    <div class="kc">
-      <app-icon name="chat" [size]="24" [stroke]="1.7" class="kc-ic" />
-      <div class="kc-t">
-        <b>{{ 'macros.menuCard' | t }}</b>
-        <small>{{ 'macros.menuCardSub' | t }}</small>
-      </div>
-      <app-hotkey-field name="macroMenu" />
+<div class="two">
+  <section class="card pn">
+    <header class="ph">
+      <h3>{{ 'macros.myCommands' | t }}</h3>
+      <span class="gr"></span>
+      <span class="mut">{{ items().length }}/{{ max }}</span>
+    </header>
+
+    <div class="rows">
+      @for (m of items(); track m.id; let i = $index) {
+        <button class="mr" [class.sel]="editing() === m.id" [attr.aria-pressed]="editing() === m.id" (click)="pick(m)" [title]="desc(m)">
+          <span class="nu">{{ i + 1 }}</span>
+          <app-icon [name]="icon(m)" [size]="18" [class.visit]="isVisit(m.command)" />
+          <b class="el">{{ m.label || m.command }}</b>
+          <span class="gr"></span>
+          <code class="el">{{ m.command }}</code>
+        </button>
+      } @empty {
+        <p class="empty">{{ 'macros.empty' | t }}</p>
+      }
     </div>
-    <div class="kc">
-      <app-icon name="house" [size]="24" [stroke]="1.7" class="kc-ic" />
-      <div class="kc-t">
-        <b>{{ 'macros.hideoutCard' | t }}</b>
-        <small>{{ 'macros.hideoutCardSub' | t }}</small>
-      </div>
-      <app-hotkey-field name="hideout" />
+    <button class="btn primary full" (click)="startNew()" [disabled]="items().length >= max"><app-icon name="plus" [size]="16" /> {{ 'macros.new' | t }}</button>
+
+    <h4 class="mt">{{ 'treq.macro.ready' | t }}</h4>
+    <div class="rows">
+      @for (r of ready; track r.command) {
+        <button class="mr add" [disabled]="items().length >= max || hasReady(r.command)" (click)="addReady(r)">
+          <app-icon [name]="r.icon" [size]="18" [class.visit]="isVisit(r.command)" />
+          <span class="el">{{ r.label | t }}</span>
+          <span class="gr"></span>
+          <app-icon [name]="hasReady(r.command) ? 'check' : 'plus'" [size]="17" />
+        </button>
+      }
     </div>
   </section>
 
-  <div class="cols">
-    <section class="list">
-      <header class="l-head">
-        <h2>{{ 'macros.myCommands' | t }}</h2>
-        <span class="count">{{ items().length }}/{{ max }}</span>
-        <button class="btn small primary" (click)="startNew()" [disabled]="items().length >= max"><app-icon name="plus" [size]="16" /> {{ 'macros.new' | t }}</button>
-      </header>
+  <div class="stack">
+    @if (editing(); as id) {
+      <section class="card pn">
+        <header class="ph">
+          <h3>{{ id === 'new' ? ('macros.new' | t) : draft().label || draft().command }}</h3>
+          <span class="gr"></span>
+          @if (id !== 'new') {
+            <span class="mut">{{ 'macros.menuKey' | t: { n: position() + 1 } }}</span>
+            <button class="ib bx" [disabled]="position() === 0" (click)="move(position(), -1)" [title]="'macros.up' | t" [attr.aria-label]="'macros.up' | t"><app-icon name="chevronUp" [size]="16" /></button>
+            <button class="ib bx" [disabled]="position() === items().length - 1" (click)="move(position(), 1)" [title]="'macros.down' | t" [attr.aria-label]="'macros.down' | t"><app-icon name="chevronDown" [size]="16" /></button>
+          }
+        </header>
 
-      @if (editing() === 'new') {
-        <div class="editor">
-          <ng-container *ngTemplateOutlet="form" />
+        <div class="fg">
+          <label>{{ 'macros.label' | t }} <input #nameEl type="text" [ngModel]="draft().label" (ngModelChange)="patch('label', $event)" maxlength="60" (keydown.enter)="commit()" /></label>
+          <label>{{ 'macros.command' | t }} <input type="text" [ngModel]="draft().command" (ngModelChange)="patch('command', $event)" maxlength="200" spellcheck="false" (keydown.enter)="commit()" /></label>
         </div>
-      }
-
-      @for (m of items(); track m.id; let i = $index) {
-        <div class="mrow">
-          <span class="mnum">{{ i + 1 }}</span>
-          <app-icon [name]="icon(m)" [size]="24" [stroke]="1.6" class="mic" />
-          <div class="mtxt">
-            <b>{{ m.label || m.command }}</b>
-            @if (desc(m)) {
-              <small>{{ desc(m) }}</small>
+        <label class="fl">{{ 'macros.descLabel' | t }} <input type="text" [ngModel]="draft().desc" (ngModelChange)="patch('desc', $event)" maxlength="80" (keydown.enter)="commit()" /></label>
+        @if (!isVisit(draft().command)) {
+          <span class="fl">{{ 'macros.iconLabel' | t }}</span>
+          <div class="ics">
+            <button class="opt" [class.on]="!draft().icon" [attr.aria-pressed]="!draft().icon" (click)="patch('icon', '')">{{ 'macros.iconAuto' | t }}</button>
+            @for (ic of icons; track ic) {
+              <button class="opt" [class.on]="draft().icon === ic" [attr.aria-pressed]="draft().icon === ic" [attr.aria-label]="ic" (click)="patch('icon', ic)"><app-icon [name]="ic" [size]="19" /></button>
             }
           </div>
-          <code class="mcmd">{{ m.command }}</code>
-          <span class="mv">
-            <button [disabled]="i === 0" (click)="move(i, -1)" [title]="'macros.up' | t">▲</button>
-            <button [disabled]="i === items().length - 1" (click)="move(i, 1)" [title]="'macros.down' | t">▼</button>
-          </span>
-          <button class="ib" (click)="editing() === m.id ? editing.set(null) : startEdit(m)" [title]="'regex.saved.edit' | t"><app-icon name="edit" [size]="17" /></button>
-        </div>
-        @if (editing() === m.id) {
-          <div class="editor">
-            <ng-container *ngTemplateOutlet="form" />
-          </div>
         }
-      } @empty {
-        <p class="muted pad">{{ 'macros.empty' | t }}</p>
-      }
 
-      <p class="safety"><app-icon name="shield" [size]="16" /> {{ 'macros.safetyShort' | t }}</p>
-    </section>
+        <div class="ln ft">
+          @if (id !== 'new') {
+            <button class="btn small danger" (click)="remove(draft().id)"><app-icon name="trash" [size]="15" /> {{ (sureId() === draft().id ? 'tools.removeSure' : 'macros.remove') | t }}</button>
+          }
+          <span class="gr"></span>
+          <button class="btn small" (click)="cancel()" [disabled]="id !== 'new' && !dirty()">{{ 'regex.saved.cancel' | t }}</button>
+          <button class="btn small primary" (click)="commit()" [disabled]="!canSave()">{{ 'regex.saved.save' | t }}</button>
+        </div>
+      </section>
+    }
 
-    <aside class="preview">
-      <h3>{{ 'macros.preview' | t }}</h3>
-      <div class="menu">
-        <div class="head">
-          <app-icon name="chat" [size]="17" [stroke]="2" />
-          <span class="t">{{ 'macros.menuTitle' | t }}</span>
-          @if (key()) {
-            <kbd>{{ key() }}</kbd>
-          }
-        </div>
-        <div class="rows">
-          @for (m of items(); track m.id; let i = $index) {
-            <div class="row" [class.on]="i === 0">
-              <span class="num">{{ i + 1 }}</span>
-              <app-icon [name]="icon(m)" [size]="20" [stroke]="1.8" class="ic" />
-              <span class="name">{{ m.label || m.command }}</span>
-              <span class="right">{{ m.command }}</span>
-            </div>
-          }
-        </div>
-        <div class="foot"><span>{{ 'macros.hintSelect' | t }}</span><span>{{ 'macros.hintClose' | t }}</span></div>
+    <section class="card pn">
+      <header class="ph"><h3>{{ 'macros.keys' | t }}</h3></header>
+      <div class="kr">
+        <app-icon name="chat" [size]="20" />
+        <div class="tx"><b>{{ 'macros.menuCard' | t }}</b><small>{{ 'macros.menuCardSub' | t }}</small></div>
+        <app-hotkey-field name="macroMenu" [label]="'macros.menuCard' | t" />
       </div>
-    </aside>
+      <div class="kr">
+        <app-icon name="house" [size]="20" />
+        <div class="tx"><b>{{ 'macros.hideoutCard' | t }}</b><small>{{ 'macros.hideoutCardSub' | t }}</small></div>
+        <app-hotkey-field name="hideout" [label]="'macros.hideoutCard' | t" />
+      </div>
+    </section>
+    <p class="note"><app-icon name="shield" [size]="16" /> {{ 'macros.safetyShort' | t }}</p>
   </div>
 </div>
-
-<ng-template #form>
-  <div class="f-grid">
-    <label>{{ 'macros.label' | t }}
-      <input [ngModel]="draft().label" (ngModelChange)="patch('label', $event)" maxlength="60" />
-    </label>
-    <label>{{ 'macros.command' | t }}
-      <input [ngModel]="draft().command" (ngModelChange)="patch('command', $event)" spellcheck="false" />
-    </label>
-  </div>
-  <label>{{ 'macros.descLabel' | t }}
-    <input [ngModel]="draft().desc" (ngModelChange)="patch('desc', $event)" maxlength="80" />
-  </label>
-  <div class="icons">
-    <span class="lbl">{{ 'macros.iconLabel' | t }}</span>
-    <button class="ico" [class.on]="!draft().icon" (click)="patch('icon', '')" [title]="'macros.iconAuto' | t">{{ 'macros.iconAuto' | t }}</button>
-    @for (ic of icons; track ic) {
-      <button class="ico" [class.on]="draft().icon === ic" (click)="patch('icon', ic)"><app-icon [name]="ic" [size]="18" [stroke]="1.7" /></button>
-    }
-  </div>
-  <div class="f-actions">
-    @if (editing() !== 'new') {
-      <button class="btn small danger" (click)="remove(draft().id)"><app-icon name="trash" [size]="15" /> {{ 'macros.remove' | t }}</button>
-    }
-    <span class="grow"></span>
-    <button class="btn small" (click)="editing.set(null)">{{ 'regex.saved.cancel' | t }}</button>
-    <button class="btn small primary" (click)="commit()" [disabled]="!draft().label.trim() || !draft().command.trim().startsWith('/')">{{ 'regex.saved.save' | t }}</button>
-  </div>
-</ng-template>

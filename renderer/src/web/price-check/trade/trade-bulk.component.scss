@@ -5,16 +5,21 @@
   display: contents;
 }
 
-.tbl {
-  --cols: minmax(0, 1fr) 46px 78px;
+.tbl.bulk .th {
+  letter-spacing: 0.02em;
 }
 
-.tbl.bulk {
-  --cols: minmax(0, 1fr) 74px 56px 50px 74px;
+.tbl.bulk.seller .th,
+.tbl.bulk.seller .tr {
+  gap: 5px;
 }
 
-.tbl.bulk.seller {
-  --cols: minmax(0, 1fr) 74px 56px 50px 64px minmax(0, 112px);
+.tbl.bulk.seller .c-m {
+  font-size: 13px;
+}
+
+.tbl.bulk .c-m.div {
+  color: var(--text);
 }
 
 .c-m .short {
@@ -31,16 +36,13 @@
   font-size: var(--fs-xs);
 }
 
-.c-price .norm {
-  color: var(--muted);
-}
-
 .cx-chips {
   display: flex;
   align-items: center;
   gap: 6px;
   flex-wrap: wrap;
-  margin: 4px 0 6px;
+  flex: none;
+  margin: 2px 0 6px;
 }
 
 .cx-lbl {
@@ -55,7 +57,7 @@
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  padding: 3px 10px;
+  padding: 2px 10px;
   border: 1px solid #3a3027;
   border-radius: 999px;
   background: transparent;
@@ -74,9 +76,4 @@
   border-color: var(--copper);
   background: rgba(194, 122, 67, 0.18);
   color: #f4ebde;
-}
-
-.tbl.bulk .tr:nth-child(2) {
-  border-left: 3px solid #f1c453;
-  background: #241b11;
 }

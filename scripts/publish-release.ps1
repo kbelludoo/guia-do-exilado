@@ -15,7 +15,8 @@ $patternsFile = Join-Path $PSScriptRoot '.privacy-patterns.txt'
 if (-not (Test-Path $patternsFile)) { throw 'Crie scripts\.privacy-patterns.txt com os termos a procurar (um por linha).' }
 $own = @(Get-Content $patternsFile -Encoding UTF8 | Where-Object { $_.Trim() })
 if (-not $own.Count) { throw 'scripts\.privacy-patterns.txt esta vazio.' }
-$patterns = $own + @('C:\Users', 'C:/Users')
+# Escaped forms too, as the path shows up inside JSON and JS strings.
+$patterns = $own + @('C:\Users', 'C:/Users', 'C:\\Users', 'C:\\\\Users')
 function Assert-NoPrivate([string]$text, [string]$where, [string[]]$terms = $patterns) {
   foreach ($p in $terms) {
     if ($text.IndexOf($p.Trim(), [StringComparison]::OrdinalIgnoreCase) -ge 0) { throw "Dado pessoal encontrado em $where (ver .privacy-patterns.txt)." }
@@ -71,7 +72,10 @@ $files = @(
 )
 $asarTime = (Get-Item -LiteralPath $asarPath).LastWriteTime
 # Last commit that changed what goes into the package (scripts, data importers and docs stay out of it).
-$appTime = [DateTimeOffset]::FromUnixTimeSeconds([long](git log -1 --format=%ct HEAD -- . ':!scripts' ':!dataParser' ':!docs' ':!.github' ':!*.md')).LocalDateTime
+$appCommit = git log -1 --format=%ct HEAD -- . ':!scripts' ':!dataParser' ':!docs' ':!.github' ':!*.md'
+# Empty means git failed: comparing against 1970 would let any old package through.
+if ($LASTEXITCODE -ne 0 -or -not "$appCommit".Trim()) { throw 'Nao deu para ler a data do ultimo commit do app (git log falhou).' }
+$appTime = [DateTimeOffset]::FromUnixTimeSeconds([long]"$appCommit".Trim()).LocalDateTime
 if ($asarTime -lt $appTime) { throw 'O pacote e mais antigo que o ultimo commit do app: rode npm run dist de novo.' }
 # Every temp copy is deleted even when a check, the draft or an upload fails halfway.
 try {

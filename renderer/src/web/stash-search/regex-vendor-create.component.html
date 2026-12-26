@@ -1,12 +1,12 @@
-<div class="builder vendor">
-  <aside class="left">
-    <app-regex-vendor-equip />
+<div class="builder">
+  <aside class="left-box">
+    <div class="left">
+      <app-regex-vendor-equip />
+    </div>
   </aside>
 
   <section class="mid">
-    <div class="mid-scroll">
-      <app-regex-vendor-mods />
-    </div>
+    <app-regex-vendor-mods />
   </section>
 
   <app-regex-search-panel
@@ -14,6 +14,9 @@
     [name]="state.saveName()"
     [namePlaceholder]="suggestedName()"
     [chips]="chips()"
+    [pics]="pics()"
+    [rarities]="rarities()"
+    [numbers]="numbers()"
     [need]="state.modMode()"
     [allowAtLeast]="false"
     [text]="result().text"
@@ -23,6 +26,8 @@
     (nameChange)="state.saveName.set($event)"
     (needChange)="setNeed($event)"
     (removeChip)="removeChip($event)"
+    (toggleRarity)="state.toggleOption('rarity', $event)"
+    (numberChange)="setNumber($event)"
     (copy)="copyNow()"
     (save)="save($event)"
     (clear)="state.resetVendor()"

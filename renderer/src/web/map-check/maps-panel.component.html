@@ -1,0 +1,47 @@
+<aside class="panel">
+  <header class="ph">
+    <app-regex-item-pic class="medal" item="Waystone (Tier 15)" icon="map" />
+    <div class="ttl">
+      <div class="tl">
+        <h3>{{ 'rxb.title' | t }}</h3>
+        @if (state.markedCount()) {
+          <button class="link-btn clear" (click)="clear()" [title]="'regex.clearSel' | t" [attr.aria-label]="'regex.clearSel' | t"><app-icon name="trash" [size]="14" /> <span>{{ 'regex.none' | t }}</span></button>
+        }
+      </div>
+      <label class="name">
+        <app-icon name="edit" [size]="14" />
+        <input [placeholder]="state.suggestedName() || ('regex.saved.name' | t)" [value]="state.saveName()" (input)="state.saveName.set($any($event.target).value)" maxlength="80" [attr.aria-label]="'regex.s.name' | t" />
+      </label>
+    </div>
+  </header>
+
+  <div class="pb">
+    <div class="kinds">
+      <app-maps-profile-row kind="avoid" />
+      <app-maps-profile-row kind="want" />
+    </div>
+    @if (state.wanted().length > 1) {
+      <div class="need">
+        <span>{{ 'rxb.need' | t }}</span>
+        <div class="seg2" role="group" [attr.aria-label]="'rxb.need' | t">
+          <button [class.on]="maps.searchPrefs().all" [attr.aria-pressed]="maps.searchPrefs().all" (click)="maps.setSearchPrefs({ all: true })">{{ 'rxb.need.all' | t }}</button>
+          <button [class.on]="!maps.searchPrefs().all" [attr.aria-pressed]="!maps.searchPrefs().all" (click)="maps.setSearchPrefs({ all: false })">{{ 'rxb.need.any' | t }}</button>
+        </div>
+      </div>
+    }
+    <hr />
+    <div class="fields">
+      <app-maps-filters />
+      @if (state.moreOpen()) {
+        <app-maps-more-filters class="wide" />
+      }
+    </div>
+    <hr />
+    <app-maps-regex-box />
+  </div>
+
+  @if (leftOut(); as n) {
+    <p class="left" role="status">{{ (n === 1 ? 'rxb.leftOne' : 'rxb.leftMany') | t: { n } }}</p>
+  }
+  <footer class="pf"><app-maps-actions class="acts" /></footer>
+</aside>

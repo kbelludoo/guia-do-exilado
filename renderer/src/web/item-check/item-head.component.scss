@@ -1,0 +1,39 @@
+@use '../ui/medal' as medal;
+@use '../ui/overlay-panel' as panel;
+
+:host {
+  display: block;
+  // Clears the medal and its plate.
+  min-height: 114px;
+  padding-left: 58px;
+}
+
+.medal {
+  --medal: 104px;
+  @include medal.solid;
+  position: absolute;
+  top: 12px;
+  left: calc(-1 * var(--over));
+}
+
+.art {
+  @include medal.solid-art;
+  img {
+    @include medal.item-picture(68px, 170px);
+    filter: brightness(1.2);
+    &.fill {
+      width: 100%;
+      height: 100%;
+      filter: none;
+    }
+  }
+}
+
+.plate {
+  @include medal.solid-plate;
+}
+
+.kicker {
+  @include panel.kicker;
+  min-height: 19px;
+}

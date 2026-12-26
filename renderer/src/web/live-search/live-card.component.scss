@@ -1,273 +1,337 @@
-@use '../ui/overlay-type' as type;
+@use '../ui/medal' as medal;
+@use '../ui/overlay-panel' as panel;
 
 :host {
   display: inline-block;
+  padding: 3px;
+  --over: 50px;
 }
 
 .lc {
-  @include type.overlay-type-scale;
-  display: flex;
-  flex-direction: column;
-  width: 370px;
-  max-height: calc(100vh - 6px);
-  font-size: var(--fs-md);
+  @include panel.panel;
+  width: 444px;
+  padding: 10px 14px;
+  user-select: none;
+  // The medal sticks out on the left; the window keeps its width with or without it.
+  &.with-medal {
+    width: calc(444px - var(--over));
+    margin-left: var(--over);
+    background:
+      radial-gradient(230px 190px at 0 74px, rgba(var(--glow, 201, 120, 55), 0.17), transparent),
+      #1a1613;
+  }
+  &:not(.with-medal) {
+    background:
+      radial-gradient(260px 120px at 40px 0, rgba(201, 120, 55, 0.2), transparent),
+      #1a1613;
+  }
+  &:has(.head[data-rarity='Rare']) {
+    --glow: 241, 196, 83;
+  }
+  &:has(.head[data-rarity='Unique']) {
+    --glow: 224, 138, 72;
+  }
+  &:has(.head[data-rarity='Magic']) {
+    --glow: 122, 140, 255;
+  }
 }
 
-// Copper line on top, as in the app's cards.
-.lc::before {
-  content: '';
+[data-rarity] {
+  --name: #f3e6d3;
+}
+[data-rarity='Rare'] {
+  --name: #ffde64;
+}
+[data-rarity='Unique'] {
+  --name: #f0a466;
+}
+[data-rarity='Magic'] {
+  --name: #a3aaff;
+}
+
+.head {
+  padding-left: 58px;
+}
+.medal {
+  --medal: 112px;
+  @include medal.frame;
   position: absolute;
-  inset: 0 0 auto;
-  height: 2px;
-  opacity: 0.85;
-  background: linear-gradient(90deg, transparent, var(--copper) 20%, var(--ember) 50%, var(--copper) 80%, transparent);
-  pointer-events: none;
+  top: 10px;
+  left: calc(-1 * var(--over));
 }
-
-.card.pinned {
-  border-color: var(--copper-dim);
+.art {
+  @include medal.art;
+  display: grid;
+  place-items: center;
+  background: radial-gradient(circle, rgba(var(--glow, 201, 120, 55), 0.3), transparent 75%), #120e0b;
+  color: #8a6a4c;
+  img {
+    @include medal.item-picture(66px, 150px);
+    filter: brightness(1.25) drop-shadow(0 0 5px rgba(var(--glow, 201, 120, 55), 0.35));
+  }
 }
-
-.lc-body {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-sm);
-  padding: var(--space-sm) var(--space-md) var(--space-md);
-  overflow-y: auto;
-  min-height: 0;
-}
-
-// Section title, as in the build card.
-.lbl {
-  margin: 2px 0 0;
-  color: var(--muted);
-  font-family: var(--font-title);
-  font-size: var(--fs-xs);
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-}
-
-.box {
-  border: 1px solid #3b3026;
-  border-radius: 10px;
-  background: rgba(10, 9, 8, 0.45);
-  overflow: hidden;
-}
-
-.warn {
+.plate {
+  @include medal.plate;
   display: flex;
   align-items: center;
-  gap: var(--space-sm);
-  padding: 7px 10px;
-  border: 1px solid rgba(240, 160, 75, 0.35);
-  border-radius: 10px;
-  color: var(--warn);
-  background: rgba(240, 160, 75, 0.08);
-  font-size: var(--fs-sm);
-  .grow {
-    flex: 1;
-    min-width: 0;
+  gap: 4px;
+  height: 25px;
+  color: #fff1de;
+  font: 600 16px var(--font-body);
+  img {
+    width: 19px;
+    height: 19px;
+    object-fit: contain;
+  }
+}
+
+.kicker {
+  @include panel.kicker;
+}
+.title {
+  @include panel.title;
+  color: var(--name);
+}
+.base {
+  overflow: hidden;
+  color: #a99c8a;
+  font-size: 15px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.instant {
+  color: #e8a566;
+}
+
+.hero-acts {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  // Clears the medal and its plate.
+  padding: 7px 0 19px 58px;
+}
+.time {
+  color: #e9dfd0;
+  font-variant-numeric: tabular-nums;
+}
+
+button {
+  @include panel.button;
+  flex: none;
+  height: 28px;
+  &:disabled {
+    opacity: 0.5;
+    cursor: default;
+  }
+}
+.go,
+.go:disabled:hover {
+  border-color: var(--visit-line);
+  background: var(--visit-bg);
+  color: var(--visit-text);
+  &:hover:not(:disabled) {
+    border-color: var(--visit);
+    background: var(--visit-bg-2);
+    color: #fff;
+  }
+  .t {
+    color: #b9e6c0;
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+  }
+}
+.go.buy,
+.go.buy:disabled:hover {
+  border-color: var(--buy-line);
+  background: var(--buy-bg);
+  color: var(--buy);
+  &:hover:not(:disabled) {
+    border-color: var(--buy);
+    background: var(--buy-bg-2);
+    color: var(--buy-hi);
+  }
+}
+.renew,
+.renew:disabled:hover {
+  border-color: var(--renew-line);
+  background: var(--renew-bg);
+  color: var(--renew-text);
+  app-icon {
+    color: var(--renew);
+  }
+  &:hover:not(:disabled) {
+    border-color: var(--renew);
+    color: #fff;
+  }
+}
+.hero-acts button {
+  height: 31px;
+  font-size: 15px;
+}
+.hero-acts + .note {
+  margin-top: -10px;
+  padding-left: 58px;
+}
+.ic {
+  justify-content: center;
+  width: 28px;
+  padding: 0;
+}
+.x {
+  justify-content: center;
+  width: 20px;
+  padding: 0;
+  border-color: transparent;
+  background: transparent;
+  color: #a99c8a;
+  font-size: 19px;
+  &:hover {
+    border-color: transparent;
+    color: #fff;
+  }
+}
+.hero-acts .x {
+  font-size: 19px;
+}
+.link {
+  height: auto;
+  padding: 7px 0 0;
+  border: none;
+  background: none;
+  &:hover {
+    background: none;
   }
 }
 
 .row {
   display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  gap: 6px;
-  padding: 8px 10px;
-  & + & {
-    border-top: 1px solid #2e251c;
-  }
-}
-
-.top {
-  display: flex;
   align-items: center;
-  gap: var(--space-sm);
+  gap: 8px;
+  min-height: 50px;
+  border-top: 1px solid rgba(255, 235, 210, 0.07);
 }
-
-
-.main {
-  display: flex;
+.what {
   flex: 1;
-  flex-direction: column;
-  min-width: 0;
-  b {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    color: #f1e6d4;
-    font-weight: 600;
-  }
-}
-
-.main .item {
-  &[data-rarity='Rare'] {
-    color: #f1c453;
-  }
-  &[data-rarity='Magic'] {
-    color: #8fb6ff;
-  }
-  &[data-rarity='Unique'] {
-    color: #ff9a3c;
-  }
-}
-
-.muted {
-  color: var(--muted);
-  font-size: var(--fs-xs);
-}
-
-.instant {
-  color: var(--copper-2);
-}
-
-
-.x {
-  border: 0;
-  background: none;
-  color: var(--muted);
-  font-size: var(--fs-lg);
-  line-height: 1;
-  padding: 0 2px;
-  cursor: pointer;
-  &:hover {
-    color: var(--text);
-  }
-}
-
-.acts {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  justify-content: flex-start;
-  gap: var(--space-sm);
-  padding-left: 48px;
-  .btn {
-    margin: 0;
+  gap: 9px;
+  min-width: 0;
+}
+.pic {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  background: #120e0b;
+  box-shadow:
+    0 0 0 1px #5e432c,
+    0 0 0 2px #000;
+  color: #8a6a4c;
+  img {
+    max-width: 30px;
+    max-height: 32px;
+    object-fit: contain;
+    filter: brightness(1.35);
   }
-  .timer {
-    opacity: 0.8;
-    font-variant-numeric: tabular-nums;
+}
+.tx {
+  flex: 1;
+  min-width: 0;
+}
+.nm,
+.sub {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.nm {
+  color: var(--name, #e9dfd0);
+  font-weight: 600;
+  line-height: 19px;
+}
+.sub {
+  color: #a99c8a;
+  font-size: 14px;
+  line-height: 17px;
+  font-variant-numeric: tabular-nums;
+}
+.pr {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: #fff1de;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  img {
+    width: 21px;
+    height: 21px;
+    object-fit: contain;
   }
+  small {
+    color: #a99c8a;
+    font-size: 14px;
+    font-weight: 400;
+  }
+  .up {
+    text-transform: lowercase;
+  }
+}
+
+.warn {
+  min-height: 42px;
+  color: #ffb469;
+}
+.grow {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.list-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 0 5px;
+  border-top: 1px solid rgba(201, 138, 82, 0.3);
+}
+.muted {
+  color: #a99c8a;
+  font-size: 14px;
+}
+// Six searches in view, the rest scroll (up to 30 are kept).
+.list {
+  max-height: 306px;
+  margin-right: -8px;
+  padding-right: 8px;
+  overflow-y: auto;
+}
+.hour {
+  position: relative;
+  flex: none;
+  width: 26px;
+  height: 26px;
+}
+.off {
+  --name: #a99c8a;
 }
 
 .note {
   margin: 0;
-  padding: 0 2px;
-  color: var(--danger);
-  font-size: var(--fs-xs);
+  padding: 0 0 7px;
+  color: #ffb469;
+  font-size: 14px;
+  line-height: 18px;
 }
-
-.more {
-  align-self: flex-start;
-  border: 0;
-  background: none;
-  color: var(--copper-2);
-  font-size: var(--fs-xs);
-  padding: 0 2px;
-  cursor: pointer;
-  &:hover {
-    color: var(--title);
-  }
-}
-
 .empty {
   margin: 0;
-  color: var(--text-2);
-  font-size: var(--fs-sm);
-  line-height: 1.45;
-}
-
-.srow {
-  display: flex;
-  align-items: center;
-  gap: var(--space-sm);
-  padding: 7px 10px;
-  & + & {
-    border-top: 1px solid #2e251c;
-  }
-  .dot {
-    width: 8px;
-    height: 8px;
-    flex: none;
-    border-radius: 50%;
-    background: var(--muted);
-  }
-  &[data-status='live'] .dot {
-    background: var(--ok);
-    box-shadow: 0 0 6px rgba(159, 208, 140, 0.6);
-  }
-  &[data-status='connecting'] .dot,
-  &[data-status='retrying'] .dot {
-    background: var(--warn);
-  }
-}
-
-.ic {
-  border: 1px solid transparent;
-  border-radius: 6px;
-  background: none;
-  color: var(--muted);
-  padding: 3px;
-  cursor: pointer;
-  display: inline-flex;
-  &:hover:not(:disabled) {
-    color: var(--title);
-    border-color: var(--line-2);
-  }
-  &:disabled {
-    opacity: 0.4;
-  }
-}
-
-.box > .note {
-  padding: 0 10px 6px;
-}
-
-// Small item picture, framed in the rarity colour.
-.thumb {
-  display: grid;
-  place-items: center;
-  flex: none;
-  width: 40px;
-  height: 40px;
-  border: 1px solid #3b3026;
-  border-radius: 8px;
-  background: radial-gradient(circle at 50% 40%, rgba(255, 255, 255, 0.06), rgba(0, 0, 0, 0.35));
-  color: var(--muted);
-  overflow: hidden;
-  img {
-    max-width: 36px;
-    max-height: 36px;
-    object-fit: contain;
-  }
-  &[data-rarity='Rare'] {
-    border-color: rgba(241, 196, 83, 0.45);
-  }
-  &[data-rarity='Magic'] {
-    border-color: rgba(143, 182, 255, 0.45);
-  }
-  &[data-rarity='Unique'] {
-    border-color: rgba(255, 154, 60, 0.5);
-  }
-}
-
-.price {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  white-space: nowrap;
-  color: #f1e6d4;
-  font-variant-numeric: tabular-nums;
-  .cur {
-    width: 22px;
-    height: 22px;
-    object-fit: contain;
-  }
-  small {
-    color: var(--muted);
-    font-size: var(--fs-xs);
-  }
+  padding: 8px 0 2px;
+  color: #c6b9a5;
+  font-size: 15px;
 }

@@ -20,28 +20,6 @@ input[type='number']:focus {
   border-color: var(--copper-dim);
 }
 
-.ic {
-  display: grid;
-  place-items: center;
-  width: 38px;
-  height: 38px;
-  border: none;
-  border-radius: 50%;
-  background: transparent;
-  color: var(--muted);
-  cursor: pointer;
-}
-
-.ic:hover:not(:disabled) {
-  color: var(--text);
-  background: rgba(255, 255, 255, 0.07);
-}
-
-.ic.spin app-icon {
-  animation: spin 1s linear infinite;
-  animation-play-state: var(--loop-play, running);
-}
-
 .star-btn {
   border: none;
   background: transparent;
@@ -58,10 +36,4 @@ input[type='number']:focus {
 
 .star-btn.on {
   color: #f0c25c;
-}
-
-@keyframes spin {
-  to {
-    transform: rotate(360deg);
-  }
 }

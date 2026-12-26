@@ -1,0 +1,43 @@
+<h3>{{ 'upg.sheet' | t }}</h3>
+@if (pob.loadedBuild()) {
+  @if (pob.busy()) {
+    <p class="wait-line" role="status">{{ 'upg.loading' | t }}</p>
+  }
+  @if (!skill.mute() && skill.chosen()) {
+    <app-skill-choice />
+  }
+  <dl class="big">
+    @for (s of big(); track s.key) {
+      <div [class.main]="s.key === 'dps'">
+        <dt>{{ s.label }}</dt>
+        <dd>{{ s.value }}</dd>
+      </div>
+    }
+  </dl>
+  <dl class="kv">
+    @for (s of rows(); track s.key) {
+      <div>
+        <dt>{{ s.label }}</dt>
+        <dd>{{ s.value }}</dd>
+      </div>
+    }
+  </dl>
+  <dl class="res" [attr.aria-label]="'pob.res' | t">
+    @for (r of resists(); track r.key) {
+      <div [class]="r.key" [class.low]="r.low">
+        <dt>{{ r.label }}</dt>
+        <dd>{{ r.value }}</dd>
+      </div>
+    }
+  </dl>
+} @else if (pob.busy()) {
+  <p class="wait"><span class="spin"></span> {{ 'upg.loading' | t }}</p>
+} @else {
+  <p class="wait">{{ 'upg.noSheet' | t }}</p>
+}
+@for (s of setups(); track s.id) {
+  <div class="set">
+    <span>{{ 'pob.presets.' + s.id | t }}</span>
+    <app-select [options]="s.options" [value]="s.value" [sort]="false" [disabled]="pob.busy()" [label]="'pob.presets.' + s.id | t" (valueChange)="change(s.key, $event)" />
+  </div>
+}

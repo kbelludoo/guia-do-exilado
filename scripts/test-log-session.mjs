@@ -138,6 +138,22 @@ await test('manual file in the settings wins over auto-detect, and turns auto-de
   assert.equal(shared.game.area.areaId, 'g1_town');
 });
 
+await test('manual file still missing at start: watched as soon as the game creates it', async () => {
+  reset();
+  fake.folders = [A.game];
+  const chosen = path.join(root, 'recriado', 'Client.txt');
+  shared.config = { log: { file: chosen } };
+  assert.equal((await fake.handlers['log:restart']()).file, A.file);
+  await settle();
+  assert.equal(timersOf(15000).length, 1, 'keeps looking for the chosen file');
+  fs.mkdirSync(path.dirname(chosen), { recursive: true });
+  fs.writeFileSync(chosen, AREA('g1_2') + '\n');
+  timersOf(15000)[0].cb();
+  await settle();
+  assert.equal((await fake.handlers['log:status']()).file, chosen);
+  assert.equal(shared.game.area.areaId, 'g1_2');
+});
+
 await test('manual file that no longer exists falls back to auto-detect', async () => {
   reset();
   fake.folders = [A.game];

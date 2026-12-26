@@ -8,8 +8,10 @@ const tradeAuth = require('./trade-auth.cjs');
 const checkWindow = require('./trade-check-window.cjs');
 
 const site = require('./trade-site.cjs');
+const { pricesInDivine } = require('./ninja-divine.cjs');
 
 const API = site.API;
+const { siteDataFull, siteDataLang } = site;
 const NINJA = 'https://poe.ninja';
 const ALLOWED_HOSTS = new Set([site.SITE_HOST, site.LEGACY_HOST, 'poe.ninja']);
 const MAX_WAIT_MS = 1500;
@@ -24,14 +26,20 @@ const PRICE_INTEREST_MS = 20 * 60 * 1000;
 const DATA_TTL_MS = 12 * 60 * 60 * 1000;
 // A failed load is not asked again on every screen opening.
 const FAIL_TTL_MS = 3 * 60 * 1000;
+// The site did not read the hideout token (session, limit): it can still be used.
+const TRAVEL_KEEP_STATUS = new Set([401, 403, 408, 429]);
 const NINJA_RETRY_MS = 30 * 1000;
 // Same names as the trade "static" group ids.
 const NINJA_TYPES = new Set(['Currency', 'Fragments', 'Abyss', 'UncutGems', 'LineageSupportGems', 'Essences', 'SoulCores', 'Idols', 'Runes', 'Ritual', 'Expedition', 'Delirium', 'Breach', 'Verisium']);
 // Uniques come from poe.ninja's stash listings, a different page than the currency exchange.
 const NINJA_UNIQUE_TYPES = new Set(['UniqueWeapons', 'UniqueArmours', 'UniqueAccessories', 'UniqueFlasks', 'UniqueCharms', 'UniqueJewels', 'UniqueRelics', 'UniqueTablets']);
 // New uniques have no price for the first days: keep only the last days in a row that have one.
+// The current day often comes empty: it is dropped first, or it would hide the whole line.
 const lastDays = (data) => {
-  const list = Array.isArray(data) ? data : [];
+  const all = Array.isArray(data) ? data : [];
+  let end = all.length;
+  while (end > 0 && typeof all[end - 1] !== 'number') end--;
+  const list = all.slice(0, end);
   let i = list.length;
   while (i > 0 && typeof list[i - 1] === 'number') i--;
   const tail = list.slice(i);
@@ -47,6 +55,9 @@ class TradeError extends Error {
   }
 }
 
+const siteDown = (extra = {}) => new TradeError(tr('O site de trade parece estar fora do ar ou em manutenção. Tente de novo em alguns minutos.', 'The trade site seems to be down or under maintenance. Try again in a few minutes.'), extra);
+const offline = (host, err) =>
+  new TradeError(host === 'poe.ninja' ? tr('Sem conexão com o poe.ninja.', 'No connection to poe.ninja.') : tr('Sem conexão com o site de trade.', 'No connection to the trade site.'), { network: true, detail: String(err && err.message) });
 const cancelled = () => new TradeError(tr('Leitura cancelada.', 'Reading cancelled.'), { code: 'cancelled' });
 
 // A wait that ends early when the reading is cancelled.
@@ -225,7 +236,7 @@ class TradeClient {
     if (res.status === 429) g.blockedUntil = Math.max(g.blockedUntil, Date.now() + (Number(res.headers.get('retry-after')) || 10) * 1000);
   }
 
-  async http(url, { method = 'GET', body, gate, fresh, maxWaitMs = MAX_WAIT_MS, forceAnonymous = false, requireLogin = false, headers = {}, reserve = 0, signal } = {}) {
+  async http(url, { method = 'GET', body, gate, fresh, noStore = false, maxWaitMs = MAX_WAIT_MS, forceAnonymous = false, requireLogin = false, headers = {}, reserve = 0, signal } = {}) {
     const host = new URL(url).host;
     if (!ALLOWED_HOSTS.has(host)) throw new TradeError(tr('Host não permitido', 'Host not allowed'));
     const hostWait = (this.hostBlockedUntil.get(host) || 0) - Date.now();
@@ -267,12 +278,12 @@ class TradeClient {
         method,
         headers: { Accept: 'application/json', 'User-Agent': userAgent, ...(ggg ? site.EN_HEADERS : {}), ...(body ? { 'Content-Type': 'application/json' } : {}), ...headers },
         body: body ? JSON.stringify(body) : undefined,
-        ...(fresh ? { cache: 'no-cache' } : {}),
+        ...(noStore ? { cache: 'no-store' } : fresh ? { cache: 'no-cache' } : {}),
         signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(REQUEST_TIMEOUT_MS)]) : AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       });
     } catch (err) {
       if (signal?.aborted) throw cancelled();
-      throw new TradeError(tr('Sem conexão com o site de trade.', 'No connection to the trade site.'), { network: true, detail: String(err && err.message) });
+      throw offline(host, err);
     }
     this.log('preço: pedido', { path: new URL(url).pathname.slice(0, 40), ms: Date.now() - t0, status: res.status, signed });
     if (g) g.sync(res.headers);
@@ -287,7 +298,7 @@ class TradeClient {
       text = await res.text();
     } catch (err) {
       if (signal?.aborted) throw cancelled();
-      throw new TradeError(tr('Sem conexão com o site de trade.', 'No connection to the trade site.'), { network: true, detail: String(err && err.message) });
+      throw offline(host, err);
     }
     let json = null;
     try {
@@ -304,6 +315,7 @@ class TradeClient {
       // Signed out, a check page can be passed by the player in the check window.
       if (blocked && !signed && ggg)
         throw new TradeError(tr('O site de trade pediu uma verificação. Abra a verificação, passe por ela e tente de novo.', 'The trade site asked for a check. Open the check, pass it and try again.'), { status: 403, blocked, code: 'blocked' });
+      if (ggg && res.status >= 500 && !json?.error?.message) throw siteDown({ status: res.status });
       const msg = json?.error?.message || (res.status === 403 ? tr('O site de trade recusou o acesso (403).', 'The trade site refused access (403).') : tr(`Resposta inesperada do site (${res.status}).`, `Unexpected response from the site (${res.status}).`));
       throw new TradeError(msg, { status: res.status, authExpired, blocked });
     }
@@ -317,7 +329,7 @@ class TradeClient {
     if (guess && !force && Date.now() - guess.at < FAIL_TTL_MS) return guess.value;
     const failure = !force && this.recentFailure('leagues');
     if (failure) throw failure;
-    const tradeList = this.tradeLeagues(force).catch((err) => ({ err }));
+    const tradeList = this.tradeLeagues().catch((err) => ({ err }));
     const [j, st] = await Promise.all([tradeList, this.http(`${NINJA}/poe2/api/data/index-state`, { fresh: force }).catch((err) => { this.log('liga: index-state falhou, liga adivinhada', { msg: err.message }); return null; })]);
     const list = j.err ? this.ninjaLeagues(st, j.err) : (j.result || []).map((l) => ({ id: l.id, text: l.text || l.id }));
     let suggested = '';
@@ -329,7 +341,7 @@ class TradeClient {
     }
     if (!suggested) suggested = list.find((l) => !/^(HC |Hardcore|Standard|SSF)/i.test(l.id))?.id || list[0]?.id || 'Standard';
     const result = { list, suggested };
-    if (list.length && st) {
+    if (list.length && st && !j.err) {
       this.leagueList = result;
       this.leagueGuess = null;
     } else if (list.length) {
@@ -347,8 +359,11 @@ class TradeClient {
   }
 
   // The new site answers 401 for leagues even signed in (18/12/2026), which would drop the login; the old address still answers.
-  tradeLeagues(force) {
-    return this.http(`${site.LEGACY_SITE}/api/trade2/data/leagues`, { fresh: force, forceAnonymous: true });
+  // In an outage it answers 200 with an empty list and a 4 h cache.
+  async tradeLeagues() {
+    const j = await this.http(`${site.LEGACY_SITE}/api/trade2/data/leagues`, { noStore: true, forceAnonymous: true });
+    if (!Array.isArray(j.result) || !j.result.length) throw siteDown();
+    return j;
   }
 
   async warmUp(league, pt = false) {
@@ -360,39 +375,46 @@ class TradeClient {
   }
 
   data() {
-    return this.siteData('data', {}, 'trade-data-en.json', true);
+    return this.siteData('data', {}, 'trade-data-en.json', true, 'en');
   }
 
-  // Same lists in the same order as the English site (same ids).
-  statsPt() {
-    return this.siteData('data-pt', site.PT_HEADERS, 'trade-data-pt.json', false);
+  // Same lists in the same order as the English site (same ids). Paired by position, so they must be of the same download:
+  // new English lists bring new Portuguese ones too.
+  async statsPt() {
+    const en = await this.data().catch(() => null);
+    return this.siteData('data-pt', site.PT_HEADERS, 'trade-data-pt.json', false, 'pt', en?.at);
   }
 
   // The start-up warm-up and the window ask at the same time: one download serves both.
-  siteData(key, headers, name, stamp) {
+  siteData(key, headers, name, stamp, lang, pairAt) {
+    const paired = (d) => pairAt === undefined || d?.enAt === pairAt;
     const mem = this.cached(key, DATA_TTL_MS);
-    if (mem) return Promise.resolve(mem);
+    if (mem && paired(mem)) return Promise.resolve(mem);
     let pending = this.loading.get(key);
     if (!pending) {
-      pending = this.loadSiteData(key, headers, name, stamp).finally(() => this.loading.delete(key));
+      pending = this.loadSiteData(key, headers, name, stamp, lang, paired, pairAt).finally(() => this.loading.delete(key));
       this.loading.set(key, pending);
     }
     return pending;
   }
 
-  async loadSiteData(key, headers, name, stamp) {
+  async loadSiteData(key, headers, name, stamp, lang, paired = () => true, pairAt) {
     const file = path.join(this.dataDir, name);
     try {
       const st = fs.statSync(file);
-      if (Date.now() - st.mtimeMs < DATA_TTL_MS) return this.remember(key, JSON.parse(fs.readFileSync(file, 'utf8')));
+      const disk = JSON.parse(fs.readFileSync(file, 'utf8'));
+      if (Date.now() - st.mtimeMs < DATA_TTL_MS && siteDataFull(disk) && siteDataLang(disk, lang) && paired(disk)) return this.remember(key, disk);
     } catch {
       /* no disk cache */
     }
     let failure = this.recentFailure(key);
     if (!failure) {
       try {
-        const [stats, items, stat] = await Promise.all(['stats', 'items', 'static'].map((p) => this.http(`${API}/data/${p}`, { forceAnonymous: true, headers })));
-        const data = { stats: stats.result, items: items.result, static: stat.result, ...(stamp ? { at: Date.now() } : {}) };
+        // English and Portuguese share the URL and the site does not vary its cache by language: a cached copy would mix them.
+        const [stats, items, stat] = await Promise.all(['stats', 'items', 'static'].map((p) => this.http(`${API}/data/${p}`, { forceAnonymous: true, noStore: true, headers })));
+        const data = { stats: stats.result, items: items.result, static: stat.result, ...(stamp ? { at: Date.now() } : {}), ...(pairAt !== undefined ? { enAt: pairAt } : {}) };
+        if (!siteDataFull(data)) throw siteDown();
+        if (!siteDataLang(data, lang)) throw new TradeError(tr('O site de trade mandou as listas no idioma errado. Tente de novo.', 'The trade site sent the lists in the wrong language. Try again.'));
         try {
           fs.mkdirSync(this.dataDir, { recursive: true });
           fs.writeFileSync(file, JSON.stringify(data));
@@ -411,6 +433,7 @@ class TradeClient {
     } catch {
       throw failure;
     }
+    if (!siteDataFull(old) || !siteDataLang(old, lang)) throw failure;
     // Kept only until the failure expires, so the site is asked again then.
     this.cache.set(key, { at: Date.now() - DATA_TTL_MS + FAIL_TTL_MS, value: old });
     return old;
@@ -490,12 +513,24 @@ class TradeClient {
       // Not in the seller's league: the token is still good once the player switches league.
       if (err.status === 400 && /same league/i.test(err.message))
         throw new TradeError(tr('Você precisa estar online na mesma liga do vendedor. Entre nessa liga e clique de novo.', 'You must be online in the same league as the seller. Join that league and click again.'), { status: 400, code: 'league' });
+      // The site read the token and refused it: "search again" must bring a new one, not the saved answer.
+      if (err.status >= 400 && err.status < 500 && !TRAVEL_KEEP_STATUS.has(err.status)) this.forgetListing(token);
       throw err;
     });
     if (this.spentTokens.size > 500) this.spentTokens.clear();
     this.spentTokens.add(token);
+    this.forgetListing(token);
     this.log('esconderijo: viagem pedida', { ok: !!j.success });
     return { success: !!j.success };
+  }
+
+  forgetListing(token) {
+    for (const [key, e] of this.cache) if (key.startsWith('fetch:') && e.value.some((r) => r?.listing?.hideout_token === token)) this.cache.delete(key);
+  }
+
+  // Signed in or out, the site answers other listings (hideout travel only comes with the login).
+  forgetSearches() {
+    for (const key of [...this.cache.keys()]) if (/^(search|fetch|exchange):/.test(key)) this.cache.delete(key);
   }
 
   async exchange(league, query) {
@@ -571,13 +606,22 @@ class TradeClient {
         spark: Array.isArray(l.sparkline?.data) ? l.sparkline.data : [],
       };
     }
-    // Divine has no line of its own: it enters with value 1.
+    // The main currency may have no line of its own: it enters with value 1.
     const primary = j.core?.primary || 'divine';
     const pit = names.get(primary);
     if (pit && !lines[primary]) lines[primary] = { name: pit.name, value: 1, change: null, volume: null, detailsId: pit.detailsId || '', image: pit.image || '', spark: [] };
+    const own = type === 'Currency' ? { change: lines.divine?.change ?? null, spark: lines.divine?.spark ?? [] } : await this.divineMove(league, primary);
+    const priced = pricesInDivine(j.core, lines, own);
     const unpriced = {};
-    for (const [id, it] of names) if (!lines[id]) unpriced[id] = { name: it.name || id, image: it.image || '' };
-    return { rates: j.core?.rates || {}, primary, lines, unpriced, at: Date.now() };
+    for (const [id, it] of names) if (!priced.lines[id]) unpriced[id] = { name: it.name || id, image: it.image || '' };
+    return { ...priced, primary: 'divine', unpriced, divineMove: own, at: Date.now() };
+  }
+
+  // Only the Currency page has the Divine's line; needed when the league is not quoted in Divine.
+  async divineMove(league, primary) {
+    if (primary === 'divine') return null;
+    const page = await this.ninja(league, 'Currency', false, { watch: false }).catch(() => null);
+    return page?.divineMove ?? null;
   }
 
   // Keyed by detailsId: the same unique shows once per base (e.g. its Runemastered version).
@@ -605,7 +649,8 @@ class TradeClient {
         spark: lastDays(l.sparkLine?.data),
       };
     }
-    return { rates: j.core?.rates || {}, primary: j.core?.primary || 'divine', lines, unpriced: {}, at: Date.now() };
+    const primary = j.core?.primary || 'divine';
+    return { ...pricesInDivine(j.core, lines, await this.divineMove(league, primary)), primary: 'divine', unpriced: {}, at: Date.now() };
   }
 }
 

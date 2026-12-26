@@ -2,7 +2,7 @@
 /** Node.js + koffi host running PoB2 headless through the user's lua51.dll. */
 const fs = require('node:fs');
 const path = require('node:path');
-const zlib = require('node:zlib');
+const { deflateFor, inflateAny } = require('./pob-zip.cjs');
 const koffi = require('koffi');
 const { resolveLuaDir, validatePobPath } = require('./pob-discovery.cjs');
 
@@ -126,6 +126,7 @@ class LuaHost {
       lua_setfield: lua.func('void __cdecl lua_setfield(void* L, int idx, const char* k)'),
       lua_getfield: lua.func('void __cdecl lua_getfield(void* L, int idx, const char* k)'),
       lua_gettop: lua.func('int __cdecl lua_gettop(void* L)'),
+      lua_toboolean: lua.func('int __cdecl lua_toboolean(void* L, int idx)'),
       lua_settop: lua.func('void __cdecl lua_settop(void* L, int idx)'),
       lua_close: lua.func('void __cdecl lua_close(void* L)'),
     };
@@ -219,7 +220,7 @@ class LuaHost {
           this.api.lua_pushstring(L, 'Deflate argument must be a string');
           return 2;
         }
-        const compressed = zlib.deflateSync(raw);
+        const compressed = deflateFor(raw, argc >= 2 && this.api.lua_toboolean(L, 2) !== 0);
         this._pushLuaBuffer(compressed);
         return 1;
       } catch (err) {
@@ -243,13 +244,7 @@ class LuaHost {
           this.api.lua_pushstring(L, 'Inflate argument must be a string');
           return 2;
         }
-        let out;
-        try {
-          out = zlib.inflateSync(raw);
-        } catch {
-          out = zlib.inflateRawSync(raw);
-        }
-        this._pushLuaBuffer(out);
+        this._pushLuaBuffer(inflateAny(raw));
         return 1;
       } catch (err) {
         this.api.lua_pushnil(L);

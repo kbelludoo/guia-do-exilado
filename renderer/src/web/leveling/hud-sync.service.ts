@@ -55,6 +55,7 @@ export class HudSyncService {
     const town = !!step && (step.kind === 'town' || /town/i.test(step.area ?? '')) && !focus;
     const favs = cfg.regex.saved.filter((x) => x.fav && x.variants.length).length;
     return {
+      act: step?.act ?? 0,
       actLabel: step ? this.i18n.actLabel(step.act) : '',
       areaName: focus && here ? this.data.areaName(here) : step ? this.data.areaName(step.area) : this.i18n.t('hud.waiting'),
       stepTitle: focusInfo ? focusInfo.text : step ? this.data.localize(step.title) : '',
@@ -66,7 +67,7 @@ export class HudSyncService {
       destination: !focus && step?.target ? this.data.areaName(step.target) : '',
       optionalFocus: !!focus,
       vendorTip: town && favs ? { count: favs, key: cfg.hotkeys.regexMenu || '' } : undefined,
-      progress: this.i18n.t('campaign.step', { n: this.guide.index() + 1, total: this.guide.steps().length }),
+      done: this.guide.finished() ? 1 : this.guide.index() / Math.max(1, this.guide.steps().length),
       hasPrev: this.guide.hasPrev(),
       // On the last step the arrow finishes the campaign, so it stays on until then.
       hasNext: !!step && (this.guide.hasNext() || !this.guide.finished()),

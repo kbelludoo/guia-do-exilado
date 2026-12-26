@@ -1,0 +1,73 @@
+:host {
+  --chart: var(--ok);
+  display: block;
+  min-width: 0;
+  color: var(--muted);
+  font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.plot {
+  position: relative;
+  height: var(--chart-h, 8.5rem);
+  margin-right: 3.4rem;
+}
+
+.fall {
+  --chart: var(--danger);
+}
+
+svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.grid,
+.line {
+  fill: none;
+  vector-effect: non-scaling-stroke;
+}
+
+.grid {
+  stroke: #3a3027;
+  stroke-dasharray: 4 5;
+}
+
+.line {
+  stroke: var(--chart);
+  stroke-width: 2;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+.area {
+  fill: var(--chart);
+  opacity: 0.12;
+}
+
+.bar {
+  fill: #40372d;
+}
+
+.plot i {
+  position: absolute;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--chart);
+  translate: -50% -50%;
+}
+
+.plot span {
+  position: absolute;
+  left: calc(100% + 10px);
+  translate: 0 -50%;
+}
+
+.days {
+  display: flex;
+  justify-content: space-between;
+  margin: 6px 3.4rem 0 0;
+}

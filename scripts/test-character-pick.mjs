@@ -1,32 +1,30 @@
 // Usage: npm run test:character
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-import { acceptLevel } from '../renderer/src/web/background/character-pick.ts';
+import { acceptLevel, outOfPlace } from '../renderer/src/web/background/character-pick.ts';
 
 const { parseLine } = createRequire(import.meta.url)('../main/src/host-files/log-watcher.cjs');
 
 // Replays log lines the way LogWatcherService does with no character set; returns the character shown after each level-up.
-function replay(lines) {
-  const s = { current: '', seeded: false, configured: false, afterLogin: false, timesSinceLogin: 0 };
-  const since = new Map();
+function replay(lines, rank = {}) {
+  let current = '';
+  let leveled = false;
+  let row = { name: '', times: 0 };
   const shown = [];
   for (const line of lines) {
     const ev = parseLine(line);
-    if (!ev) continue;
-    if (ev.type === 'login') {
-      s.afterLogin = true;
-      since.clear();
+    if (ev?.type === 'login') {
+      leveled = false;
+      row = { name: '', times: 0 };
     }
-    if (ev.type !== 'level') continue;
-    if ([...since.keys()].some((name) => name !== ev.character)) since.clear();
-    s.timesSinceLogin = (since.get(ev.character) ?? 0) + 1;
-    if (s.afterLogin) since.set(ev.character, s.timesSinceLogin);
+    if (ev?.type !== 'level') continue;
+    row = { name: ev.character, times: row.name === ev.character ? row.times + 1 : 1 };
+    const s = { current, seeded: false, configured: false, leveled, picked: false, times: row.times, rank: rank[ev.character] ?? 0, currentRank: rank[current] ?? 0, outOfPlace: false };
     if (acceptLevel(s, ev)) {
-      s.current = ev.character;
-      s.afterLogin = false;
-      since.clear();
+      current = ev.character;
+      leveled = true;
     }
-    shown.push(s.current);
+    shown.push(current);
   }
   return shown;
 }
@@ -56,17 +54,36 @@ assert.deepEqual(replay(switchThenParty), ['Eu', 'Eu', 'Outro', 'Outro', 'Outro'
 const alternating = [lvl('Eu', 'Monk', 20), LOGIN, lvl('Amigo', 'Witch', 60), lvl('Outro', 'Sorceress', 50), lvl('Amigo', 'Witch', 61), lvl('Outro', 'Sorceress', 51), lvl('Outro', 'Sorceress', 52)];
 assert.deepEqual(replay(alternating), ['Eu', 'Eu', 'Eu', 'Eu', 'Eu', 'Outro'], 'só duas subidas seguidas do mesmo nome trocam');
 
-// A brand new character still takes over without a login line.
-assert.deepEqual(replay([lvl('Eu', 'Monk', 20), lvl('Novo', 'Warrior', 2)]), ['Eu', 'Novo'], 'personagem novo (nível 2) troca');
+// Two new characters side by side: the first one to level stays, with no login in between.
+assert.deepEqual(replay([LOGIN, lvl('Eu', 'Monk', 2), lvl('Novo', 'Warrior', 2), lvl('Eu', 'Monk', 3)]), ['Eu', 'Eu', 'Eu'], 'nível 2 sem passar pela seleção é de outra pessoa');
+assert.deepEqual(replay([lvl('Eu', 'Monk', 20), LOGIN, lvl('Novo', 'Warrior', 2)]), ['Eu', 'Novo'], 'personagem novo depois da seleção troca na hora');
 
-const base = { current: 'Eu', seeded: false, configured: false, afterLogin: false, timesSinceLogin: 1 };
-assert.equal(acceptLevel(base, { character: 'Outro', level: 40 }), false, 'outro nome de nível alto sem login');
-assert.equal(acceptLevel({ ...base, afterLogin: true }, { character: 'Outro', level: 40 }), false, 'outro nome depois da seleção, primeira subida');
-assert.equal(acceptLevel({ ...base, afterLogin: true, timesSinceLogin: 2 }, { character: 'Outro', level: 41 }), true, 'outro nome depois da seleção, segunda subida');
-assert.equal(acceptLevel({ ...base, timesSinceLogin: 5 }, { character: 'Outro', level: 41 }), false, 'sem passar pela seleção, nunca troca por nível alto');
-assert.equal(acceptLevel({ ...base, seeded: true }, { character: 'Outro', level: 40 }), true, 'nível salvo nunca segura um real');
-assert.equal(acceptLevel({ ...base, configured: true }, { character: 'Outro', level: 40 }), true, 'nome definido nas configurações');
-assert.equal(acceptLevel(base, { character: 'Outro', level: 40, initial: true }), true, 'leitura do histórico ao abrir');
-assert.equal(acceptLevel({ ...base, current: '' }, { character: 'Outro', level: 40 }), true, 'sem personagem ainda');
+// A wrong switch heals: a character the app knows takes its place back.
+const wrong = [LOGIN, lvl('Amigo', 'Witch', 40), lvl('Amigo', 'Witch', 41), lvl('Eu', 'Monk', 32), lvl('Amigo', 'Witch', 42)];
+assert.deepEqual(replay([lvl('Eu', 'Monk', 31), ...wrong], { Eu: 5 }), ['Eu', 'Eu', 'Amigo', 'Eu', 'Eu'], 'o seu personagem volta quando sobe de nível');
 
-console.log('troca de personagem: 14 testes OK');
+const base = { current: 'Eu', seeded: false, configured: false, leveled: false, picked: false, times: 1, rank: 0, currentRank: 0, outOfPlace: false };
+const high = { character: 'Outro', level: 40 };
+const accept = (s, ev = high) => acceptLevel({ ...base, ...s }, ev);
+assert.equal(accept({}), false, 'desconhecido, primeira subida');
+assert.equal(accept({ times: 2 }), true, 'desconhecido, segunda subida seguida');
+assert.equal(accept({ times: 5, leveled: true }), false, 'o seu já subiu nesta sessão: os outros nomes são do grupo');
+assert.equal(accept({ seeded: true }), true, 'nível salvo, sem campanha guardada, não segura um real');
+assert.equal(accept({ seeded: true, currentRank: 1 }), false, 'com campanha guardada, um desconhecido precisa de duas');
+assert.equal(accept({ configured: true, leveled: true }), true, 'nome definido nas configurações');
+assert.equal(accept({}, { ...high, initial: true }), true, 'leitura do histórico ao abrir');
+assert.equal(accept({ currentRank: 3 }, { ...high, initial: true }), false, 'histórico com um desconhecido não toma o lugar');
+assert.equal(accept({ current: '' }), true, 'sem personagem ainda');
+assert.equal(accept({ rank: 1 }), true, 'conhecido troca na primeira subida');
+assert.equal(accept({ rank: 1, picked: true }), false, 'escolhido à mão: outro conhecido precisa de duas');
+assert.equal(accept({ rank: 9, currentRank: 2, leveled: true }), true, 'o mais conhecido ganha');
+assert.equal(accept({ rank: 2, currentRank: 9, leveled: true }), false, 'o menos conhecido não');
+assert.equal(accept({ rank: 9, currentRank: 2, leveled: true, picked: true }), false, 'escolhido à mão e confirmado: ninguém toma o lugar');
+assert.equal(accept({ outOfPlace: true, times: 2 }), false, 'nível que não combina com a área não troca');
+assert.deepEqual(
+  [outOfPlace(2, 'g1_2', 2), outOfPlace(31, 'g1_2', 2), outOfPlace(14, 'g1_2', 2), outOfPlace(2, 'g3_1', 35), outOfPlace(3, 'mapaugury', 79), outOfPlace(78, 'mapaugury', 79), outOfPlace(40, 'hideoutfelled', 79), outOfPlace(2, null, null)],
+  [false, true, false, true, true, false, false, false],
+  'nível fora do lugar',
+);
+
+console.log('troca de personagem: 24 testes OK');

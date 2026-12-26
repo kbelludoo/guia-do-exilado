@@ -1,5 +1,5 @@
 import type { StatFilter } from '../interfaces';
-import type { ParsedItem } from '../../../../parser/item-parser';
+import { rareSideMax, type ParsedItem } from '../../../../parser/item-parser';
 
 // "has N empty affixes" for items that can still get mods; checked only in the "Item base" preset.
 export function emptyModifierFilter(item: ParsedItem, stats: StatFilter[], isWaystone: boolean, baseMode: boolean): StatFilter | null {
@@ -7,7 +7,7 @@ export function emptyModifierFilter(item: ParsedItem, stats: StatFilter[], isWay
   if (item.rarity !== 'Rare' && item.rarity !== 'Magic') return null;
   const total = item.prefixes + item.suffixes;
   if (!total) return null;
-  const per = item.rarity === 'Magic' ? 1 : /^(Jewels|Tablets|Relics)$/.test(item.itemClass) ? 2 : 3;
+  const per = item.rarity === 'Magic' ? 1 : rareSideMax(item.itemClass);
   let maxPre = per;
   let maxSuf = per;
   for (const s of stats) {

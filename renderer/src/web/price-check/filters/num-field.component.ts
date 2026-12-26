@@ -13,6 +13,7 @@ const tidy = (n: number): number => Math.round(n * 100) / 100;
       class="num"
       [class.inline]="inline()"
       [class.bare]="bare()"
+      [class.long]="(value() ?? '').toString().length > 5"
       type="text"
       inputmode="numeric"
       readonly
@@ -40,19 +41,25 @@ const tidy = (n: number): number => Math.round(n * 100) / 100;
       user-select: text;
       appearance: textfield;
       &.inline {
-        width: 42px;
+        width: var(--num-w, 42px);
         padding: 0 3px;
         font-size: 13.5px;
         font-family: var(--font-body);
       }
       &.bare {
-        width: 60px;
-        padding: 2px 6px;
+        width: 100%;
+        padding: 0 2px;
         border: 0;
         border-radius: 0;
         background: transparent;
         text-align: center;
-        font-size: 15px;
+        font-size: 14px;
+        line-height: 21px;
+      }
+      &.bare.long {
+        padding: 0 1px;
+        font-size: 12px;
+        letter-spacing: -0.03em;
       }
       &::-webkit-inner-spin-button {
         display: none;

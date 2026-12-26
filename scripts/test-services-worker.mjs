@@ -59,6 +59,7 @@ function fakeD1(schema) {
     async run() {
       return exec(sql, args);
     },
+    sql,
     _exec: () => exec(sql, args),
   });
   return {
@@ -415,6 +416,11 @@ await test('serviços: criar, validar textos, postar no canal do tipo', async ()
     { details: 'meusite.gg agora' },
     { details: 'bit.ly/x' },
     { details: 'bit . ly barato' },
+    { details: 'meusite.pro' },
+    { details: 'carry.ai barato' },
+    { details: 'loja.de' },
+    { details: 't . me/abc' },
+    { details: 'site.Me/abc' },
     { details: 'entra no discord .gg/abc' },
     { details: 'discord . gg abc' },
     { details: 'chama @everyone' },
@@ -1392,6 +1398,276 @@ await test('discord: /apagar e /banir apagam o cartão do anúncio no canal', as
   await interact(slash(users.staff, 'desbanir', [o('usuario', users.duda.id, 6)], STAFF));
 });
 
+const cron = () => worker.scheduled({ cron: '0 6 * * *', scheduledTime: clock }, env, { waitUntil() {} });
+// How many times the card of this ad was deleted on Discord.
+const cardOf = (id) => DB.raw.prepare('SELECT post_message FROM services WHERE id = ?').get(id).post_message;
+const cardGone = (post) => discordCalls(new RegExp(`/channels/\\d+/messages/${post}$`), 'DELETE').length;
+
+await test('cartão do anúncio some do Discord por qualquer caminho: apagar, tirar o personagem, sair, /desligar e vencer', async () => {
+  clearTable('DELETE FROM limits');
+  const u = { id: '100000000000000071', username: 'gil', global_name: 'Gil' };
+  let t = await login(u);
+  const link = async (character) => (await call('POST', '/v1/links', { token: t, body: { character, account: 'Gil#0001', league: 'Standard' } })).data.link;
+  const post = async (linkId, title) => {
+    const made = await call('POST', '/v1/services', { token: t, body: ad(linkId, { title }) });
+    assert.equal(made.status, 200, made.text);
+    const id = made.data.service.id;
+    const card = cardOf(id);
+    assert.match(card, /^\d{17,20}$/);
+    return { id, card };
+  };
+  let l = await link('Gil_Um');
+  const own = await post(l.id, 'Apago eu mesmo');
+  assert.equal((await call('DELETE', `/v1/services/${own.id}`, { token: t })).status, 200);
+  assert.equal(cardGone(own.card), 1, 'apagado pelo dono');
+
+  const moved = await post(l.id, 'Vai com o personagem');
+  assert.equal((await call('DELETE', `/v1/links/${l.id}`, { token: t })).status, 200);
+  assert.equal(cardGone(moved.card), 1, 'personagem removido');
+
+  l = await link('Gil_Dois');
+  const out = await post(l.id, 'Vai ao sair');
+  await call('POST', '/v1/logout', { token: t });
+  assert.equal(cardGone(out.card), 1, 'sair do app');
+
+  t = await login(u);
+  const quit = await post(l.id, 'Vai no desligar');
+  await interact(slash(u, 'desligar'));
+  assert.equal(cardGone(quit.card), 1, '/desligar');
+
+  t = await login(u);
+  l = await link('Gil_Tres');
+  const old = [await post(l.id, 'Vence um'), await post(l.id, 'Vence dois')];
+  for (const x of old) DB.raw.prepare('UPDATE services SET expires_at = ? WHERE id = ?').run(clock - 1, x.id);
+  await cron();
+  const left = old.map((x) => DB.raw.prepare('SELECT COUNT(*) n FROM services WHERE id = ?').get(x.id).n);
+  assert.deepEqual([left, old.map((x) => cardGone(x.card))], [[0, 0], [1, 1]], 'anúncio vencido');
+});
+
+const queued = () => DB.raw.prepare("SELECT * FROM limits WHERE kind = 'card' ORDER BY discord_id").all();
+const enqueue = (channel, n) => {
+  for (let i = 0; i < n; i++) DB.raw.prepare("INSERT INTO limits VALUES (?, '2099-01-01', 'card', 0)").run(`card:${channel}/messages/${910000000000000000n + BigInt(i)}`);
+};
+
+// Card deletions answered by `answer(path)`; the paths asked for are returned.
+async function withCards(answer, run) {
+  const real = globalThis.fetch;
+  const asked = [];
+  globalThis.fetch = async (input, init = {}) => {
+    const p = String(input).replace('https://discord.com/api/v10', '');
+    if (init.method !== 'DELETE' || !p.startsWith('/channels/')) return real(input, init);
+    asked.push(p);
+    return answer(p, init, asked.length);
+  };
+  try {
+    await run();
+  } finally {
+    globalThis.fetch = real;
+  }
+  return asked;
+}
+const answers = (status, headers) => () => new Response(null, { status, headers });
+
+await test('Discord falhou ao apagar o cartão: o anúncio some na hora e a limpeza diária tenta de novo', async () => {
+  const u = { id: '100000000000000074', username: 'joca', global_name: 'Joca' };
+  const setup = async (character) => {
+    clearTable('DELETE FROM limits');
+    const t = await login(u);
+    const linked = await call('POST', '/v1/links', { token: t, body: { character, account: 'Joca#0001', league: 'Standard' } });
+    const made = await call('POST', '/v1/services', { token: t, body: ad(linked.data.link.id, { title: 'Cartão teimoso' }) });
+    assert.equal(made.status, 200, made.text);
+    return { t, link: linked.data.link.id, id: made.data.service.id, card: cardOf(made.data.service.id) };
+  };
+  const ways = {
+    'apagar o anúncio': (x) => call('DELETE', `/v1/services/${x.id}`, { token: x.t }),
+    'tirar o personagem': (x) => call('DELETE', `/v1/links/${x.link}`, { token: x.t }),
+    sair: (x) => call('POST', '/v1/logout', { token: x.t }),
+    '/desligar': () => interact(slash(u, 'desligar')),
+    '/apagar': (x) => interact(slash(users.staff, 'apagar', [o('servico_id', x.id, 4)], STAFF)),
+    vencer: async (x) => {
+      DB.raw.prepare('UPDATE services SET expires_at = ? WHERE id = ?').run(clock - 1, x.id);
+      await cron();
+    },
+  };
+  const down = () => {
+    throw new Error('network');
+  };
+  const failures = [answers(403), answers(429), answers(500), down];
+  let n = 0;
+  for (const [name, act] of Object.entries(ways)) {
+    const x = await setup('Joca_Teimoso');
+    await withCards(failures[n++ % failures.length], () => act(x));
+    assert.equal(DB.raw.prepare('SELECT COUNT(*) n FROM services WHERE id = ?').get(x.id).n, 0, name);
+    assert.deepEqual(queued().map((r) => r.discord_id), [`card:800000000000000001/messages/${x.card}`], name);
+    assert.doesNotMatch(JSON.stringify(queued()), /100000000000000074|joca|teimoso/i, name);
+    await cron();
+    assert.deepEqual([cardGone(x.card), queued().length], [1, 0], name);
+  }
+  // A card Discord never lets go of leaves the queue in the end.
+  enqueue('800000000000000001', 1);
+  DB.raw.prepare("UPDATE limits SET day = ? WHERE kind = 'card'").run(new Date(clock - 3 * DAY).toISOString().slice(0, 10));
+  assert.equal((await withCards(answers(403), cron)).length, 0);
+  assert.equal(queued().length, 0);
+});
+
+await test('limpeza diária: cartão que o Discord recusa não segura os outros', async () => {
+  clearTable('DELETE FROM limits');
+  enqueue('800000000000000001', 205);
+  const good = 'card:800000000000000005/messages/920000000000000001';
+  const answer = (p) => new Response(null, { status: p.includes('800000000000000001') ? 403 : 204 });
+  assert.equal((await withCards(answer, cron)).length, 200);
+  DB.raw.prepare("INSERT INTO limits VALUES (?, '2099-01-02', 'card', 0)").run(good);
+  const asked = await withCards(answer, cron);
+  assert.equal(asked.length, 200);
+  assert.ok(asked.includes('/channels/800000000000000005/messages/920000000000000001'));
+  assert.equal(queued().length, 205);
+});
+
+await test('limpeza diária: espera curta do Discord vale uma nova tentativa; espera longa para', async () => {
+  const run = async (answer, n) => {
+    clearTable('DELETE FROM limits');
+    enqueue('800000000000000001', n);
+    return [(await withCards(answer, cron)).length, queued().length];
+  };
+  const wait = (s) => new Response(null, { status: 429, headers: { 'retry-after': s } });
+  const ok = () => new Response(null, { status: 204 });
+  assert.deepEqual(await run((p, init, i) => (i === 2 ? wait('0.01') : ok()), 3), [4, 0], 'curta');
+  assert.deepEqual(await run(() => wait('0.01'), 3), [2, 3], 'curta duas vezes seguidas');
+  assert.deepEqual(await run(() => wait('60'), 3), [1, 3], 'longa');
+  assert.deepEqual(await run((p, init, i) => (i % 2 ? wait('0.01') : ok()), 300), [200, 200], 'o teto conta as repetições');
+});
+
+await test('Discord mudo não trava: todo pedido tem tempo limite e a limpeza termina', async () => {
+  clearTable('DELETE FROM limits');
+  enqueue('800000000000000001', 3);
+  DB.raw.prepare("INSERT INTO sessions VALUES ('muda', '100000000000000074', ?)").run(clock - 1);
+  const realTimeout = AbortSignal.timeout;
+  const limits = [];
+  AbortSignal.timeout = (ms) => {
+    limits.push(ms);
+    return AbortSignal.abort(new Error('timeout'));
+  };
+  const mute = (p, init) => (init.signal ? Promise.reject(init.signal.reason) : new Promise(() => {}));
+  try {
+    const asked = await Promise.race([withCards(mute, cron), new Promise((r) => setTimeout(r, 500, 'travou'))]);
+    assert.equal(asked.length, 1);
+  } finally {
+    AbortSignal.timeout = realTimeout;
+  }
+  assert.deepEqual([...new Set(limits)], [5000]);
+  assert.equal(queued().length, 3);
+  assert.equal(DB.raw.prepare("SELECT COUNT(*) n FROM sessions WHERE token_hash = 'muda'").get().n, 0);
+  clearTable('DELETE FROM limits');
+});
+
+await test('criar o cartão espera mais que apagar: o Discord pode criar e demorar a responder', async () => {
+  const u = { id: '100000000000000075', username: 'lia' };
+  const t = await login(u);
+  const link = (await call('POST', '/v1/links', { token: t, body: { character: 'Lia_Lenta', account: 'Lia#0001', league: 'Standard' } })).data.link;
+  verifyLink('id = ?', link.id);
+  const realTimeout = AbortSignal.timeout;
+  const limits = [];
+  AbortSignal.timeout = (ms) => (limits.push(ms), realTimeout.call(AbortSignal, ms));
+  try {
+    assert.equal((await call('POST', '/v1/services', { token: t, body: ad(link.id, { title: 'Demora' }) })).status, 200);
+  } finally {
+    AbortSignal.timeout = realTimeout;
+  }
+  assert.ok(limits.includes(20000), limits.join());
+
+  // The card's id is saved right before /desligar deletes the ad.
+  const { batch } = env.DB;
+  let late = false;
+  env.DB.batch = function (list) {
+    if (!late && list.some((q) => /DELETE FROM services WHERE discord_id/.test(q.sql))) {
+      late = true;
+      DB.raw.prepare("UPDATE services SET post_channel = '800000000000000001', post_message = '900000000000000999' WHERE discord_id = ?").run(u.id);
+    }
+    return batch.call(this, list);
+  };
+  try {
+    DB.raw.prepare('UPDATE services SET post_channel = NULL, post_message = NULL WHERE discord_id = ?').run(u.id);
+    await interact(slash(u, 'desligar'));
+  } finally {
+    env.DB.batch = batch;
+  }
+  assert.equal(late, true);
+  assert.equal(discordCalls(/messages\/900000000000000999$/, 'DELETE').length, 1);
+
+  // The database fails right after the ad is gone, for someone who had rated a provider.
+  const w = { id: '100000000000000076', username: 'nina' };
+  const wt = await login(w);
+  const wl = (await call('POST', '/v1/links', { token: wt, body: { character: 'Nina_Nota', account: 'Nina#0001', league: 'Standard' } })).data.link;
+  verifyLink('id = ?', wl.id);
+  await call('POST', '/v1/services', { token: wt, body: ad(wl.id, { title: 'Some' }) });
+  await login(users.ana);
+  const rq = DB.raw.prepare('INSERT INTO requests (service_id, provider_id, requester_id, character, title, qty, created_at) VALUES (NULL, ?, ?, ?, ?, NULL, ?) RETURNING id').get(users.ana.id, w.id, 'X', 'Teste', clock);
+  DB.raw.prepare("INSERT INTO vouches (request_id, provider_id, voter_id, stars, text, source, created_at) VALUES (?, ?, ?, 5, '', 'app', ?)").run(rq.id, users.ana.id, w.id, clock);
+  const card = DB.raw.prepare('SELECT post_message FROM services WHERE discord_id = ?').get(w.id).post_message;
+  assert.ok(card);
+  const { prepare } = env.DB;
+  env.DB.prepare = (sql) => {
+    if (/^SELECT discord_id, rep_total, rep_good, rep_sum FROM users/.test(sql)) throw new Error('D1 fora do ar');
+    return prepare(sql);
+  };
+  try {
+    await interact(slash(w, 'desligar'));
+  } finally {
+    env.DB.prepare = prepare;
+  }
+  assert.equal(discordCalls(new RegExp(`messages/${card}$`), 'DELETE').length, 1, 'o cartão sai mesmo com o banco falhando depois');
+});
+
+await test('cartão que chega ao Discord depois de o anúncio ser apagado também some', async () => {
+  clearTable('DELETE FROM limits');
+  const t = await login({ id: '100000000000000073', username: 'iris', global_name: 'Iris' });
+  const link = (await call('POST', '/v1/links', { token: t, body: { character: 'Iris_Rapida', account: 'Iris#0001', league: 'Standard' } })).data.link;
+  const real = globalThis.fetch;
+  globalThis.fetch = async (input, init = {}) => {
+    const res = await real(input, init);
+    if (init.method === 'POST' && /\/channels\/\d+\/messages$/.test(String(input))) DB.raw.prepare('DELETE FROM services WHERE link_id = ?').run(link.id);
+    return res;
+  };
+  const before = discordCalls(/\/channels\/\d+\/messages\/\d+$/, 'DELETE').length;
+  try {
+    assert.equal((await call('POST', '/v1/services', { token: t, body: ad(link.id, { title: 'Corrida' }) })).status, 200);
+  } finally {
+    globalThis.fetch = real;
+  }
+  assert.equal(discordCalls(/\/channels\/\d+\/messages\/\d+$/, 'DELETE').length, before + 1);
+});
+
+await test('cargo de conferido sai com o último personagem conferido; cargo do nível volta em quem saiu e voltou', async () => {
+  clearTable('DELETE FROM limits');
+  const u = { id: '100000000000000072', username: 'hugo', global_name: 'Hugo' };
+  const t = await login(u);
+  const link = async (character, account = 'Hugo#0001') => (await call('POST', '/v1/links', { token: t, body: { character, account, league: 'Standard' } })).data.link;
+  const roleOff = () => discordCalls(/members\/100000000000000072\/roles\/700000000000000002$/, 'DELETE').length;
+  const [a, b, plain] = [await link('Hugo_Um'), await link('Hugo_Dois'), await link('Hugo_Tres')];
+  verifyLink('id = ?', a.id);
+  verifyLink('id = ?', b.id);
+  await call('DELETE', `/v1/links/${plain.id}`, { token: t });
+  await call('DELETE', `/v1/links/${a.id}`, { token: t });
+  assert.equal(roleOff(), 0, 'ainda tem outro conferido');
+  // A new account name takes the check away.
+  assert.equal((await link('Hugo_Dois', 'Outro#0001')).verified, false);
+  assert.equal(roleOff(), 1, 'conta trocada');
+  verifyLink('id = ?', b.id);
+  await call('DELETE', `/v1/links/${b.id}`, { token: t });
+  assert.equal(roleOff(), 2, 'último conferido removido');
+
+  for (let i = 0; i < 5; i++) {
+    const voter = `10000000000000008${i}`;
+    const r = DB.raw.prepare('INSERT INTO requests (service_id, provider_id, requester_id, character, title, qty, created_at) VALUES (NULL, ?, ?, ?, ?, NULL, ?) RETURNING id').get(u.id, voter, 'Hugo_Um', 'Teste', clock);
+    DB.raw.prepare("INSERT INTO vouches (request_id, provider_id, voter_id, stars, text, source, created_at) VALUES (?, ?, ?, 5, '', 'app', ?)").run(r.id, u.id, voter, clock);
+  }
+  const bronzeOn = () => discordCalls(/members\/100000000000000072\/roles\/700000000000000003$/, 'PUT').length;
+  await interact(slash(u, 'desligar'));
+  assert.equal(bronzeOn(), 0);
+  await login(u);
+  assert.equal(bronzeOn(), 1);
+});
+
 await test('antes do migrate-005: /apagar, /banir, /liberar e /conferir seguem funcionando', async () => {
   const old = fakeD1(fs.readFileSync(path.join(DIR, 'schema.sql'), 'utf8'));
   for (const [t, col] of [['services', 'post_channel'], ['services', 'post_message'], ['verify_codes', 'claimant_id'], ['verify_codes', 'account']]) old.raw.exec(`ALTER TABLE ${t} DROP COLUMN ${col}`);
@@ -1418,6 +1694,22 @@ await test('antes do migrate-005: /apagar, /banir, /liberar e /conferir seguem f
     const t2 = await login(u);
     await call('POST', '/v1/links', { token: t2, body: { character: 'Ivo_Solto', account: 'Ivo#0001', league: 'Standard' } });
     assert.match((await interact(slash(users.staff, 'liberar', [o('personagem', 'Ivo_Solto')], STAFF))).data.data.content, /liberado/);
+    // The player's own ways out, and the daily cleanup.
+    const link3 = (await call('POST', '/v1/links', { token: t2, body: { character: 'Ivo_Fim', account: 'Ivo#0001', league: 'Standard' } })).data.link;
+    const adNow = async () => {
+      old.raw.prepare('UPDATE links SET verified_at = ? WHERE id = ?').run(clock, link3.id);
+      const r3 = await call('POST', '/v1/services', { token: t2, body: ad(link3.id, { title: 'Mais um' }) });
+      assert.equal(r3.status, 200, r3.text);
+      return r3.data.service.id;
+    };
+    assert.equal((await call('DELETE', `/v1/services/${await adNow()}`, { token: t2 })).status, 200);
+    old.raw.prepare('UPDATE services SET expires_at = ? WHERE id = ?').run(clock - 1, await adNow());
+    await worker.scheduled({ cron: '0 6 * * *', scheduledTime: clock }, env, { waitUntil() {} });
+    assert.equal(old.raw.prepare('SELECT COUNT(*) n FROM services').get().n, 0);
+    await adNow();
+    assert.equal((await call('DELETE', `/v1/links/${link3.id}`, { token: t2 })).status, 200);
+    assert.equal((await call('POST', '/v1/logout', { token: t2 })).status, 200);
+    assert.match((await interact(slash(u, 'desligar'))).data.data.content, /apagados/);
   } finally {
     env.DB = realDb;
   }

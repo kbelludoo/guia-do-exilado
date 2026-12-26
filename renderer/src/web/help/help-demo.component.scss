@@ -41,46 +41,46 @@
 }
 
 .hud {
-  width: min(30rem, 100%);
-  padding: 10px 16px 8px;
-  border: 1px solid #5b4630;
-  border-radius: 12px;
-  background: rgba(18, 15, 12, 0.94);
-  box-shadow: var(--shadow);
-  color: #ece6da;
-  font-size: var(--fs-lg);
+  position: relative;
+  width: min(28rem, calc(100% - 46px));
+  min-height: 124px;
+  margin-left: 46px;
+  padding: 9px 13px 9px 66px;
+  border: 1px solid #7d5a39;
+  border-radius: 11px;
+  background:
+    radial-gradient(190px 150px at 0 calc(100% - 58px), rgba(201, 120, 55, 0.2), rgba(201, 120, 55, 0.05) 55%, transparent),
+    #1a1613;
+  color: #f3ebe0;
+  font-size: var(--fs-md);
+  app-hud-medal {
+    position: absolute;
+    left: -46px;
+    bottom: 12px;
+  }
+  .low {
+    color: var(--danger);
+  }
 }
 
 .hud-top {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
+  gap: 10px;
+  font-size: var(--fs-sm);
+  i {
+    color: var(--muted);
+    font-style: normal;
+  }
 }
 
 .hud-title {
   flex: 1;
-  text-align: center;
   font-family: var(--font-title);
-  font-variant: small-caps;
   font-weight: 600;
-  color: var(--blue);
-}
-
-.hud-btns {
-  display: flex;
-  gap: 4px;
-  i {
-    width: 1.5rem;
-    height: 1.5rem;
-    display: grid;
-    place-items: center;
-    border-radius: 6px;
-    background: #2b2621;
-    color: var(--muted);
-    font-style: normal;
-    font-size: var(--fs-sm);
-  }
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #d0aa7c;
 }
 
 .hud-line {
@@ -88,29 +88,19 @@
   align-items: center;
   gap: 8px;
   margin-top: 4px;
-  font-weight: 600;
-  app-icon {
-    color: var(--ember);
-  }
-  .goal {
-    color: #ffb070;
+  font-weight: 500;
+  &.goal {
+    font-size: var(--fs-lg);
+    font-weight: 600;
   }
   &.bonus {
-    color: #f0d48a;
-    font-weight: 500;
-    .arrow {
-      color: var(--muted);
-      &:last-child {
-        margin-left: auto;
-      }
-    }
+    color: #f0c58a;
   }
   &.dest {
+    font-weight: 600;
+    color: #ffc57e;
     app-icon {
-      color: var(--blue-2);
-    }
-    b {
-      color: #f0c46a;
+      color: #7fb2f0;
     }
   }
 }
@@ -121,8 +111,6 @@
   gap: 14px;
   flex-wrap: wrap;
   margin-top: 8px;
-  padding-top: 6px;
-  border-top: 1px solid #3a3027;
   color: var(--text-2);
   font-size: var(--fs-sm);
   font-variant-numeric: tabular-nums;
@@ -131,12 +119,14 @@
     align-items: center;
     gap: 4px;
   }
-  .low {
-    color: var(--danger);
-  }
   .route {
     margin-left: auto;
-    color: #f0c46a;
+    padding: 2px 10px;
+    border: 1px solid #50392a;
+    border-radius: 6px;
+    font-family: var(--font-title);
+    font-weight: 600;
+    color: #e0a871;
   }
 }
 

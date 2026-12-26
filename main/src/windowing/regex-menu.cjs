@@ -6,7 +6,7 @@ const shared = require('../app/shared.cjs');
 const { escHandledByGuide } = require('../shortcuts/guide-keys.cjs');
 const { PRELOAD } = require('../app/constants.cjs');
 const { dlog } = require('../app/debug-log.cjs');
-const { regexWidth, applyZoom } = require('./zoom.cjs');
+const { menuWidth, menuZoom, applyZoom } = require('./zoom.cjs');
 const chat = require('../shortcuts/chat.cjs');
 const itemWindow = require('./item-window.cjs');
 const macroMenu = require('./macro-menu.cjs');
@@ -40,7 +40,7 @@ function regexItems() {
 
 function createRegexWindow() {
   shared.regexWin = new BrowserWindow({
-    width: regexWidth(),
+    width: menuWidth(),
     height: regexState.height,
     show: false,
     frame: false,
@@ -63,7 +63,7 @@ function createRegexWindow() {
 function placeRegexWindow() {
   const c = screen.getCursorScreenPoint();
   const { bounds } = screen.getDisplayNearestPoint(c);
-  const w = regexWidth();
+  const w = menuWidth();
   const h = Math.min(regexState.height, bounds.height - 20);
   let x = c.x + 24;
   if (x + w > bounds.x + bounds.width - 10) x = c.x - w - 24;
@@ -203,7 +203,7 @@ function registerRegexIpc() {
   });
   ipcMain.on('regex:close', () => closeRegexMenu());
   ipcMain.on('regex:size', (_e, height) => {
-    regexState.height = Math.max(80, Math.min(900, Math.ceil(Number(height) || 400)));
+    regexState.height = Math.max(60, Math.min(1200, Math.ceil((Number(height) || 400) * menuZoom())));
     if (shared.regexWin && regexState.visible) placeRegexWindow();
   });
 }

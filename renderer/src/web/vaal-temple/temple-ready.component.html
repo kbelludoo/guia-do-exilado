@@ -1,0 +1,40 @@
+<div class="cards">
+  @for (c of cards(); track c.goal) {
+    <article class="card panel">
+      <app-temple-board [board]="c.board" [mini]="true" />
+      <div class="title">
+        <img [src]="art[c.goal]" width="34" height="34" alt="" />
+        <div>
+          <h3>{{ 'temple.goal.' + c.goal | t }}</h3>
+          <p>{{ 'temple.goal.' + c.goal + '.d' | t }}</p>
+        </div>
+      </div>
+      <dl>
+        @for (r of c.rows; track r.label) {
+          <div>
+            <dt>{{ r.label }}</dt>
+            <dd>{{ r.value }}</dd>
+          </div>
+        }
+      </dl>
+      <button type="button" class="btn primary" (click)="store.openReady(c.goal)">{{ 'temple.ready.open' | t }}</button>
+    </article>
+  }
+</div>
+<section class="card panel mine">
+  <div class="head">
+    <h3>{{ 'temple.mine' | t }}</h3>
+    <button type="button" class="btn small" (click)="paste.emit()"><app-icon name="paste" [size]="15" />{{ 'temple.paste' | t }}</button>
+  </div>
+  @for (x of saved(); track x.s.id) {
+    <div class="item">
+      <app-temple-board [board]="x.board" [mini]="true" />
+      <b>{{ name(x.s) }}</b>
+      <button type="button" class="btn small" (click)="store.openLayout(x.s)">{{ 'temple.open' | t }}</button>
+      <button type="button" class="icon-btn" [title]="'temple.copy' | t" [attr.aria-label]="('temple.copy' | t) + ': ' + name(x.s)" (click)="store.copySaved(x.s)"><app-icon name="copy" [size]="16" /></button>
+      <button type="button" class="icon-btn" [title]="'temple.mine.delete' | t" [attr.aria-label]="('temple.mine.delete' | t) + ': ' + name(x.s)" (click)="store.deleteSaved(x.s.id)"><app-icon name="trash" [size]="16" /></button>
+    </div>
+  } @empty {
+    <p class="muted">{{ 'temple.mine.none' | t }}</p>
+  }
+</section>

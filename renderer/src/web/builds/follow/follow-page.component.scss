@@ -1,8 +1,3 @@
-:host {
-  display: block;
-  container: follow / inline-size;
-}
-
 .loading,
 .muted {
   color: var(--muted);
@@ -16,7 +11,8 @@
   display: flex;
   align-items: center;
   gap: var(--space-sm);
-  margin: 0 0 var(--space-md);
+  flex: none;
+  margin: 0;
   padding: var(--space-sm) var(--space-md);
   border: 1px solid var(--glass-line);
   border-radius: 12px;
@@ -41,128 +37,22 @@
   }
 }
 
-// Stage column on the left, the stage content on the right; the column stays while the content scrolls.
-.page {
-  display: grid;
-  grid-template-columns: 15rem minmax(0, 1fr);
-  gap: var(--space-lg);
-  align-items: start;
-}
-
-.acts {
-  position: sticky;
-  top: 0;
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-sm);
-  // Top bar and status bar of the window stay outside.
-  height: calc(100dvh - 7.5rem);
-  min-height: 20rem;
-  padding: var(--space-md) var(--space-sm);
-  border-right: 1px solid var(--line);
-}
-
-.who {
-  padding: 0 6px var(--space-md);
-  border-bottom: 1px solid var(--line);
-  small {
-    display: block;
-    color: var(--muted);
-    font-size: var(--fs-xs);
-  }
-  h2 {
-    margin: 3px 0 6px;
-    font-family: var(--font-title);
-    font-size: var(--fs-lg);
-    font-weight: 700;
-    line-height: 1.15;
-    color: var(--title);
-    overflow-wrap: anywhere;
-  }
-}
-.lvl {
-  color: var(--muted);
-  font-size: var(--fs-xs);
-  b {
-    color: var(--copper-2);
-    font-weight: 600;
-  }
-}
-
-.stages {
-  flex: 1 1 auto;
-  min-height: 0;
-  overflow-y: auto;
-}
-.grow {
-  flex: 1;
-}
-
-.btns {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  .btn {
-    justify-content: flex-start;
-  }
-  .confirm {
-    border-color: var(--danger);
-    color: #ffd2cb;
-  }
-}
-
-.flow {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-md);
-  min-width: 0;
-  padding: var(--space-md) 0 var(--space-lg);
-}
-
 .empty-stage {
   margin: var(--space-md) 0;
-}
-
-// Narrow window: the column becomes a band on top and the stages a row of tiles.
-@container follow (max-width: 52rem) {
-  .page {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .acts {
-    position: static;
-    height: auto;
-    min-height: 0;
-    border-right: none;
-    border-bottom: 1px solid var(--line);
-  }
-  .stages {
-    overflow: visible;
-    ::ng-deep .tl {
-      display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(12rem, 1fr));
-    }
-    ::ng-deep .es::before {
-      display: none;
-    }
-  }
-  .btns {
-    flex-direction: row;
-    flex-wrap: wrap;
-  }
 }
 
 .layout {
   display: grid;
   grid-template-columns: minmax(0, 1fr) clamp(15rem, 22vw, 20rem);
   gap: var(--space-lg);
-  margin-top: var(--space-md);
+  padding: var(--space-lg) var(--page-x);
   align-items: start;
   @media (max-width: 1000px) {
     grid-template-columns: minmax(0, 1fr);
   }
 }
 
-.side {
+.guide {
   position: sticky;
   top: var(--space-md);
   padding: var(--space-md);
@@ -172,7 +62,7 @@
   box-shadow: inset 0 1px 0 rgba(255, 240, 220, 0.04), 0 10px 28px rgba(0, 0, 0, 0.25);
 }
 
-.hero {
+.start {
   position: relative;
   display: flex;
   flex-direction: column;

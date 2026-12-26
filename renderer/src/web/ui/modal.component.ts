@@ -15,8 +15,8 @@ let nextId = 0;
       [style.width]="width()"
       (cancel)="$event.preventDefault(); done()"
       (close)="done()"
-      (mousedown)="downOutside = $event.target === dlg"
-      (click)="downOutside && $event.target === dlg && done()"
+      (mousedown)="onDown($event)"
+      (click)="onClick($event)"
       (keydown.tab)="trap($event)"
       (keydown.shift.tab)="trap($event)"
     >
@@ -108,7 +108,7 @@ export class ModalComponent implements OnDestroy {
   readonly closed = output<void>();
 
   protected readonly titleId = `modal-title-${++nextId}`;
-  protected downOutside = false;
+  private downOutside = false;
   private destroyed = false;
   private readonly dlg = viewChild.required<ElementRef<HTMLDialogElement>>('dlg');
   private readonly opener = document.activeElement as HTMLElement | null;
@@ -120,6 +120,15 @@ export class ModalComponent implements OnDestroy {
       const sel = this.initialFocus();
       if (sel) el.querySelector<HTMLElement>(sel)?.focus();
     });
+  }
+
+  // Methods, not expressions: a template handler that ends in false cancels the event for everything inside the dialog.
+  protected onDown(ev: Event): void {
+    this.downOutside = ev.target === this.dlg().nativeElement;
+  }
+
+  protected onClick(ev: Event): void {
+    if (this.downOutside && ev.target === this.dlg().nativeElement) this.done();
   }
 
   protected done(): void {

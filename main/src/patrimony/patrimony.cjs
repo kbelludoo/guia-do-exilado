@@ -18,13 +18,13 @@ const ICON_HOST = 'https://web.poecdn.com/';
 const ACCOUNT_RE = /^[^#\s][^#]{1,40}#\d{4}$/;
 const CONTROL = /[\u0000-\u001f\u007f]/;
 
-// `split` = a second search with the order reversed when there are more than 100 (never more than two).
+// `split` = a second search with the order reversed when there are more than 100 (never more than two, so 200 per kind at most).
 const SEARCHES = [
   { id: 'currency', filters: { type_filters: { filters: { category: { option: 'currency' } } } }, split: true },
   { id: 'fragment', filters: { type_filters: { filters: { category: { option: 'map.fragment' } } } }, split: true },
   { id: 'unique', filters: { type_filters: { filters: { rarity: { option: 'unique' } } } }, split: true },
   // Everything else; its total is the count of all listed items.
-  { id: 'all', filters: {}, split: false },
+  { id: 'all', filters: {}, split: true },
 ];
 
 class PatrimonyError extends Error {
@@ -59,6 +59,16 @@ function buildQuery(search, account, order) {
   };
 }
 
+const UNCUT_GEM = /^Uncut (Skill|Support|Spirit) Gem$/i;
+
+// poe.ninja prices uncut gems per level ("Uncut Skill Gem (Level 20)"); the level may come only as a property.
+function uncutName(it, name) {
+  if (!UNCUT_GEM.test(name)) return name;
+  const prop = Array.isArray(it.properties) ? it.properties.find((x) => x?.name === 'Level') : null;
+  const level = Number.parseInt(String(prop?.values?.[0]?.[0] ?? ''), 10);
+  return level > 0 && level <= 40 ? `${name} (Level ${level})` : name;
+}
+
 // One fetch result -> the item and its tab, or null when it is not a stash listing.
 function readListing(r) {
   const it = r?.item;
@@ -67,7 +77,7 @@ function readListing(r) {
   const unique = it.rarity === 'Unique' || it.frameType === 3;
   const base = cleanText(it.baseType) || cleanText(it.typeLine);
   // Currency has no name; uniques and rares do.
-  const name = cleanText(it.name) || cleanText(it.typeLine) || base;
+  const name = uncutName(it, cleanText(it.name) || cleanText(it.typeLine) || base);
   if (!name) return null;
   const stack = Number(it.stackSize);
   const qty = Number.isInteger(stack) && stack > 0 ? Math.min(stack, MAX_QTY) : 1;

@@ -10,7 +10,10 @@ registerHooks({
   resolve: (spec, ctx, next) => (spec.startsWith('./') && !path.extname(spec) && ctx.parentURL?.endsWith('.ts') ? next(spec + '.ts', ctx) : next(spec, ctx)),
 });
 const text = await import('../renderer/src/web/lootfilter/lootfilter-text.ts');
-const { buildGroups, groupLabelKey } = await import('../renderer/src/web/lootfilter/lootfilter-groups.ts');
+const names = await import('../renderer/src/web/lootfilter/lootfilter-names.ts');
+const { SHAPE_PATHS } = await import('../renderer/src/web/lootfilter/lootfilter-look.ts');
+const { buildGroups, groupLabelKey, subLabelKey } = await import('../renderer/src/web/lootfilter/lootfilter-groups.ts');
+const items = await import('../renderer/src/web/lootfilter/lootfilter-items.ts');
 const { EN } = await import('../renderer/src/web/i18n/en.ts');
 const { PT_BR } = await import('../renderer/src/web/i18n/pt-BR.ts');
 
@@ -136,7 +139,6 @@ test('sound and color lists match the game', () => {
   assert.ok(text.VOLUMES.every((v) => v > 0 && v <= 300));
   assert.ok([...text.NAMED_SOUNDS].every((n) => text.GAME_SOUNDS.includes(n)));
   assert.deepEqual(Object.keys(text.GAME_COLORS).sort(), ['Blue', 'Brown', 'Cyan', 'Green', 'Grey', 'Orange', 'Pink', 'Purple', 'Red', 'White', 'Yellow']);
-  assert.equal(Object.keys(text.MINIMAP_SHAPES).length, 12);
 });
 
 test('every color and shape used by the sample filter has a swatch and a symbol', () => {
@@ -145,9 +147,78 @@ test('every color and shape used by the sample filter has a swatch and a symbol'
     if (s.effect) assert.ok(text.GAME_COLORS[s.effect.color], s.effect.color);
     if (s.minimap) {
       assert.ok(text.GAME_COLORS[s.minimap.color], s.minimap.color);
-      assert.ok(text.MINIMAP_SHAPES[s.minimap.shape], s.minimap.shape);
+      assert.ok(SHAPE_PATHS[s.minimap.shape], s.minimap.shape);
     }
   }
+});
+
+// --- lootfilter-names ---
+
+const named = (type, tier, thresholds = []) => names.tierWords({ type, tier, thresholds });
+const details = (type, tier, thresholds) => names.tierDetails({ type, tier, thresholds }).map((w) => [w.key.replace('lf.d.', ''), ...Object.values(w.params ?? {})]);
+const at = (key, op, value) => ({ key, op, value });
+
+test('tier names in words: letters, amounts, numbers and known rules', () => {
+  assert.deepEqual(named('currency', 's'), { key: 'lf.n.letter', params: { n: 'S' } });
+  assert.deepEqual(named('currency', 'exhide'), { key: 'lf.n.rest' });
+  assert.deepEqual(named('uniques', 't2'), { key: 'lf.n.tier', params: { n: '2' } });
+  assert.deepEqual(named('rr', 't1_top'), { key: 'lf.n.tier', params: { n: '1' } });
+  assert.deepEqual(named('endgame->normalcraft->economy', 'group2t1'), { key: 'lf.n.tier', params: { n: '1' } });
+  assert.deepEqual(named('ut->rare', 'gear5a'), { key: 'lf.n.gearRank', params: { n: 'A' } });
+  assert.deepEqual(named('leveling->rare->armours', 'arev'), { key: 'lf.n.def.arev', params: { n: 'AREV' } });
+  assert.deepEqual(named('leveling->rare->weapons', 'onehandmaces'), { key: 'craft.class.One_Hand_Maces' });
+  assert.equal(named('endgame->conditionalhiders->rare', 'evhider').key, 'lf.n.def.ev');
+  assert.equal(named('conditionalhide', 'idhider').key, 'lf.n.identifiedRares');
+});
+
+test('amounts are read from the rule, not from the tier name', () => {
+  assert.deepEqual(named('gold', 'stack3', [at('StackSize', '>=', 7000)]), { key: 'lf.n.amount', params: { n: 7000 } });
+  assert.deepEqual(named('gold', 'stack3', [at('StackSize', '>', 499)]), { key: 'lf.n.amount', params: { n: 500 } });
+  assert.deepEqual(named('currency->splinter', 't5'), { key: 'lf.n.anyAmount' });
+});
+
+test('a tier the app does not know has no name in words', () => {
+  for (const [type, tier] of [['brand-new', 'x1'], ['currency', 't9'], ['__proto__', 'constructor'], ['', '']]) assert.equal(named(type, tier), null, `${type}|${tier}`);
+});
+
+test('details tell apart tiers with the same name', () => {
+  assert.deepEqual(details('rr', 't2_a1', [at('ItemLevel', '>=', 70), at('ItemLevel', '<=', 84)]), [['rare'], ['ilvlRange', 70, 84]]);
+  assert.deepEqual(details('rr->jewellery', 't1', [at('ItemLevel', '>=', 65)]), [['rare']]);
+  assert.deepEqual(details('ut->magic', 'gear5a', [at('UnidentifiedItemTier', '>=', 5), at('AreaLevel', '>=', 65)]), [['magic'], ['tierFrom', 5]]);
+  assert.deepEqual(details('gems->uncut', 'spirit19', [at('GemLevel', '=', 19)]), [['level', 19]]);
+  assert.deepEqual(details('gems->uncut', 'skillcampaign', [at('AreaLevel', '<=', 64)]), [['campaign']]);
+  assert.deepEqual(details('gems->uncut', 'otherskilleg', [at('AreaLevel', '>=', 65)]), [['endgame']]);
+  assert.deepEqual(details('leveling->magic->remaining', 'act2', [at('AreaLevel', '>=', 16), at('AreaLevel', '<=', 24)]), [['magic'], ['areaRange', 16, 24]]);
+  assert.deepEqual(details('leveling->progressivehide', 'normal1', [at('DropLevel', '<', 8), at('AreaLevel', '>=', 22)]), [['dropTo', 7], ['areaFrom', 22]]);
+  assert.deepEqual(details('endgame->salvagable', 'socketsothers', [at('Sockets', '>', 0), at('UnidentifiedItemTier', '<=', 2)]), [['normalMagic'], ['socketsFrom', 1]]);
+  assert.deepEqual(details('waystones', 'waystone_t15', [at('WaystoneTier', '=', 15)]), []);
+  assert.deepEqual(details('currency', 's', []), []);
+});
+
+test('a tier of the hiding list only says "hides" when it hides', () => {
+  const note = (visibility) => names.tierDetails({ type: 'hidelayer', tier: 'outdatedlevelflaska', thresholds: [], visibility }).map((w) => w.key);
+  assert.deepEqual(note('Hide'), ['lf.d.hides']);
+  assert.deepEqual(note('Show'), []);
+});
+
+test('every tier name and detail exists in both languages', () => {
+  const src = fs.readFileSync(path.join(root, 'renderer/src/web/lootfilter/lootfilter-names.ts'), 'utf8');
+  const keys = [...src.matchAll(/^ {2}\['[^']*', \/.+\/, '([^']+)'\],$/gm)].map((m) => m[1]);
+  const notes = [...src.matchAll(/^ {2}\['[^']+', '([a-z]\w*)'\],$/gm)].map((m) => m[1]);
+  assert.ok(keys.length > 100 && notes.length > 10, 'names not read from the source');
+  for (const k of keys) for (const x of k === 'def.*' ? ['ar', 'ev', 'es', 'arev', 'ares', 'eves'].map((d) => 'def.' + d) : [k]) hasKey('lf.n.' + x);
+  for (const k of notes) hasKey('lf.d.' + k);
+  for (const m of src.matchAll(/^ {2}\['\w+', '([A-Z]\w+)'\],$/gm)) hasKey('craft.class.' + m[1]);
+  for (const k of ['letter', 'amount', 'tier']) hasKey('lf.n.' + k);
+  for (const k of ['tier', 'level', 'ilvl']) for (const side of ['', 'From', 'Range']) hasKey(`lf.d.${k}${side}`);
+  for (const k of ['qualityFrom', 'socketsFrom', 'dropTo', 'campaign', 'endgame', 'areaTo', 'areaFrom', 'areaRange']) hasKey('lf.d.' + k);
+});
+
+test('sub list label: empty for a category with a single list and for unknown kinds', () => {
+  assert.equal(subLabelKey('currency'), '');
+  assert.equal(subLabelKey('gold'), '');
+  assert.equal(subLabelKey('rr'), 'lf.sub.gear');
+  assert.equal(subLabelKey('brand-new'), '');
 });
 
 // --- lootfilter-text: change and situation sentences ---
@@ -160,8 +231,9 @@ test('change sentences for every kind of change', () => {
   assert.deepEqual(d({ type: 'set-visibility', target, visibility: 'Minimal' }), { key: 'lf.chg.show', params: {} });
   assert.equal(d({ type: 'set-enabled', target, enabled: true }).key, 'lf.chg.on');
   assert.equal(d({ type: 'set-enabled', target, enabled: false }).key, 'lf.chg.off');
-  assert.deepEqual(d({ type: 'move-base', target, from: 't2', base: 'Chaos Orb' }), { key: 'lf.chg.move', params: { base: 'Chaos Orb', from: 't2' } });
-  assert.deepEqual(d({ type: 'remove-base', target, base: 'Orbe do Caos' }).params, { base: 'Orbe do Caos' });
+  assert.deepEqual(d({ type: 'move-base', target, from: 't2', base: 'Chaos Orb' }), { key: 'lf.saidMove', params: {} });
+  assert.equal(d({ type: 'remove-base', target, base: 'Orbe do Caos' }).key, 'lf.saidRemove');
+  assert.equal(d({ type: 'add-base', target, base: 'Orbe do Caos' }).key, 'lf.saidAdd');
   assert.deepEqual(d({ type: 'set-threshold', target, condition: 'StackSize', operator: '>=', value: 5 }), {
     key: 'lf.chg.threshold',
     params: { cond: 'StackSize', op: '>=', value: '5' },
@@ -488,6 +560,31 @@ test('custom sounds: files over 10 MB are refused without being read', () => {
 
 test('game sounds: only 1 to 16 are accepted, checked before the game folder is looked for', async () => {
   for (const id of [0, 17, -1, 1.5, '3', null, undefined, NaN]) assert.deepEqual(await sounds.gameSound(id), { error: 'invalid' }, String(id));
+});
+
+const listTier = (tier, bases, more = {}) => ({ ...fakeTier('cur', tier, 0), bases, exactBases: true, ...more });
+
+test('an item is only offered to tiers that are on, can be edited and list names', () => {
+  const from = listTier('a', ['Orb']);
+  const targets = (list, base = 'Orb') => list.filter((t) => items.takesItem(t, from, base)).map((t) => t.tier);
+  const all = [from, listTier('on', ['X']), listTier('off', ['X'], { enabled: false }), listTier('locked', ['X'], { editable: false }), listTier('rules', [])];
+  assert.deepEqual(targets(all), ['on']);
+  // Part of a name never matches in a tier of whole names.
+  assert.deepEqual(targets([listTier('exact', ['X']), listTier('part', ['Big '], { exactBases: false })], 'Omen '), ['part']);
+});
+
+test('an item the player took out can still be added again', () => {
+  const taken = { type: 'remove-base', target: { type: 'cur', tier: 'a' }, base: 'Gone Orb' };
+  const known = items.knownItems([listTier('a', ['Orb'])], [taken, { type: 'set-visibility', target: { type: 'cur', tier: 'a' }, visibility: 'Hide' }]);
+  assert.deepEqual([...known.get('cur')], ['Orb', 'Gone Orb']);
+});
+
+test('adding an item back undoes what the player did to it in that tier', () => {
+  const [a, b, c] = [listTier('a', ['X']), listTier('b', ['Orb']), listTier('c', ['Orb'])];
+  const holder = (intents) => items.holderFor(a, 'Orb', [a, b, c], intents)?.tier ?? null;
+  assert.equal(holder([]), 'b');
+  assert.equal(holder([{ type: 'remove-base', target: { type: 'cur', tier: 'a' }, base: 'Orb' }]), null);
+  assert.equal(holder([{ type: 'move-base', target: { type: 'cur', tier: 'c' }, from: 'a', base: 'Orb' }]), 'c');
 });
 
 await Promise.all(pending);

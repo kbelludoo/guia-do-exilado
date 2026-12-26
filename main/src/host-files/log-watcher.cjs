@@ -2,6 +2,7 @@
 // Only reads the Client.txt the game writes to disk; no interaction with the game process.
 const fs = require('node:fs');
 const { StringDecoder } = require('node:string_decoder');
+const { parseWhisperLine } = require('../trade/whisper-parse.cjs');
 
 const BACKSCAN_BYTES = 3 * 1024 * 1024;
 const POLL_MS = 500;
@@ -28,6 +29,8 @@ const RE_LEVEL = new RegExp(`^[^\\]]*\\] : (.+?) \\(([^)]+)\\)(?:${LEVEL_TAILS.j
 const RE_DEATH = /^[^\]]*\] : ([^\s:]+) (?:has been slain|has committed suicide|morreu)\.?$/;
 const RE_LOGIN = /\] connected to [^ ]*\.login\.|^[\d/: ]*\*{5} LOG FILE OPENING/i;
 const RE_TIME = /^(\d{4}\/\d{2}\/\d{2} \d{2}:\d{2}:\d{2})/;
+// Area done loading; "(null)" and "(unknown)" show up between areas and at the login screen.
+const RE_SCENE = /^[^\]]*\] \[SCENE\] Set Source \[(?!\(null\)\]|\(unknown\)\])([^\]]+)\]/;
 
 // Bugged area IDs in PoE2.
 const BUGGED_IDS = { c_g2_9_2_: 'c_g2_9_2', c_g3_16_: 'c_g3_16' };
@@ -47,8 +50,12 @@ function parseLine(line) {
     const level = Number(m.slice(3).find((g) => g != null));
     return { type: 'level', character: m[1].trim(), className: m[2].trim(), level, time };
   }
+  m = RE_SCENE.exec(line);
+  if (m) return { type: 'scene', name: m[1].trim(), time };
   m = RE_DEATH.exec(line);
   if (m) return { type: 'death', character: m[1].trim(), time };
+  const whisper = parseWhisperLine(line);
+  if (whisper) return { type: 'whisper', ...whisper, time };
   if (RE_LOGIN.test(line)) return { type: 'login', time };
   return null;
 }

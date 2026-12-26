@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, Injector, afterNextRender, computed, inject, signal, viewChild } from '@angular/core';
 import { TPipe } from '../i18n/i18n';
+import { BusyDirective } from '../ui/busy.directive';
 import { IconComponent } from '../ui/icon.component';
 import { CastlesConquestsComponent } from './castles-conquests.component';
 import { CastlesDetailComponent } from './castles-detail.component';
@@ -18,6 +19,7 @@ import { CastlesService } from './castles.service';
 @Component({
   selector: 'app-castles',
   imports: [
+    BusyDirective,
     TPipe,
     IconComponent,
     CastlesHeroComponent,

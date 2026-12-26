@@ -30,8 +30,6 @@ export function blockText(b: HelpBlock): string {
       return b.items.join(' ');
     case 'keys':
       return b.rows.map((r) => r.text).join(' ');
-    case 'faq':
-      return b.items.map((i) => i.q + ' ' + i.a).join(' ');
     case 'demo':
       return b.caption;
     default:

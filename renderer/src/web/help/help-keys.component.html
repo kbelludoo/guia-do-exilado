@@ -1,0 +1,53 @@
+<div class="head">
+  <h2>{{ 'help.top' | t }}</h2>
+  <small>{{ 'help.keys.hint' | t }}</small>
+  <button type="button" class="btn small" [class.confirm]="confirmReset()" (click)="restoreAll()">{{ (confirmReset() ? 'help.resetAllSure' : 'help.resetAll') | t }}</button>
+</div>
+<app-help-top-keys />
+
+<div class="cols">
+  @for (col of keys.columns; track $index) {
+    <div class="col">
+      @for (g of col; track g.id) {
+        <section class="card panel">
+          <header>
+            <h3>{{ 'help.mo.' + g.id | t }}</h3>
+            @if (g.single) {
+              <small>{{ 'help.mo.single' | t }}</small>
+            }
+          </header>
+          <div class="zebra">
+            @for (row of g.rows; track row.label) {
+              @let off = isOff(row);
+              @let problem = keys.problem(row.keys);
+              <div class="row" [class.off]="off">
+                <div class="name">
+                  <span>{{ row.label | t }}</span>
+                  @if (off) {
+                    <small class="tag">{{ 'help.off' | t }}</small>
+                  }
+                  @if (problem) {
+                    <small class="warn">{{ problem | t }}</small>
+                  }
+                  @if (keys.moved().ids === row.keys) {
+                    @for (m of keys.moved().texts; track m) {
+                      <small class="moved" role="status">{{ m }}</small>
+                    }
+                  }
+                </div>
+                @if (keys.changed(row.keys)) {
+                  <button type="button" class="reset" (click)="keys.restore(row.keys)" [title]="'help.resetOne' | t" [attr.aria-label]="'help.resetOne' | t"><app-icon name="undo" [size]="15" /></button>
+                }
+                <div class="fields" [class.pair]="row.keys.length > 1">
+                  @for (id of row.keys; track id) {
+                    <app-hotkey-field [attr.data-hk]="id" [name]="id" [single]="!!g.single" [compact]="row.keys.length > 1" [label]="'help.hk.' + id | t" />
+                  }
+                </div>
+              </div>
+            }
+          </div>
+        </section>
+      }
+    </div>
+  }
+</div>

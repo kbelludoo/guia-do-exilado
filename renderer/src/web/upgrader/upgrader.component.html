@@ -1,0 +1,85 @@
+<ng-template #tools>
+  <div class="tools">
+    <app-pob-status />
+    <button type="button" class="link-btn" (click)="popup.set('help')"><app-icon name="help" [size]="15" /> {{ 'pob.nav.help' | t }}</button>
+  </div>
+</ng-template>
+
+@if (!pob.activeProfile()) {
+  <ng-container [ngTemplateOutlet]="tools" />
+}
+
+@if (pob.error()) {
+  <p class="error" role="alert">
+    <span [title]="pob.errorDetail()">{{ pob.error() }}</span>
+    @if (pob.activeProfile() && !pob.loadedBuild()) {
+      <button type="button" class="link-btn" [disabled]="pob.busy()" [appBusy]="pob.busy()" (click)="pob.loadActiveProfile()">{{ 'upg.retry' | t }}</button>
+    }
+    <button type="button" class="link-btn" (click)="pob.clearError()">{{ 'widget.close' | t }}</button>
+  </p>
+}
+
+@if (pob.activeProfile()) {
+  <app-upgrader-hero (update)="popup.set('update')" />
+
+  <div class="nav">
+    <nav class="tabs-line" appSlideInd=".on">
+      @for (v of tabs; track v) {
+        <button type="button" [class.on]="tab() === v" [attr.aria-current]="tab() === v ? 'page' : null" (click)="show(v)">{{ 'upg.tab.' + v | t }}</button>
+      }
+    </nav>
+    <ng-container [ngTemplateOutlet]="tools" />
+    <div class="seg" role="group" [attr.aria-label]="'pob.presets.context' | t">
+      <button type="button" [class.on]="context() === 'MAP'" [attr.aria-pressed]="context() === 'MAP'" [disabled]="pob.busy()" [appBusy]="pob.busy()" (click)="pob.updatePreset({ context: 'MAP' })">{{ 'pob.presets.map' | t }}</button>
+      <button type="button" [class.on]="context() === 'BOSS'" [attr.aria-pressed]="context() === 'BOSS'" [disabled]="pob.busy()" [appBusy]="pob.busy()" (click)="pob.updatePreset({ context: 'BOSS' })">{{ 'pob.presets.boss' | t }}</button>
+    </div>
+  </div>
+
+  @if (skill.mute()) {
+    <app-skill-choice />
+  }
+
+  @if (tab() === 'gear') {
+    <div class="tri">
+      <app-upgrader-sheet class="card" />
+      <section class="card">
+        <header>
+          <h3>{{ 'upg.gear' | t }}</h3>
+          <small>{{ 'upg.gear.hint' | t }}</small>
+        </header>
+        <app-gear-doll />
+      </section>
+      <app-gear-panel class="card" (find)="find()" (test)="testCopied()" (linkSearch)="findByLink()" />
+    </div>
+  } @else if (tab() === 'upgrade') {
+    <app-search-tab (testItem)="testListing($event)" />
+  }
+  <!-- Kept alive while hidden, so the comparison on screen stays. -->
+  <app-compare-tab [hidden]="tab() !== 'compare'" (better)="findBetter($event)" />
+} @else {
+  <section class="card first">
+    <app-icon name="hood" [size]="44" [stroke]="1.3" />
+    <h2>{{ 'upg.first' | t }}</h2>
+    <ol>
+      @for (n of [1, 2, 3]; track n) {
+        <li><b>{{ n }}</b>{{ 'upg.first.' + n | t }}</li>
+      }
+    </ol>
+    @if (search.itemNotice()) {
+      <p class="note" role="status">{{ search.itemNotice() }}</p>
+    }
+    <app-character-paste />
+  </section>
+}
+
+@if (popup() === 'update') {
+  <app-modal [heading]="'upg.update' | t" width="34rem" initialFocus="textarea" (closed)="popup.set(null)">
+    <app-character-paste [rows]="5" (saved)="popup.set(null)">
+      <button type="button" class="btn ghost" (click)="popup.set(null)">{{ 'upg.cancel' | t }}</button>
+    </app-character-paste>
+  </app-modal>
+} @else if (popup() === 'help') {
+  <app-modal [heading]="'pob.nav.help' | t" (closed)="popup.set(null)">
+    <app-pob-help />
+  </app-modal>
+}

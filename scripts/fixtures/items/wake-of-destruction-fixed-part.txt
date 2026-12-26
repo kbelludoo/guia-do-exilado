@@ -1,0 +1,23 @@
+Item Class: Boots
+Rarity: Unique
+Wake of Destruction
+Secured Leggings
+--------
+Armour: 57 (augmented)
+Energy Shield: 21 (augmented)
+--------
+Requires: Level 16, 14 Str, 14 Int
+--------
+Item Level: 67
+--------
+{ Unique Modifier — Speed }
+10% increased Movement Speed
+{ Unique Modifier — Armour, Energy Shield }
+39(30-60)% increased Armour and Energy Shield
+{ Unique Modifier — Damage, Elemental, Lightning, Attack }
+Adds 1 to 30(30-50) Lightning damage to Attacks
+{ Unique Modifier — Elemental, Lightning, Ailment }
+Drop Shocked Ground while moving, lasting 8 seconds — Unscalable Value
+--------
+Tempest's power given form,
+Flee before the walking storm.

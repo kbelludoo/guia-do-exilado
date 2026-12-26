@@ -1,7 +1,7 @@
 // No request is made here: the site reads the query from the URL. Tests: npm run test:trade.
 
 export { TRADE_SEARCH_BASE } from '../background/trade-site';
-import { TRADE_SEARCH_BASE } from '../background/trade-site';
+import { tradeSearchUrl } from '../background/trade-link';
 export const DELIRIOUS_STAT = 'enchant.stat_1715784068';
 export const TIER_MIN = 1;
 export const TIER_MAX = 16;
@@ -42,6 +42,13 @@ type StatGroup = { type: 'and' | 'not' | 'count'; value?: { min: number }; filte
 const positive = (n: number | undefined): n is number => typeof n === 'number' && Number.isFinite(n) && n > 0;
 const nonNegative = (n: number | undefined): n is number => typeof n === 'number' && Number.isFinite(n) && n >= 0;
 const unique = (ids: string[] | undefined) => [...new Set((ids ?? []).filter(Boolean))];
+
+// The site always requires every property minimum, so "any one of them" can only send one: the most wanted, then list order.
+export function tradeProps(props: readonly { id: string; stars: number }[], all: boolean): string[] {
+  if (all) return props.map((p) => p.id);
+  const top = Math.max(0, ...props.map((p) => p.stars));
+  return props.filter((p) => p.stars === top).slice(0, 1).map((p) => p.id);
+}
 
 export function buildWaystoneTradeQuery(o: WaystoneTradeOptions = {}): Record<string, unknown> {
   const filters: Record<string, unknown> = {};
@@ -96,8 +103,7 @@ export function buildWaystoneTradeQuery(o: WaystoneTradeOptions = {}): Record<st
 }
 
 export function buildWaystoneTradeUrl(league: string, o: WaystoneTradeOptions = {}): string {
-  const q = JSON.stringify(buildWaystoneTradeQuery(o));
-  return TRADE_SEARCH_BASE + encodeURIComponent(league.trim() || 'Standard') + '?q=' + encodeURIComponent(q);
+  return tradeSearchUrl(league, buildWaystoneTradeQuery(o));
 }
 
 export function statKey(text: string): string {
@@ -209,10 +215,13 @@ export function matchWaystoneStats(defs: WaystoneModDef[], groups: TradeStatGrou
   return { ids, missing };
 }
 
-// Wanted: first line of the first variant (so all/any count modifiers, not lines). Unwanted: every line of every variant.
+// Wanted: first line of the first variant (so all/any count modifiers, not lines).
+// Unwanted: every line of every variant, except lines another modifier also has (304 ends with 302's "additional Abysses").
 export function tradeIdsFor(modIds: string[], match: WaystoneStatMatch, kind: 'want' | 'avoid'): { ids: string[]; missing: string[] } {
   const ids: string[] = [];
   const missing: string[] = [];
+  const owners = new Map<string, Set<string>>();
+  for (const [mod, variants] of match.ids) for (const stat of variants.flat()) owners.set(stat, (owners.get(stat) ?? new Set()).add(mod));
   for (const id of modIds) {
     const v = match.ids.get(id);
     if (!v) {
@@ -220,7 +229,11 @@ export function tradeIdsFor(modIds: string[], match: WaystoneStatMatch, kind: 'w
       continue;
     }
     if (kind === 'want') ids.push(v[0][0]);
-    else ids.push(...v.flat());
+    else
+      for (const lines of v) {
+        const own = lines.filter((stat) => owners.get(stat)?.size === 1);
+        ids.push(...(own.length ? own : lines));
+      }
   }
   return { ids: [...new Set(ids)], missing };
 }

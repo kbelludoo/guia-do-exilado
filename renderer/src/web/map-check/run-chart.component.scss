@@ -1,0 +1,16 @@
+@use '../ui/spark' as spark;
+
+:host {
+  display: block;
+  @include spark.chart;
+}
+
+.death {
+  position: absolute;
+  width: 8px;
+  height: 8px;
+  margin: -4px 0 0 -4px;
+  border-radius: 50%;
+  background: var(--danger);
+  box-shadow: 0 0 8px rgba(236, 106, 90, 0.7);
+}

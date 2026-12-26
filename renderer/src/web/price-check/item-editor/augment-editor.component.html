@@ -1,7 +1,7 @@
 @if (state.plan(); as p) {
-  @if (p.augCategory && p.sockets.empty > 0) {
+  @if (p.augCategory && state.emptySockets() > 0) {
     <div class="aug" (appClickOutside)="state.augOpen.set(false)">
-      <button class="tg" [class.on]="state.augOpen() || state.augPicked()" (click)="toggleAug()">{{ 'price.aug' | t: { n: p.sockets.empty } }}{{ state.augPicked() ? ': ' + state.augPicked() : '' }}</button>
+      <button class="tg" [class.on]="state.augOpen() || state.augPicked()" (click)="toggleAug()">{{ (state.emptySockets() === 1 ? 'price.aug.one' : 'price.aug') | t: { n: state.emptySockets() } }}{{ state.augPicked() ? ': ' + (state.augPicked() | game) : '' }}</button>
       @if (state.augOpen()) {
         <div class="aug-p">
           <div class="aug-bar">

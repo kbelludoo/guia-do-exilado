@@ -9,7 +9,7 @@ const KEYWORDS: [RegExp, string][] = [
   [/^checkpoints?$/i, 'checkpoint'],
   [/^(entrada|entrance)$/i, 'entrance'],
   [/^arena$/i, 'arena'],
-  [/^(Renly|Una|Leitis|Finn|Zarka|Asala|Alva|Oswald|Dannig|Servi|Shambrin|Halani|Sekhema|Rhodri|Tujen|Hilda|Doryani)$/, 'npc'],
+  [/^(Renly|Una|Leitis|Finn|Zarka|Asala|Alva|Oswald|Dannig|Servi|Shambrin|Halani|Rhodri|Tujen|Hilda|Doryani)$/, 'npc'],
 ];
 
 // The game art has empty margins.

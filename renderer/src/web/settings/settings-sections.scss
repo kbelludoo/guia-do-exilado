@@ -26,11 +26,10 @@ select.file {
 }
 
 .ov-block {
-  margin-top: var(--space-md);
+  margin-top: var(--space-sm);
   border: 1px solid var(--glass-line);
   border-radius: 14px;
   background: var(--glass);
-  box-shadow: inset 0 1px 0 rgba(255, 240, 220, 0.04), 0 10px 28px rgba(0, 0, 0, 0.25);
   overflow: hidden;
   transition: border-color var(--dur);
   &.open {
@@ -46,7 +45,7 @@ select.file {
   align-items: center;
   gap: var(--space-md);
   width: 100%;
-  padding: var(--space-md) var(--space-md);
+  padding: 11px var(--space-md);
   border: none;
   background: none;
   color: inherit;
@@ -205,6 +204,11 @@ select.file {
   .link-btn.end {
     align-self: flex-end;
   }
+}
+
+.set-head + .callout,
+.set-head + .cm-hero {
+  margin-top: var(--space-md);
 }
 
 .callout {

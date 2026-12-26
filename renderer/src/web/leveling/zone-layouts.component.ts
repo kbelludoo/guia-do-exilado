@@ -4,17 +4,18 @@ import { ConfigService } from '../background/config.service';
 import type { LayoutArea } from '../background/models';
 import { DataService } from '../background/data.service';
 import { TPipe } from '../i18n/i18n';
-import { OverlayTopbarComponent } from '../ui/overlay-topbar.component';
+import { IconComponent } from '../ui/icon.component';
+import { OverlayHeroComponent } from '../ui/overlay-hero.component';
 import { normalizeAreaId } from './zone-layouts';
 import { ZoneLayoutsViewComponent } from './zone-layouts-view.component';
 
 // Nothing is read from the screen.
 @Component({
   selector: 'app-zone-layouts',
-  imports: [TPipe, OverlayTopbarComponent, ZoneLayoutsViewComponent],
+  imports: [TPipe, IconComponent, OverlayHeroComponent, ZoneLayoutsViewComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './zone-layouts.component.html',
-  styleUrls: ['../tools/widgets.scss', './zone-layouts.component.scss'],
+  styleUrl: './zone-layouts.component.scss',
 })
 export class ZoneLayoutsComponent implements AfterViewInit, OnDestroy {
   private host = inject(ElementRef<HTMLElement>);
@@ -24,7 +25,7 @@ export class ZoneLayoutsComponent implements AfterViewInit, OnDestroy {
   // Changes right away on click, then follows the saved value.
   protected readonly pinned = linkedSignal(() => this.cfg.config().layouts?.pinned === true);
   protected readonly area = signal<LayoutArea | null>(null);
-  private readonly view = viewChild(ZoneLayoutsViewComponent);
+  protected readonly view = viewChild(ZoneLayoutsViewComponent);
 
   protected readonly areaId = computed(() => normalizeAreaId(this.area()?.areaId));
   protected readonly areaName = computed(() => (this.areaId() && this.data.loaded() ? this.data.areaName(this.areaId()) : ''));

@@ -1,15 +1,17 @@
-<div class="zl card" [class.pinned]="pinned()">
-  <app-overlay-topbar
-    icon="map"
-    [title]="areaName() || ('zl.title' | t)"
-    [pinned]="pinned()"
-    [backLabel]="canGoBack() ? 'zl.back' : ''"
-    (back)="back()"
-    (pinChange)="setPinned($event)"
-    (closed)="close()"
-    (dragStart)="dragStart()"
-    (dragEnd)="dragEnd()"
-  />
+<div class="zl">
+  <app-overlay-hero [pinned]="pinned()" (pinChange)="setPinned($event)" (closed)="close()" (dragStart)="dragStart()" (dragEnd)="dragEnd()">
+    <div class="ttl">
+      @if (canGoBack()) {
+        <button class="back" (click)="back()" [title]="'zl.back' | t" [attr.aria-label]="'zl.back' | t">
+          <app-icon name="chevronLeft" [size]="15" [stroke]="2.4" />
+        </button>
+      }
+      <span class="name">{{ areaName() || ('zl.title' | t) }}</span>
+    </div>
+    @if (view()?.pickable()) {
+      <div class="hint">{{ 'zl.pick' | t }}</div>
+    }
+  </app-overlay-hero>
 
   @if (!area()) {
     <p class="msg">{{ 'zl.noArea' | t }}</p>

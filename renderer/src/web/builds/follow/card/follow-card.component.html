@@ -1,167 +1,102 @@
-<div class="fc card" [class.pinned]="pinned()">
-  <app-overlay-topbar
-    icon="swords"
-    [title]="build() ? ('followCard.title' | t: { name: build()!.name }) : ('followCard.titleEmpty' | t)"
+<div class="fc">
+  <app-overlay-hero
+    [picture]="picture()"
     [pinned]="pinned()"
     (pinChange)="setPinned($event)"
     (closed)="close()"
     (dragStart)="dragStart()"
     (dragEnd)="dragEnd()"
-  />
+  >
+    <div class="kick">{{ build() ? build()!.name : ('followCard.titleEmpty' | t) }}</div>
+    @if (stage(); as s) {
+      <div class="ttl" [title]="s.title">{{ s.title || ('follow.stage.n' | t: { n: index() + 1 }) }}</div>
+      <div class="sub">
+        @if (start() != null) {
+          <span>{{ (end() != null ? 'followCard.range' : 'followCard.from') | t: { from: start()!, to: end() ?? '' } }}</span>
+        }
+        @if (level() != null) {
+          <span class="you">{{ 'followCard.yourLevel' | t: { n: level()! } }}</span>
+        }
+      </div>
+    }
+  </app-overlay-hero>
 
   @if (!build() || !stage()) {
     <p class="msg">{{ (build() ? 'followCard.noStages' : 'followCard.empty') | t }}</p>
   } @else {
-    <div class="stage">
-      <span class="nav" [class.off]="index() === 0" [title]="'followCard.prev' | t"><kbd>Q</kbd></span>
-      <div class="st">
-        <div class="st-name">
-          {{ stage()!.title || ('follow.stage.n' | t: { n: index() + 1 }) }}
-          @if (here()) {
-            <span class="now">{{ 'followCard.here' | t }}</span>
+    @if (steps().length > 1) {
+      <div class="steps" [class.bare]="!named()" [class.many]="steps().length > maxBigDots">
+        <kbd [class.off]="index() === 0" [title]="'followCard.prev' | t">Q</kbd>
+        <ol>
+          @for (s of steps(); track $index) {
+            <li [class.reached]="s.reached" [class.now]="$index === index()" [title]="s.title" [style.--fill.%]="s.fill * 100">
+              <i></i>
+              @if (named()) {
+                <span>{{ s.label || ('follow.stage.n' | t: { n: $index + 1 }) }}</span>
+              }
+            </li>
           }
-        </div>
-        <div class="st-sub">
-          @if (start() != null) {
-            <span>{{ (end() != null ? 'followCard.range' : 'followCard.from') | t: { from: start()!, to: end() ?? '' } }}</span>
-          }
-          <span>{{ 'followCard.stageOf' | t: { n: index() + 1, total: stages().length } }}</span>
-          @if (level() != null) {
-            <span>{{ 'followCard.yourLevel' | t: { n: level()! } }}</span>
-          }
-        </div>
+        </ol>
+        <kbd [class.off]="index() >= stages().length - 1" [title]="'followCard.next' | t">E</kbd>
       </div>
-      <span class="nav" [class.off]="index() >= stages().length - 1" [title]="'followCard.next' | t"><kbd>E</kbd></span>
-    </div>
-    @if (progress() != null) {
-      <div class="prog"><span [style.width.%]="progress()! * 100"></span></div>
     }
 
     <div class="fc-body" (scroll)="hideTip()">
-      <div>
-        <div class="lbl">
-          {{ 'followCard.gems' | t }}
-          <small>{{ 'followCard.groups' | t: { n: groups().length } }}</small>
-        </div>
-        @if (allOfType().length) {
-          <div class="all">
-            @for (s of allOfType(); track s.type) {
-              @for (q of s.searches; track $index) {
-                <button
-                  class="all-btn"
-                  [title]="(s.type === 'skill' ? 'followCard.searchSkills' : 'followCard.searchSupports') | t"
-                  (click)="copyType(s, $index)"
-                >
-                  <app-icon name="search" [size]="14" [stroke]="2" />
-                  {{ (s.type === 'skill' ? 'followCard.allSkills' : 'followCard.allSupports') | t }}
-                  @if (s.split) {
-                    <span class="chip">{{ $index + 1 }}</span>
-                  } @else {
-                    <span class="chip">{{ s.count }}</span>
-                  }
-                </button>
-              }
-            }
-          </div>
-          @if (anySplit()) {
-            <p class="info"><app-icon name="info" [size]="13" [stroke]="2" />{{ 'gemsov.splitShort' | t }}</p>
-          }
-        }
+      <div class="chains">
         @for (g of groups(); track g.key) {
-          <div class="group" [class.off]="!g.enabled">
-            <div class="g-top" [class]="g.head?.color ?? 'white'">
-              @if (g.head; as h) {
-                <button class="g-head" [class]="h.color" [title]="'followCard.copy' | t" (click)="copy(h)">
-                  <span class="pic lg">
-                    @if (h.icon) {
-                      <img [src]="h.icon" alt="" draggable="false" />
-                    }
-                  </span>
-                  <span class="nm">{{ h.name }}</span>
-                  @if (h.isNew) {
-                    <span class="new">{{ 'followCard.new' | t }}</span>
-                  }
-                </button>
-              } @else {
-                <span class="g-title">{{ 'gemsov.group' | t }}</span>
-              }
-              @for (q of g.searches; track $index) {
-                <button class="find" [title]="'followCard.searchGroup' | t" [attr.aria-label]="'followCard.searchGroup' | t" (click)="copyGroup(g, $index)">
-                  <app-icon name="search" [size]="15" [stroke]="2" />
-                  @if (g.split) {
-                    <span class="part">{{ $index + 1 }}</span>
-                  }
-                </button>
-              }
-            </div>
-            @if (g.rest.length) {
-              <div class="rest">
-                @for (x of g.rest; track x.key) {
-                  <button class="gem" [class]="x.color" [title]="'followCard.copy' | t" (click)="copy(x)">
-                    <span class="pic">
-                      @if (x.icon) {
-                        <img [src]="x.icon" alt="" draggable="false" />
-                      }
-                    </span>
-                    <span class="nm">{{ x.name }}</span>
-                    @if (x.isNew) {
-                      <span class="new">{{ 'followCard.new' | t }}</span>
-                    }
-                  </button>
-                }
-              </div>
-            }
-            @if (g.split) {
-              <p class="g-note">{{ 'gemsov.split' | t: { n: g.searches.length } }}</p>
-            }
-            @if (g.tooLong) {
-              <p class="g-note">{{ 'gemsov.tooLong' | t }}</p>
-            }
-          </div>
+          <app-gem-chain [class.off]="!g.enabled" [group]="g" [title]="'gemsov.group' | t" [gemTip]="'followCard.copy' | t" [groupTip]="'followCard.searchGroup' | t" (gem)="copy($event)" (find)="copyGroup(g, $event)" />
         } @empty {
           <p class="none">{{ 'followCard.noGems' | t }}</p>
         }
-        @if (removed().length) {
-          <p class="gone">{{ 'followCard.removed' | t: { names: removed().join(', ') } }}</p>
-        }
       </div>
-
-      @if (points() || items().length) {
-        <div class="row2" [class.one]="!points() || !items().length">
-          @if (points(); as p) {
-            <div class="mini">
-              <div class="lbl">{{ 'followCard.tree' | t }}</div>
-              @if (p.first) {
-                <div class="big">
-                  <b>{{ p.total }}</b> {{ 'followCard.points' | t }}
-                </div>
-              } @else {
-                <div class="big">
-                  <b>+{{ p.added }}</b> {{ 'followCard.points' | t }}
-                </div>
-              }
-              <div class="small">{{ 'followCard.treeHint' | t: { total: p.total, key: keys().tree } }}</div>
-            </div>
+      @if (removed().length) {
+        <p class="gone">{{ 'followCard.removed' | t: { names: removed().join(', ') } }}</p>
+      }
+      @if (allOfType().length) {
+        <div class="all">
+          @for (s of allOfType(); track s.type) {
+            @for (q of s.searches; track $index) {
+              <button class="btn" [title]="(s.type === 'skill' ? 'followCard.searchSkills' : 'followCard.searchSupports') | t" (click)="copyType(s, $index)">
+                <app-icon name="search" [size]="14" [stroke]="2" />
+                {{ (s.type === 'skill' ? 'followCard.allSkills' : 'followCard.allSupports') | t }}
+                <span class="n">{{ s.split ? $index + 1 + '/' + s.searches.length : s.count }}</span>
+              </button>
+            }
           }
-          @if (items().length) {
-            <div class="mini">
-              <div class="lbl">{{ 'followCard.items' | t }}</div>
-              @for (it of items(); track $index) {
-                <div class="item" tabindex="0" role="button" (mouseenter)="showTip(it, $event)" (mouseleave)="hideTip()" (focus)="showTip(it, $event)" (blur)="hideTip()" (click)="searchItem(it)" (keydown.enter)="searchItem(it)" (keydown.space)="searchItem(it); $event.preventDefault()">
-                  <span class="sl">{{ slotKey(it) | t }}</span>
-                  <span class="in" [class]="rarityClass(it)">{{ itemName(it) }}</span>
-                </div>
-              }
+        </div>
+        @if (anySplit()) {
+          <p class="gone">{{ 'gemsov.splitShort' | t }}</p>
+        }
+      }
+
+      @if (items().length) {
+        <div class="items">
+          @for (it of items(); track $index) {
+            <div class="item" tabindex="0" role="button" (mouseenter)="showTip(it, $event)" (mouseleave)="hideTip()" (focus)="showTip(it, $event)" (blur)="hideTip()" (click)="searchItem(it)" (keydown.enter)="searchItem(it)" (keydown.space)="searchItem(it); $event.preventDefault()">
+              <span class="box">
+                @if (art.itemIcon(it); as src) {
+                  <img [src]="src" alt="" draggable="false" />
+                } @else {
+                  <small>{{ slotKey(it) | t }}</small>
+                }
+              </span>
+              <span class="in" [class]="rarityClass(it)">{{ itemName(it) }}</span>
             </div>
           }
         </div>
       }
-
-      @if (notes()) {
-        <div>
-          <div class="lbl">{{ 'followCard.notes' | t }}</div>
-          <div class="note">{{ notes() }}</div>
+      @if (points(); as p) {
+        <div class="tree">
+          <app-icon name="compass" [size]="18" [stroke]="2" />
+          <span><b>{{ p.first ? p.total : '+' + p.added }} {{ ((p.first ? p.total : p.added) === 1 ? 'followCard.points1' : 'followCard.points') | t }}</b> {{ 'followCard.onTree' | t }}</span>
+          @if (!p.first) {
+            <span class="tot">{{ 'followCard.treeTotal' | t: { total: p.total } }}</span>
+          }
+          <kbd>{{ keys().tree }}</kbd>
         </div>
+      }
+      @if (notes()) {
+        <div class="note">{{ notes() }}</div>
       }
     </div>
 
@@ -173,22 +108,20 @@
 
     @if (next(); as n) {
       <div class="next">
-        <span class="pic lg" [class]="n.skill?.color ?? 'white'">
-          @if (n.skill?.icon) {
-            <img [src]="n.skill!.icon" alt="" draggable="false" />
-          }
-        </span>
-        <div class="nx">
-          <div class="t">{{ n.level != null ? ('followCard.nextAt' | t: { n: n.level }) : ('followCard.nextStage' | t: { title: n.title }) }}</div>
-          <div class="d">
+        @if (n.skill?.icon) {
+          <img [src]="n.skill!.icon" alt="" draggable="false" />
+        }
+        <div>
+          <div class="when">{{ n.level != null ? ('followCard.nextAt' | t: { n: n.level }) : ('followCard.nextStage' | t: { title: n.title }) }}</div>
+          <div class="what">
             @if (n.skill) {
-              <span>{{ 'followCard.nextSkill' | t }} <span class="gname" [class]="n.skill.color">{{ n.skill.name }}</span></span>
+              <span class="gname" [class]="n.skill.color">{{ n.skill.name }}</span>
             }
             @if (n.otherGems > 0) {
-              <span>{{ 'followCard.nextGems' | t: { n: n.otherGems } }}</span>
+              <span>{{ (n.otherGems === 1 ? 'followCard.nextGems1' : 'followCard.nextGems') | t: { n: n.otherGems } }}</span>
             }
             @if (n.points > 0) {
-              <span>{{ 'followCard.nextPoints' | t: { n: n.points } }}</span>
+              <span>{{ (n.points === 1 ? 'followCard.nextPoints1' : 'followCard.nextPoints') | t: { n: n.points } }}</span>
             }
             @if (!n.skill && n.otherGems <= 0 && n.points <= 0) {
               <span>{{ n.title }}</span>
@@ -199,16 +132,9 @@
     }
   }
 
-  <div class="hint">
-    @if (copied()) {
-      {{ copied() }}
-    } @else if (searchFail()) {
-      {{ 'follow.items.searchFail' | t }}
-    } @else if (stage()) {
-      <kbd class="k">{{ keys().open }}</kbd> {{ 'followCard.hintOpen' | t }} · <kbd class="k">Q</kbd> <kbd class="k">E</kbd>
-      {{ 'followCard.hintStages' | t }} · {{ 'followCard.hintCopy' | t }}
-    } @else {
-      <kbd class="k">{{ keys().open }}</kbd> {{ 'followCard.hintOpen' | t }}
-    }
-  </div>
+  @if (copied()) {
+    <div class="toast" role="status">{{ copied() }}</div>
+  } @else if (searchFail()) {
+    <div class="toast" role="alert">{{ 'follow.items.searchFail' | t }}</div>
+  }
 </div>

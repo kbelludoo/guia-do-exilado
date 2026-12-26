@@ -1,0 +1,14 @@
+<div class="medal">
+  <span class="art">
+    @if (image() && !broken()) {
+      <img [src]="image()" alt="" [class.tall]="tall()" [class.fill]="isGem()" (load)="tall.set(isTall($event))" (error)="broken.set(true)" />
+    } @else {
+      <app-icon name="gem" [size]="34" />
+    }
+  </span>
+  @if (plate()) {
+    <span class="plate">{{ plate() }}</span>
+  }
+</div>
+<div class="kicker">{{ kicker() }}</div>
+<ng-content />

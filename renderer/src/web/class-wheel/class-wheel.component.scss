@@ -1,0 +1,152 @@
+// ---------- result and options ----------
+.res {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  height: 208px;
+  padding: 14px 18px;
+  strong {
+    color: var(--title);
+    font-family: var(--font-title);
+    font-size: var(--fs-2xl);
+    line-height: 1.15;
+  }
+  small {
+    color: var(--text-2);
+  }
+  p {
+    margin: auto;
+    color: var(--muted);
+    text-align: center;
+  }
+  &.art {
+    border-color: rgba(201, 138, 82, 0.45);
+    // Larger than the card: the art fades out at its corners.
+    background-size: cover, 130%;
+    text-shadow: 0 1px 6px #000;
+  }
+}
+
+.pulse {
+  margin: auto;
+  animation: ui-glow 1.6s ease-in-out infinite;
+}
+
+.spin {
+  justify-content: center;
+  height: 48px;
+  font-family: var(--font-title);
+  font-size: var(--fs-lg);
+  &[aria-disabled='true'] {
+    opacity: 0.6;
+    cursor: default;
+  }
+}
+
+.elim {
+  margin-top: 12px;
+  cursor: pointer;
+}
+
+.out {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 14px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  li {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    color: var(--text-2);
+  }
+  img {
+    width: 34px;
+    height: 34px;
+    border: 1px solid var(--copper-dim);
+    border-radius: 50%;
+    object-fit: cover;
+  }
+}
+
+// ---------- the wheel ----------
+.stage {
+  display: grid;
+  place-items: center;
+  padding: 22px;
+  // The turning drawing is a square: its empty corners would bring a scrollbar in and out.
+  overflow: clip;
+}
+
+// Never taller than the window.
+.wrap {
+  position: relative;
+  width: min(100%, 610px, calc(100vh - 210px));
+  border-radius: 50%;
+  box-shadow: 0 14px 40px rgba(0, 0, 0, 0.5);
+}
+
+.wheel {
+  display: block;
+  width: 100%;
+  // Only while it spins: a kept layer leaves the lines jagged.
+  &.turning {
+    will-change: transform;
+  }
+}
+
+.pointer {
+  position: absolute;
+  top: -10px;
+  left: 50%;
+  z-index: 1;
+  width: 28px;
+  height: 26px;
+  margin-left: -14px;
+  background: linear-gradient(180deg, var(--ember), #c86a26);
+  clip-path: polygon(0 0, 100% 0, 50% 100%);
+}
+
+.rim {
+  fill: #17130f;
+  stroke: var(--copper);
+  stroke-width: 1.2;
+}
+
+.edge {
+  stroke: rgba(201, 138, 82, 0.45);
+  stroke-width: 0.6;
+}
+
+.band {
+  fill: rgba(24, 19, 15, 0.88);
+  stroke: rgba(201, 138, 82, 0.45);
+  stroke-width: 0.6;
+}
+
+.ring {
+  fill: none;
+  stroke: var(--copper);
+  stroke-width: 0.9;
+}
+
+.hub {
+  fill: #241d17;
+  stroke: var(--copper);
+  stroke-width: 1.2;
+}
+
+.won {
+  fill: rgba(255, 155, 74, 0.08);
+  stroke: var(--ember);
+  stroke-width: 1.6;
+}
+
+text {
+  fill: #f1e6d5;
+  font-family: var(--font-title);
+  font-weight: 600;
+  dominant-baseline: middle;
+  text-anchor: middle;
+}

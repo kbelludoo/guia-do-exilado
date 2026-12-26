@@ -11,9 +11,9 @@
     align-items: center;
     gap: 8px;
     margin: 0;
-    color: var(--title);
+    color: var(--copper-2);
     font-family: var(--font-title);
-    font-size: var(--fs-lg);
+    font-size: var(--fs-md);
     app-icon {
       color: var(--copper);
     }
@@ -186,16 +186,20 @@
 
 .kind {
   color: var(--copper-2);
-  font-family: var(--font-title);
   font-size: var(--fs-xs);
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
+  font-weight: 600;
+}
+
+.name-line {
+  display: flex;
+  align-items: center;
+  gap: 11px;
 }
 
 .title {
   margin: 0;
   color: var(--title);
-  font-size: var(--fs-lg);
+  font-size: var(--fs-md);
   font-weight: 600;
   overflow-wrap: anywhere;
 }

@@ -1,0 +1,60 @@
+// Panels and small pieces shared by the Start here pages.
+h2 {
+  margin: 0;
+  font-family: var(--font-title);
+  font-size: var(--fs-lg);
+  font-weight: 600;
+  color: var(--title);
+}
+
+h3 {
+  margin: 0;
+  font-family: var(--font-title);
+  font-size: var(--fs-md);
+  font-weight: 600;
+  color: var(--copper-2);
+}
+
+.head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-md);
+  min-height: 2.1rem;
+  small {
+    color: var(--muted);
+    font-size: var(--fs-xs);
+  }
+  .btn {
+    margin-left: auto;
+  }
+}
+
+.btn.small {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 12px;
+  font-size: var(--fs-xs);
+  white-space: nowrap;
+}
+
+.panel {
+  min-width: 0;
+  margin: 0;
+  padding: 0.7rem 0.5rem 0.5rem;
+  > header {
+    display: flex;
+    align-items: baseline;
+    gap: var(--space-md);
+    margin-bottom: 0.35rem;
+    padding: 0 0.5rem;
+    small {
+      color: var(--muted);
+      font-size: var(--fs-xs);
+    }
+  }
+}
+
+.zebra > :nth-child(odd) {
+  background: rgba(255, 230, 200, 0.035);
+}

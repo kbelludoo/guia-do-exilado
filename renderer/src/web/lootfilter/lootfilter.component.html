@@ -1,120 +1,172 @@
-<div [class.side-shell]="state.groups().length">
-  @if (state.groups().length) {
-    <app-side-nav title="lf.categories" [oneLine]="true" [items]="navItems()" [active]="state.searching() ? '' : state.open()" (select)="openEntry($event)" />
+<div class="lf">
+  <header class="top">
+    <nav class="tabs-line" appSlideInd=".on" [attr.aria-label]="'nav.lootfilter' | t">
+      @for (tab of tabs(); track tab.id) {
+        <button type="button" [class.on]="state.screen() === tab.id" [attr.aria-current]="state.screen() === tab.id ? 'page' : null" (click)="state.screen.set(tab.id)">
+          <app-icon [name]="tab.icon" [size]="16" [stroke]="1.7" /> {{ tab.label | t }}
+          @if (tab.count) {
+            <span class="n">{{ tab.count }}</span>
+          }
+        </button>
+      }
+    </nav>
+    <div class="acts">
+      @if (author(); as a) {
+        @if (a.readAt()) {
+          <small class="muted">{{ a.readAt() }}</small>
+        }
+        <button class="btn renew" (click)="a.refresh()" [disabled]="a.reading() || !!a.following()" [appBusy]="a.reading()"><app-icon name="reset" [size]="16" /> {{ 'lf.zh.refresh' | t }}</button>
+      } @else if (ready()) {
+        <button class="btn renew" (click)="state.fetchUpdate()" [disabled]="state.busy()" [appBusy]="state.busy()" [title]="'lf.fetchTip' | t"><app-icon name="reset" [size]="16" /> {{ 'lf.fetch' | t }}</button>
+        <button class="btn primary" (click)="state.apply()" [disabled]="state.busy()" [appBusy]="state.busy()" [title]="'lf.applyTip' | t">
+          <app-icon name="check" [size]="16" /> {{ 'lf.apply' | t }}
+          @if (toApply(); as n) {
+            <span class="n">{{ n }}</span>
+          }
+        </button>
+      }
+    </div>
+  </header>
+
+  @if (state.error() && state.error() !== 'no-game-folder') {
+    <p class="note err" role="alert"><app-icon name="info" [size]="16" /> {{ 'lf.err.' + state.error() | t }}</p>
+  }
+  @if (ready() && state.screen() !== 'author' && state.screen() !== 'help') {
+    @if (state.status()?.updateAvailable) {
+      <p class="note"><app-icon name="download" [size]="16" /> {{ 'lf.updateAvailable' | t }}</p>
+    } @else if (state.status()?.pending && !state.status()?.changes) {
+      <p class="note"><app-icon name="info" [size]="16" /> {{ 'lf.pendingUndone' | t }}</p>
+    }
   }
 
-  <div class="side-main">
-    <div class="lf">
-      @if (state.error() && state.error() !== 'no-game-folder') {
-        <p class="err">{{ 'lf.err.' + state.error() | t }}</p>
-      }
-
-      @if (state.loaded()) {
-        @if (!state.status()?.gameDir) {
-          <section class="card setup">
-            <h2>{{ 'lf.noFolder.title' | t }}</h2>
-            <p>{{ 'lf.noFolder.text' | t }}</p>
-            <div class="row">
-              <button class="btn primary" (click)="state.pickFolder()" [disabled]="state.busy()"><app-icon name="folder" [size]="16" /> {{ 'lf.pickFolder' | t }}</button>
-            </div>
-          </section>
-          <app-lootfilter-author />
-        } @else if (state.status(); as st) {
-          @if (!st.online.length) {
-            <section class="card setup">
-              <h2>{{ 'lf.noOnline.title' | t }}</h2>
-              <p>{{ 'lf.noOnline.text' | t }}</p>
-              <div class="row">
-                <button class="btn primary" (click)="state.refresh()" [disabled]="state.busy()"><app-icon name="reset" [size]="16" /> {{ 'lf.lookAgain' | t }}</button>
-                <button class="btn" (click)="state.pickFolder()" [disabled]="state.busy()"><app-icon name="folder" [size]="16" /> {{ 'lf.otherFolder' | t }}</button>
-              </div>
-            </section>
-            <app-lootfilter-author />
-          } @else if (!st.active) {
-            <section class="card setup">
-              <h2>{{ 'lf.choose.title' | t }}</h2>
-              @if (st.activeMissing) {
-                <p class="warn">{{ 'lf.activeMissing' | t }}</p>
-              }
-              <p>{{ 'lf.choose.text' | t }}</p>
-              <div class="pick">
-                @for (f of st.online; track f.file) {
-                  <button class="btn" (click)="state.select(f.file)" [disabled]="state.busy()">
-                    <app-icon name="scroll" [size]="16" /> {{ f.name }}
-                    @if (f.version) {
-                      <small>{{ f.version }}</small>
-                    }
-                  </button>
+  @if (!state.loaded()) {
+    <p class="wait-line" role="status">{{ 'busy.loading' | t }}</p>
+  } @else if (state.screen() === 'author') {
+    <div class="page"><app-lootfilter-author /></div>
+  } @else if (state.screen() === 'help') {
+    <div class="page"><app-lootfilter-help /></div>
+  } @else if (state.screen() === 'changes') {
+    <div class="page"><app-lootfilter-changes /></div>
+  } @else if (!state.status()?.gameDir) {
+    <div class="page">
+      <section class="card setup">
+        <h2>{{ 'lf.noFolder.title' | t }}</h2>
+        <p>{{ 'lf.noFolder.text' | t }}</p>
+        <div class="row">
+          <button class="btn primary" (click)="state.pickFolder()" [disabled]="state.busy()" [appBusy]="state.busy()"><app-icon name="folder" [size]="16" /> {{ 'lf.pickFolder' | t }}</button>
+        </div>
+      </section>
+    </div>
+  } @else if (state.status(); as st) {
+    @if (!st.online.length) {
+      <div class="page">
+        <section class="card setup">
+          <h2>{{ 'lf.noOnline.title' | t }}</h2>
+          <p>{{ 'lf.noOnline.text' | t }}</p>
+          <div class="row">
+            <button class="btn primary" (click)="state.screen.set('author')"><app-icon name="shield" [size]="16" /> {{ 'lf.zh.title' | t }}</button>
+            <button class="btn renew" (click)="state.refresh()" [disabled]="state.busy()" [appBusy]="state.busy()"><app-icon name="reset" [size]="16" /> {{ 'lf.lookAgain' | t }}</button>
+            <button class="btn" (click)="state.pickFolder()" [disabled]="state.busy()" [appBusy]="state.busy()"><app-icon name="folder" [size]="16" /> {{ 'lf.otherFolder' | t }}</button>
+          </div>
+        </section>
+      </div>
+    } @else if (!st.active) {
+      <div class="page">
+        <section class="card setup">
+          <h2>{{ 'lf.choose.title' | t }}</h2>
+          @if (st.activeMissing) {
+            <p class="warn">{{ 'lf.activeMissing' | t }}</p>
+          }
+          <p>{{ 'lf.choose.text' | t }}</p>
+          <div class="pick">
+            @for (f of st.online; track f.file) {
+              <button class="btn" (click)="state.select(f.file)" [disabled]="state.busy()" [appBusy]="state.busy()">
+                <app-icon name="scroll" [size]="16" /> {{ f.name }}
+                @if (f.version) {
+                  <small>{{ f.version }}</small>
                 }
-              </div>
-            </section>
-            <app-lootfilter-author />
-          } @else {
-            <app-page-head>
-              <input class="head-search" type="search" [value]="state.query()" (input)="onSearch($any($event.target).value)" [placeholder]="'lf.search' | t" [attr.aria-label]="'lf.search' | t" />
-              <app-select [options]="filterOptions()" [value]="st.active.file" [label]="'lf.filter' | t" (valueChange)="state.select($any($event))" [disabled]="state.busy()" />
-              <button class="btn" (click)="state.fetchUpdate()" [disabled]="state.busy()" [title]="'lf.fetchTip' | t"><app-icon name="download" [size]="16" /> {{ 'lf.fetch' | t }}</button>
-              <button class="btn primary" (click)="state.apply()" [disabled]="state.busy()" [title]="'lf.applyTip' | t"><app-icon name="check" [size]="16" /> {{ 'lf.apply' | t }}</button>
-            </app-page-head>
-
-            <p class="status">
-              <span>{{ 'lf.changesCount' | t: { n: st.changes } }}</span>
-              <span class="dot"></span>
-              <span>{{ appliedText() }}</span>
-              <span class="dot"></span>
-              <span class="muted">{{ 'lf.localName' | t: { name: st.localName } }}</span>
-              @for (p of picks(); track p) {
-                <span class="dot"></span>
-                <span>{{ p }}</span>
-              }
-            </p>
-
-            @if (st.updateAvailable) {
-              <p class="banner up">
-                <app-icon name="download" [size]="16" /> <span class="grow">{{ 'lf.updateAvailable' | t }}</span>
-                <button class="btn small primary" (click)="state.apply()" [disabled]="state.busy()">{{ 'lf.apply' | t }}</button>
-              </p>
-            } @else if (st.pending) {
-              <p class="banner"><app-icon name="info" [size]="16" /> {{ (st.changes ? 'lf.pendingHint' : 'lf.pendingUndone') | t }}</p>
+              </button>
             }
+          </div>
+        </section>
+      </div>
+    } @else {
+      <div class="cards">
+        <section class="card cats">
+          <div class="which" [title]="aboutFilter()">
+            <app-select icon="scroll" [compact]="true" [options]="filterOptions()" [value]="st.active.file" [label]="'lf.filter' | t" (valueChange)="state.select($any($event))" [disabled]="state.busy()" />
+            <small>{{ appliedText() }}</small>
+          </div>
+          <nav class="list" [attr.aria-label]="'lf.filter' | t">
+            @for (g of state.groups(); track g.id; let i = $index) {
+              @if (i === 0 || state.groups()[i - 1].section !== g.section) {
+                <h3>{{ g.section | t }}</h3>
+              }
+              <button type="button" class="cat" [class.on]="!state.searching() && state.open() === g.id" [attr.aria-current]="!state.searching() && state.open() === g.id ? 'true' : null" (click)="openGroup(g.id)">
+                @if (images().get(g.id); as src) {
+                  <img [src]="src" alt="" />
+                } @else {
+                  <span class="glyph"><app-icon [name]="g.icon" [size]="15" /></span>
+                }
+                <span class="name">{{ g.label | t }}</span>
+                @if (state.groupChanges().get(g.id); as n) {
+                  <span class="n" [title]="'lf.changesCount' | t: { n }">{{ n }}</span>
+                }
+              </button>
+            }
+          </nav>
+        </section>
 
-            @if (state.view()) {
-              @if (!state.groups().length) {
-                <section class="card setup">
-                  <h2>{{ 'lf.noTags.title' | t }}</h2>
-                  <p>{{ 'lf.noTags.text' | t }}</p>
-                </section>
-              } @else if (state.searching()) {
+        <section class="card main">
+          @if (state.view() && !state.groups().length) {
+            <div class="setup">
+              <h2>{{ 'lf.noTags.title' | t }}</h2>
+              <p>{{ 'lf.noTags.text' | t }}</p>
+            </div>
+          } @else if (state.view()) {
+            <div class="tools">
+              <label class="search">
+                <app-icon name="search" [size]="16" />
+                <input type="search" [value]="state.query()" (input)="state.query.set($any($event.target).value)" [placeholder]="'lf.search' | t" [attr.aria-label]="'lf.search' | t" />
+              </label>
+              @if (!state.searching()) {
+                <div class="seg" role="group" [attr.aria-label]="'lf.show.group' | t">
+                  @for (s of shows; track s) {
+                    <button type="button" [class.on]="state.show() === s" [attr.aria-pressed]="state.show() === s" (click)="state.show.set(s)">{{ 'lf.show.' + s | t }}</button>
+                  }
+                </div>
+              }
+            </div>
+            <div class="scroll" #scroller>
+              @if (state.searching()) {
                 <app-lootfilter-search />
-              } @else if (state.open() === AUTHOR) {
-                <app-lootfilter-author />
-              } @else if (state.open() === HELP) {
-                <app-lootfilter-help />
-              } @else if (state.open() === CHANGES) {
-                <app-lootfilter-changes />
               } @else if (state.current(); as g) {
-                <div class="cat-head">
-                  @if (groupImage(g); as src) {
+                <div class="group">
+                  @if (images().get(g.id); as src) {
                     <img [src]="src" alt="" />
                   } @else {
-                    <app-icon [name]="g.icon" [size]="26" />
+                    <span class="glyph"><app-icon [name]="g.icon" [size]="19" /></span>
                   }
                   <h2>{{ g.label | t }}</h2>
                   @if (state.groupChanges().get(g.id); as n) {
-                    <span class="cat-changes">{{ 'lf.changesCount' | t: { n } }}</span>
-                    <button class="btn small" (click)="state.resetGroup(g)" [disabled]="state.busy()">{{ 'lf.resetGroup' | t }}</button>
+                    <small>{{ 'lf.changesCount' | t: { n } }}</small>
+                    <button class="btn small" (click)="state.resetGroup(g)" [disabled]="state.busy()" [appBusy]="state.busy()"><app-icon name="undo" [size]="14" /> {{ 'lf.resetGroup' | t }}</button>
                   }
                 </div>
                 <app-lootfilter-tiers [group]="g" />
               }
-            }
+            </div>
+          } @else if (state.busy()) {
+            <p class="wait-line" role="status">{{ 'busy.loading' | t }}</p>
           }
-        }
-      }
-    </div>
-  </div>
-
-  @if (state.toast()) {
-    <div class="toast" role="status">{{ state.toast() }}</div>
+        </section>
+      </div>
+    }
   }
+
+  <div class="live" role="status">
+    @if (state.toast()) {
+      <div class="toast">{{ state.toast() }}</div>
+    }
+  </div>
 </div>

@@ -1,0 +1,68 @@
+<div class="page">
+  <header>
+    <nav class="tabs-line" appSlideInd=".on" [attr.aria-label]="'nav.vaalTemple' | t">
+      @for (x of tabs; track x.id) {
+        <button type="button" [class.on]="store.tab() === x.id" [attr.aria-current]="store.tab() === x.id ? 'page' : null" (click)="store.tab.set(x.id)"><app-icon [name]="x.icon" [size]="16" />{{ 'temple.tab.' + x.id | t }}</button>
+      }
+    </nav>
+    @if (store.tab() === 'build') {
+      <div class="actions">
+        <button type="button" class="icon-btn" [disabled]="!store.history().length" [title]="'temple.undo' | t" [attr.aria-label]="'temple.undo' | t" (click)="store.undo()"><app-icon name="undo" [size]="18" /></button>
+        <button type="button" class="btn small" (click)="store.clear()"><app-icon name="trash" [size]="15" />{{ 'temple.clear' | t }}</button>
+        <button type="button" class="btn small" (click)="store.copyCurrent()"><app-icon name="copy" [size]="15" />{{ 'temple.copy' | t }}</button>
+        <button type="button" class="btn small primary" (click)="openSave()"><app-icon name="bookmark" [size]="15" />{{ 'temple.save' | t }}</button>
+      </div>
+    }
+  </header>
+  @switch (store.tab()) {
+    @case ('build') {
+      <app-temple-build />
+    }
+    @case ('run') {
+      <app-temple-run />
+    }
+    @case ('ready') {
+      <app-temple-ready (paste)="openPaste()" />
+    }
+    @case ('rules') {
+      <app-temple-rules />
+    }
+  }
+</div>
+
+@if (dialog() === 'save') {
+  <app-modal [heading]="'temple.save.title' | t" width="26rem" initialFocus="input" (closed)="dialog.set(null)">
+    <form id="temple-save" (submit)="$event.preventDefault(); save(false)">
+      <label>{{ 'temple.save.name' | t }}<input type="text" [maxLength]="nameMax" [value]="name()" (input)="name.set(typed($event))" /></label>
+    </form>
+    @if (store.full()) {
+      <p class="bad" role="alert">{{ 'temple.save.full' | t: { n: savedMax } }}</p>
+    }
+    <div modal-foot>
+      @if (store.openSaved()) {
+        <button type="button" class="btn" [disabled]="!name().trim() || store.full()" (click)="save(true)">{{ 'temple.save.new' | t }}</button>
+      }
+      <button type="submit" form="temple-save" class="btn primary" [disabled]="!name().trim() || (store.full() && !store.openSaved())">{{ 'temple.save' | t }}</button>
+    </div>
+  </app-modal>
+}
+@if (dialog() === 'paste') {
+  <app-modal [heading]="'temple.paste.title' | t" width="32rem" initialFocus="textarea" (closed)="dialog.set(null)">
+    <label>{{ 'temple.paste.label' | t }}<textarea rows="6" spellcheck="false" [value]="code()" (input)="code.set(typed($event)); badCode.set(false)"></textarea></label>
+    @if (badCode()) {
+      <p class="bad" role="alert">{{ 'temple.paste.bad' | t }}</p>
+    }
+    <div modal-foot>
+      <button type="button" class="btn primary" [disabled]="!code().trim()" (click)="paste()">{{ 'temple.open' | t }}</button>
+    </div>
+  </app-modal>
+}
+
+@if (store.toast()) {
+  <div class="toast" role="status">
+    {{ store.toast() }}
+    @if (store.toastUndo()) {
+      <button type="button" class="link-btn" (click)="store.runToastUndo()">{{ 'temple.undo' | t }}</button>
+    }
+  </div>
+}

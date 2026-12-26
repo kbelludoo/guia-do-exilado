@@ -1,4 +1,5 @@
 // Translates item text copied on a Portuguese client into the English format the parsers read; untranslatable lines stay as they came.
+import { PT_WORDINGS, type Wording } from './stat-wordings-pt';
 
 export interface PtDicts {
   statPtToEn: StatMap;
@@ -41,14 +42,21 @@ export function statKey(text: string): string {
   return text
     .replace(/ㅤ/g, '')
     .replace(/\(([+-]?\d+(?:\.\d+)?)[-–]([+-]?\d+(?:\.\d+)?)\)/g, '')
+    // "50(40)": a roll with a single base value.
+    .replace(/(?<=\d)\([+-]?\d+(?:\.\d+)?\)/g, '')
     .replace(/#/g, '0')
     .replace(/[+-]?\d+(?:\.\d+)?/g, '#')
     .replace(/\s+/g, ' ')
     .trim()
+    .replace(/\.$/, '')
     .toLowerCase();
 }
 
-export function buildStatMap(ptStats: { entries: { id: string; text: string }[] }[], enStats: { entries: { id: string; text: string }[] }[]): StatMap {
+export function buildStatMap(
+  ptStats: { entries: { id: string; text: string }[] }[],
+  enStats: { entries: { id: string; text: string }[] }[],
+  wordings: readonly Wording[] = PT_WORDINGS,
+): StatMap {
   const enById = new Map<string, string>();
   for (const g of enStats) for (const e of g.entries) enById.set(e.id, e.text);
   const out: StatMap = new Map();
@@ -58,15 +66,29 @@ export function buildStatMap(ptStats: { entries: { id: string; text: string }[] 
     if (!list.some((c) => c.pt === pt && c.en === en)) list.push({ pt, en });
     out.set(k, list);
   };
+  for (const [pt, en] of wordings) add(pt, en);
+  // The site adds a note the item does not show ("(Pilhas de ouro)", "(Global)").
+  const note = / \((?!local\))[^#()]+\)$/i;
+  const noted = new Map<string, { pt: string; en: string }[]>();
   for (const g of ptStats) {
     for (const e of g.entries) {
       const en = enById.get(e.id);
       if (!en) continue;
       add(e.text, en);
+      if (!e.id.startsWith('pseudo.') && note.test(e.text) && note.test(en)) {
+        const pt = e.text.replace(note, '');
+        noted.set(statKey(pt), [...(noted.get(statKey(pt)) ?? []), { pt, en }]);
+      }
       const pl = e.text.split('\n');
       const el = en.split('\n');
-      if (pl.length > 1 && pl.length === el.length) pl.forEach((l, i) => add(l, el[i]));
+      if (pl.length > 1 && pl.length === el.length) pl.forEach((l, i) => add(l, el[i].trim()));
     }
+  }
+  // Only where no stat has the plain text; one note kept (exact trade match), several dropped (the trade match picks, as in English).
+  for (const [k, list] of noted) {
+    if (out.has(k)) continue;
+    const one = new Set(list.map((c) => c.en)).size === 1;
+    for (const c of list) add(c.pt, one ? c.en : c.en.replace(note, ''));
   }
   return out;
 }
@@ -85,13 +107,14 @@ export function templateRegex(template: string): RegExp {
     .replace(/ㅤ/g, '')
     .replace(/\s+/g, ' ')
     .trim()
+    .replace(/\.$/, '')
     .split('#')
     .map((p) => p.replace(ESCAPE, '\\$&'))
     // A sign glued to "#" is removed, except the "-" between two numbers ("#-#").
     .map((p, i, a) => (i < a.length - 1 && (i === 0 || p.length > 1) ? p.replace(/\\\+$|-$/, '') : p))
     .join(NUM)
     .replace(/ /g, '\\s+');
-  return new RegExp('^' + src + '$', 'i');
+  return new RegExp('^' + src + '\\.?$', 'i');
 }
 
 type Entries = { id?: string; entries?: { id?: string; name?: string; type?: string; text?: string }[] }[];
@@ -123,6 +146,8 @@ export function buildNameMap(enItems: Entries, ptItems: Entries, enStatic: Entri
   const align = (E: E[], P: E[]) => {
     const N = E.length;
     const M = P.length;
+    // A wider band would pair lists of different game versions: tested with 11 days apart, 7% of the pairs came out wrong.
+    // Such a group gets no pair; the main process downloads both lists together instead.
     const BAND = 12;
     const GAP = -0.4;
     const NEG = -1e9;
@@ -177,6 +202,8 @@ export function buildNameMap(enItems: Entries, ptItems: Entries, enStatic: Entri
     }
   }
   pair(enStatic, ptStatic);
+  // Every English name also maps to itself, so the exact-name lookup (apostrophes) does not depend on the alignment.
+  for (const g of enItems) for (const e of g.entries ?? []) for (const a of [e.name, e.type]) if (a && !out.has(a)) out.set(a, a);
   return out;
 }
 
@@ -228,7 +255,12 @@ export const LABELS: Record<string, string> = {
   'Raridade de Itens': 'Item Rarity',
   'Raridade de Monstros': 'Monster Rarity',
   'Efetividade do Monstro': 'Monster Effectiveness',
+  'Efetividade dos Monstros': 'Monster Effectiveness',
+  'Tempo de Recarga': 'Reload Time',
 };
+
+// Classes missing from names-pt.json.
+const CLASSES: Record<string, string> = { Moeda: 'Coin' };
 
 const RARITY: Record<string, string> = { Normal: 'Normal', Mágico: 'Magic', Raro: 'Rare', Único: 'Unique', Gema: 'Gem', Moeda: 'Currency' };
 
@@ -242,6 +274,10 @@ const FLAGS: Record<string, string> = {
   Santificado: 'Sanctified',
   'Não Modificável': 'Unmodifiable',
   'Item Rompido': 'Fractured Item',
+  'Único Metalizado': 'Foil Unique',
+  // Unrevealed desecrated mod (EE2 VEILED_PREFIX/VEILED_SUFFIX).
+  'Prefixo Profanado': 'Desecrated Prefix',
+  'Sufixo Profanado': 'Desecrated Suffix',
 };
 
 const ATTR: Record<string, string> = { For: 'Str', Des: 'Dex', Int: 'Int', Força: 'Strength', Destreza: 'Dexterity', Inteligência: 'Intelligence' };
@@ -262,22 +298,41 @@ const SUFFIX_KIND: Record<string, string> = {
   fractured: 'fractured',
 };
 
-function translateHeader(line: string): string {
+// Mod tags in the Portuguese client, seen in copied items.
+const TAGS_PT: Record<string, string> = {
+  dano: 'Damage', físico: 'Physical', ataque: 'Attack', atributo: 'Attribute', vida: 'Life', crítico: 'Critical', fogo: 'Fire', frio: 'Cold', eletricidade: 'Lightning',
+  caos: 'Chaos', velocidade: 'Speed', armadura: 'Armour', evasão: 'Evasion', 'escudo de energia': 'Energy Shield', resistência: 'Resistance', afecção: 'Ailment', patuá: 'Charm',
+  lacaio: 'Minion', conjurador: 'Caster', gema: 'Gem',
+};
+const translateTags = (tags: string): string => tags.replace(/[^,—]+/g, (t) => t.replace(t.trim(), TAGS_PT[t.trim().toLowerCase()] ?? t.trim()));
+
+// Longer than any real one. The header expressions never finish on long runs of spaces, so those are cut too.
+const MAX_HEADER = 300;
+export const modHeader = (line: string): string => (line.startsWith('{') && line.length <= MAX_HEADER ? line.replace(/\s+/g, ' ') : '');
+
+function translateHeader(raw: string): string {
+  const line = modHeader(raw);
+  if (!line) return raw;
   // Without the word "Modificador" (Corruption Enhancement / Enhancement).
   const enh = /^\{\s*Melhoria(\s+de\s+Corrup[çc][ãa]o)?\s*(?:—\s*(.+?))?\s*\}$/i.exec(line);
   if (enh) return `{ ${enh[1] ? 'Corruption Enhancement' : 'Enhancement'}${enh[2] ? ` — ${enh[2]}` : ''} }`;
-  const m = /^\{\s*(.*?)\s*(?:"([^"]+)")?\s*(?:\((?:Nível|Nivel|Categoria|Tier|Rank)\s*:\s*(\d+)\))?\s*(?:—\s*(.+?))?\s*\}$/i.exec(line);
+  const m = /^\{\s*(.*?)\s*(?:"([^"]+)")?\s*(?:\((?:Nível|Nivel|Categoria|Tier|Rank|Ranque)\s*:\s*(\d+)\))?\s*(?:—\s*(.+?))?\s*\}$/i.exec(line);
   if (!m) return line;
   const words = m[1].toLowerCase();
-  const origin = /profan/.test(words) ? 'Desecrated' : /rompid|fratur/.test(words) ? 'Fractured' : /cri(ou|ado)|mestre/.test(words) ? 'Crafted' : /ess[êe]ncia/.test(words) ? 'Essence' : /corromp/.test(words) ? 'Corrupted' : '';
+  const origin = /rompid|fratur/.test(words) ? 'Fractured' : /profan/.test(words) ? 'Desecrated' : /cri(ou|ado)|mestre/.test(words) ? 'Crafted' : /ess[êe]ncia/.test(words) ? 'Essence' : /corromp/.test(words) ? 'Corrupted' : '';
   const kind = /prefixo/.test(words) ? 'Prefix Modifier' : /sufixo/.test(words) ? 'Suffix Modifier' : /impl[íi]cito/.test(words) ? 'Implicit Modifier' : /[úu]nico/.test(words) ? 'Unique Modifier' : /runa/.test(words) ? 'Rune Modifier' : /melhoria/.test(words) ? 'Enchant Modifier' : 'Modifier';
   const name = m[2] ? ` "${m[2]}"` : '';
   const tier = m[3] ? ` (Tier: ${m[3]})` : '';
-  const tags = m[4] ? ` — ${m[4]}` : '';
+  const tags = m[4] ? ` — ${translateTags(m[4])}` : '';
   return `{ ${origin ? origin + ' ' : ''}${kind}${name}${tier}${tags} }`;
 }
 
-function translateModLine(line: string, d: PtDicts): string {
+const WEAPON_CLASS = /^Item Class: (Bows|Crossbows|Spears|Flails|Daggers|Claws|Quarterstaves|Talismans|Traps|Quivers|(One|Two) Hand (Maces|Swords|Axes))$/;
+// The sign of the first signed number: it may come mid-sentence ("Jogadores têm -36% de...").
+const signOf = (text: string): string => /(?:^|[ㅤ\s])([+-])(?=[\d#])/.exec(text)?.[1] ?? '';
+const WEAPON_LEECH = /^Leeches #% of Physical Damage as /;
+
+function translateModLine(line: string, d: PtDicts, weapon = false): string {
   const clean = line.replace(/ㅤ/g, '').trim();
   let body = clean;
   let suffix = '';
@@ -295,14 +350,21 @@ function translateModLine(line: string, d: PtDicts): string {
     unscal = ' — Unscalable Value';
   }
   const tryBody = (text: string): string => {
-  const cands = d.statPtToEn.get(statKey(text));
-  if (!cands) return '';
+  const found = d.statPtToEn.get(statKey(text));
+  if (!found) return '';
+  // The same Portuguese text is one mod on weapons and another on rings and gloves.
+  const onWeapon = weapon ? found.filter((c) => WEAPON_LEECH.test(c.en)) : [];
+  // "+5%" and "-5%" are "more" and "less" in English: the text with the same sign goes first.
+  const sign = signOf(text);
+  const sameSign = (c: StatCand) => Number(!!sign && signOf(c.pt) === sign);
+  const cands = [...(onWeapon.length ? onWeapon : found)].sort((a, b) => sameSign(b) - sameSign(a));
   let filled = '';
   for (const c of cands) {
     const m = candRegex(c).exec(text.trim());
     if (!m) continue;
     // "-#" in Portuguese has an inverted meaning ("-7% de dano" = "7% less Damage"): the number goes in without the sign.
     const inverted = /-#/.test(c.pt);
+    if (sign === '+' && signOf(c.pt) === '-') continue;
     let i = 1;
     filled = c.en.replace(/\+?#/g, () => {
       const t = m[i++];
@@ -332,13 +394,14 @@ function translateProperty(line: string, d: PtDicts): string | null {
   if (!label) return null;
   let value = m[2].replace(/\(aumentado\)/gi, '(augmented)').replace(/\(n[ãa]o atendido\)/gi, '(unmet)');
   if (label === 'Rarity') value = RARITY[value.trim()] ?? value;
-  if (label === 'Item Class') value = d.classes.get(value.trim()) ?? value;
+  if (label === 'Item Class') value = d.classes.get(value.trim()) ?? CLASSES[value.trim()] ?? value;
   return `${label}: ${value}`;
 }
 
 function magicBasePt(line: string, d: PtDicts): string | null {
   let best = '';
-  for (const pt of d.bases.keys()) {
+  // names-pt.json lacks some bases ("Espada Longa Ornada"); the trade list has them all.
+  for (const pt of [...d.bases.keys(), ...d.names.keys()]) {
     if (pt.length <= best.length) continue;
     const at = line.indexOf(pt);
     if (at < 0) continue;
@@ -347,7 +410,26 @@ function magicBasePt(line: string, d: PtDicts): string | null {
     const after = at + pt.length === line.length || line[at + pt.length] === ' ';
     if (before && after) best = pt;
   }
-  return best ? (d.bases.get(best) ?? null) : null;
+  return best ? (d.bases.get(best) ?? d.names.get(best) ?? null) : null;
+}
+
+const knownName = (line: string, d: PtDicts): string | undefined => d.uniques.get(line) ?? d.bases.get(line) ?? d.items.get(line) ?? d.names.get(line);
+
+// The name as the trade site writes it, with its apostrophes.
+const exactName = (name: string, d: PtDicts): string => d.exact?.get(name.toLowerCase().replace(/[’']/g, '')) ?? name;
+
+// The game puts these after the base in Portuguese and before it in English.
+const QUALITY_NAMES: [RegExp, string][] = [
+  [/ Superior$/, 'Superior '],
+  [/ Excepciona(l|is)$/, 'Exceptional '],
+];
+
+function qualityName(line: string, d: PtDicts): string | undefined {
+  for (const [suffix, prefix] of QUALITY_NAMES) {
+    const base = suffix.test(line) ? knownName(line.replace(suffix, ''), d) : undefined;
+    if (base) return prefix + exactName(base, d);
+  }
+  return undefined;
 }
 
 export function translateItemText(raw: string, d: PtDicts): string {
@@ -355,7 +437,10 @@ export function translateItemText(raw: string, d: PtDicts): string {
   const lines = raw.replace(/\r/g, '').split('\n');
   const out: string[] = [];
   let section = 0;
+  // "Você não pode usar este item" pushes the name and base one section down.
+  let nameSection = 0;
   let rarity = '';
+  let weapon = false;
   for (const rawLine of lines) {
     const line = rawLine.trim();
     if (/^-{8}$/.test(line)) {
@@ -367,14 +452,20 @@ export function translateItemText(raw: string, d: PtDicts): string {
       out.push(rawLine);
       continue;
     }
-    if (section === 0) {
+    if (section === 0 && CANNOT_USE_PT.test(line)) {
+      nameSection = 1;
+      out.push(line);
+      continue;
+    }
+    if (section === nameSection) {
       const p = translateProperty(line, d);
       if (p) {
         if (p.startsWith('Rarity: ')) rarity = p.slice(8);
+        if (p.startsWith('Item Class: ')) weapon = WEAPON_CLASS.test(p);
         out.push(p);
         continue;
       }
-      const known = d.uniques.get(line) ?? d.bases.get(line) ?? d.items.get(line) ?? d.names.get(line);
+      const known = knownName(line, d) ?? qualityName(line, d);
       if (!known && rarity === 'Magic') {
         // Magic item: the line becomes the English base, or the base search would find nothing.
         const base = magicBasePt(line, d);
@@ -383,7 +474,7 @@ export function translateItemText(raw: string, d: PtDicts): string {
           continue;
         }
       }
-      out.push(known ? (d.exact?.get(known.toLowerCase().replace(/[’']/g, '')) ?? known) : line);
+      out.push(known ? exactName(known, d) : line);
       continue;
     }
     if (FLAGS[line]) {
@@ -435,10 +526,14 @@ export function translateItemText(raw: string, d: PtDicts): string {
       out.push('Sockets: ' + line.slice(10));
       continue;
     }
-    out.push(translateModLine(line, d));
+    out.push(translateModLine(line, d, weapon));
   }
   return out.join('\n');
 }
+
+const CANNOT_USE_PT = /^Você não pode usar este item\. Os efeitos serão ignorados\.?$/;
+
+const ENGLISH_MOD = /^[\x20-\x7e]+$(?<=\b(?:Monsters?|Players?|Area|have|has|to|of|the|on|with|increased|reduced|more|less)\b.*)/;
 
 const TAGGED_MOD = /\s\((implícito|runa|melhoria|implicit|rune|enchant)\)$/i;
 
@@ -455,6 +550,8 @@ export function untranslatedMods(raw: string, translated: string): number {
     for (let j = start; j < i; j++) {
       const line = pt[j].trim();
       if (!line || line.startsWith('{') || line !== en[j].trim() || !/\p{L}{3,}/u.test(line)) continue;
+      // The Portuguese client sends some mods in English ("Monsters have 28% chance to Poison on Hit").
+      if (ENGLISH_MOD.test(line)) continue;
       if (hasHeader || TAGGED_MOD.test(line)) count++;
     }
     start = i + 1;

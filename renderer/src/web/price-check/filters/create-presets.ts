@@ -2,10 +2,12 @@ import type { PricePlan, PricePreset, StatFilter } from './interfaces';
 import { AUG_CLASSES, baseRuneSockets, ilvlCap, ilvlIrrelevant } from './item-classes';
 import { pseudoFilters } from './pseudo/pseudo-mods';
 import { emptyModifierFilter } from './pseudo/empty-modifiers';
-import { applyQuality, propertyFilters } from './pseudo/item-property';
+import { applyQuality, propertyFilters, qualityCounts, uniqueProperties } from './pseudo/item-property';
 import { mapFilters, mapModCountFilter } from './pseudo/map-property';
 import { applyAnointRules } from './pseudo/anointments';
+import { checkBest, insideProperty } from './mod-score';
 import { applyRange } from './adjust-filters';
+import { lineText } from './util';
 import type { ParsedItem } from '../../../parser/item-parser';
 import type { PriceDataService } from '../trade/price-data.service';
 
@@ -28,11 +30,10 @@ export function applyPreset(item: ParsedItem, plan: PricePlan, stats: StatFilter
   plan.preset = baseMode ? 'base' : 'pseudo';
   // Magic item priced by its base (see createItemPlan): its own mods are the search, not pseudo totals.
   const magicByBase = !baseMode && rarity === 'Magic' && plan.filters.byBase && !item.unidentified && !isWaystone && !isFlask && !/^(Charms|Relics|Tablets)$/.test(item.itemClass);
-  // Uniques do not use pseudo mods (the price depends on each mod); waystones only use the properties; the base sums nothing.
-  const pseudo = isWaystone || isUnique || baseMode || magicByBase || isFlask || item.itemClass === 'Tablets' ? [] : pseudoFilters(stats, range);
-  // Like EE2: a unique's defences and damage come with its name, so they are not filters.
-  const props = isWaystone ? [...mapFilters(item, range), ...mapModCountFilter(item, data)] : baseMode || isUnique ? [] : propertyFilters(item, range);
-  plan.stats = [...tabletUses(item, stats, data), ...pseudo, ...props, ...stats];
+  // Waystones only use the properties; the base sums nothing.
+  const pseudo = isUnique ? uniqueTotals(item, stats, range) : isWaystone || baseMode || magicByBase || isFlask || item.itemClass === 'Tablets' ? [] : pseudoFilters(stats, range);
+  const props = isWaystone ? [...mapFilters(item, range), ...mapModCountFilter(item, data)] : baseMode ? [] : isUnique ? uniqueProps(item, stats, range) : propertyFilters(item, range);
+  plan.stats = [...tabletUses(item, stats, data), ...unrevealedMods(item, data), ...pseudo, ...props, ...stats];
   const empty = emptyModifierFilter(item, stats, isWaystone, baseMode);
   if (empty) plan.stats.push(empty);
   if (baseMode) {
@@ -61,13 +62,15 @@ export function applyPreset(item: ParsedItem, plan: PricePlan, stats: StatFilter
   else if (/Flasks$/.test(item.itemClass)) plan.filters.quality.enabled = q > 20;
   else if (AUG_CLASSES.has(item.itemClass) && q > 20 && rarity !== 'Rare') plan.filters.quality.enabled = true;
   // Uniques: variable-value mods and variants set the price; fixed ones, runes and the granted skill do not.
-  // Like EE2, more than 3 of them all stay off (the player picks); without any, up to 3 fixed ones count.
+  // Like EE2, with more than 3 lines only the totals, defences, DPS and variants stay on; without any, up to 3 fixed ones count.
   if (isUnique) {
-    const visible = plan.stats.filter((s) => !s.hidden && s.kind === 'stat' && s.tag !== 'rune' && s.tag !== 'skill');
-    const variable = visible.filter((s) => s.ranged || s.variant);
-    const pick = variable.length ? variable : visible;
-    for (const s of visible) s.enabled = pick.length <= 3 && pick.includes(s);
+    const totals = plan.stats.filter((s) => s.kind === 'prop' || (s.tag === 'pseudo' && s.ranged));
+    const mods = plan.stats.filter((s) => !totals.includes(s) && !s.hidden && s.kind === 'stat' && s.tag !== 'rune' && s.tag !== 'skill');
+    const variable = mods.filter((s) => s.ranged || s.variant);
+    const pick = variable.length || totals.length ? variable : mods;
+    for (const s of mods) s.enabled = (pick.length + totals.length <= 3 && pick.includes(s)) || !!s.variant || s.tradeId === UNREVEALED || s.tradeId === USES;
   }
+  if (rarity === 'Rare' && !baseMode && !item.unidentified) plan.stats = checkBest(plan.stats);
   plan.stats = applyAnointRules(item, plan.stats, (text) => data.oilsOf(text));
   // Corruption enhancement is part of the price.
   for (const s of plan.stats) if (s.origin === 'corrupted' && !isWaystone && !s.hidden) s.enabled = true;
@@ -81,18 +84,47 @@ export function applyPreset(item: ParsedItem, plan: PricePlan, stats: StatFilter
   // Like EE2: relic mods exact; base preset and flasks at most 2%; uniques by the roll spread (see applyRange).
   plan.maxRange = item.itemClass === 'Relics' && !isUnique ? 0 : baseMode || (isFlask && !isUnique) ? EXACT_PRESET_RANGE : undefined;
   if (plan.maxRange !== undefined || isUnique) plan = applyRange(plan, range);
-  // Defense and physical damage compared at quality 20: a 0% item is searched as if 20%.
-  if (!baseMode && AUG_CLASSES.has(item.itemClass) && q < 20 && plan.stats.some((x) => x.kind === 'prop' && x.propKey && ['ar', 'ev', 'es', 'pdps'].includes(x.propKey))) {
+  // Defense and physical damage compared at quality 20: a 0% item is searched as if 20%, unless it can no longer change (like EE2).
+  const takesQuality = (AUG_CLASSES.has(item.itemClass) || item.itemClass === 'Traps') && !item.corrupted && !item.mirrored && !item.sanctified;
+  if (!baseMode && takesQuality && q < 20 && qualityCounts(plan.stats, item)) {
     return applyQuality(plan, item, 20, range);
   }
   return plan;
 }
 
+// Uniques with rune sockets of their own: a copy with other runes would change the totals.
+const SOCKETED_JEWELLERY = /^(Grasping Ring|Corona Amulet|Stalking Belt)$/;
+
+function uniqueTotals(item: ParsedItem, stats: StatFilter[], range: number): StatFilter[] {
+  if (item.unidentified || item.veiled || baseRuneSockets(item.itemClass) || SOCKETED_JEWELLERY.test(item.name)) return [];
+  return /^(Rings|Amulets|Belts|Jewels|Quivers)$/.test(item.itemClass) ? pseudoFilters(stats, range, true) : [];
+}
+
+function uniqueProps(item: ParsedItem, stats: StatFilter[], range: number): StatFilter[] {
+  if (item.unidentified || item.veiled) return [];
+  const props = uniqueProperties(item, range);
+  const on = new Set(props.map((p) => p.propKey!));
+  for (const s of stats) if (s.kind === 'stat' && s.origin !== 'corrupted' && insideProperty(s.key, on)) s.hidden = true;
+  return props;
+}
+
+// Like EE2: unrevealed desecrated mods are searched by how many there are (checked on uniques); the query adds "veiled".
+const UNREVEALED = 'pseudo.pseudo_number_of_unrevealed_mods';
+const USES = 'pseudo.pseudo_number_of_uses_remaining';
+
+function unrevealedMods(item: ParsedItem, data: Pick<PriceDataService, 'statId'>): StatFilter[] {
+  const n = item.veiled ?? 0;
+  if (!n || !data.statId('# unrevealed modifiers', ['pseudo'])) return [];
+  return [{ key: UNREVEALED, kind: 'stat', tradeId: UNREVEALED, tag: 'pseudo', text: `${n} Unrevealed Modifiers`, value: n, enabled: item.rarity === 'Unique', min: n, max: null }];
+}
+
 // The site's tablet implicit carries the uses ("Adds ... to a Map\n# use remaining"): like EE2, the uses also become the pseudo, checked.
 // Only when the site knows the pseudo: an unknown stat id makes the whole search fail.
 function tabletUses(item: ParsedItem, stats: StatFilter[], data: Pick<PriceDataService, 'statId'>): StatFilter[] {
-  const id = 'pseudo.pseudo_number_of_uses_remaining';
+  const id = USES;
   if (item.itemClass !== 'Tablets' || stats.some((s) => s.tradeId === id) || !data.statId('# uses remaining (tablets)', ['pseudo'])) return [];
-  const n = Number(/(\d+) uses? remaining/i.exec(stats.find((s) => s.tag === 'implicit')?.text ?? '')?.[1]);
+  // An unidentified tablet has no filters from its mods, but the uses are already on it.
+  const text = item.unidentified ? item.mods.flatMap((m) => m.lines.map(lineText)).join('\n') : stats.find((s) => s.tag === 'implicit')?.text;
+  const n = Number(/(\d+) uses? remaining/i.exec(text ?? '')?.[1]);
   return n ? [{ key: id, kind: 'stat', tradeId: id, tag: 'pseudo', text: `${n} uses remaining (Tablets)`, value: n, enabled: true, min: n, max: null }] : [];
 }

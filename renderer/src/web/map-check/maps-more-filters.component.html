@@ -1,0 +1,26 @@
+@let f = trade.filters();
+<div class="f" role="group" [attr.aria-label]="'mp.t.rarity' | t">
+  <span>{{ 'mp.t.rarity' | t }}</span>
+  <div class="seg">
+    @for (r of rarities; track r) {
+      <button [class]="r" [class.on]="f.rarity === r" [attr.aria-pressed]="f.rarity === r" (click)="trade.patchFilters({ rarity: r })">{{ r === 'any' ? ('mp.t.any' | t) : data.term('rarity.' + r) }}</button>
+    }
+  </div>
+</div>
+<label class="f">
+  <span>{{ 'mp.priceMin' | t }}</span>
+  <input class="price" type="number" min="0" placeholder="—" [value]="f.priceMin || ''" (change)="setPriceMin($any($event.target))" />
+</label>
+<div class="f">
+  <span>{{ 'mp.t.state' | t }}</span>
+  <div class="flags">
+    @for (fl of flags; track fl.key) {
+      <button [class]="'flag ' + f[fl.key]" (click)="cycle(fl.key)" [title]="'price.flagHint' | t">
+        @if (icons.get(fl.icon); as src) {
+          <img [src]="src" alt="" />
+        }
+        {{ 'mp.t.f.' + fl.key + '.' + f[fl.key] | t }}
+      </button>
+    }
+  </div>
+</div>

@@ -1,0 +1,18 @@
+// Red for what the search avoids, green for what it looks for, on both Maps screens.
+.avoid {
+  --kind: var(--danger);
+  --kind-bg: rgba(236, 106, 90, 0.16);
+}
+.want {
+  --kind: var(--ok);
+  --kind-bg: rgba(127, 209, 139, 0.15);
+}
+.mk {
+  flex: none;
+  color: var(--kind);
+  font-weight: 800;
+}
+.num {
+  color: var(--copper-2);
+  font-weight: 700;
+}

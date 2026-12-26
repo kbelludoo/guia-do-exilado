@@ -49,8 +49,13 @@ function hideBackdrop() {
   if (win && !win.isDestroyed() && win.isVisible()) win.hide();
 }
 
+// Out of the game for a while: one process less until the next check prepares it again.
+function destroyBackdrop() {
+  if (win && !win.isDestroyed()) win.destroy();
+}
+
 function backdropCatchesClicks() {
   return catching && !!win && !win.isDestroyed() && win.isVisible();
 }
 
-Object.assign(exports, { prepareBackdrop: ensureBackdrop, showBackdrop, hideBackdrop, backdropCatchesClicks });
+Object.assign(exports, { prepareBackdrop: ensureBackdrop, showBackdrop, hideBackdrop, destroyBackdrop, backdropCatchesClicks });

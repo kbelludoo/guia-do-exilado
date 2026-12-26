@@ -1,20 +1,12 @@
-<div class="filters">
-  @if (creators().length > 1) {
-    <div class="levels who" role="group" [attr.aria-label]="'guides.creatorHelp' | t">
-      @for (c of creators(); track c.id) {
-        <button [class.on]="state.creatorId() === c.id" (click)="setCreator(c.id)">{{ c.name }}</button>
-      }
-    </div>
+<div class="fbar">
+  <input type="search" [value]="state.query()" (input)="state.query.set($any($event.target).value)" [placeholder]="'guides.search' | t" [attr.aria-label]="'guides.search' | t" />
+  <app-select [compact]="true" [options]="cats()" [value]="state.cat()" [sort]="false" [prefix]="'guides.pick.cat' | t" (valueChange)="setCat($event)" />
+  <app-select [compact]="true" [options]="levels()" [value]="state.level() ?? ''" [sort]="false" [prefix]="'guides.pick.level' | t" (valueChange)="setLevel($event)" />
+  @if (creators().length > 2) {
+    <app-select [compact]="true" [options]="creators()" [value]="state.creatorId()" [sort]="false" [prefix]="'guides.pick.creator' | t" (valueChange)="setCreator($event)" />
   }
-  <div class="levels" [attr.aria-label]="'guides.levelHelp' | t">
-    @for (l of levels; track l) {
-      <button [class]="'lv ' + l" [class.on]="state.level() === l" (click)="setLevel(l)" [title]="'guides.lvl.' + l + '.d' | t">
-        <span class="bars" aria-hidden="true"><i></i><i></i><i></i></span>
-        {{ 'guides.lvl.' + l | t }}
-      </button>
-    }
-    @if (hasFilter()) {
-      <button class="clear" (click)="clearFilters()">{{ 'guides.clear' | t }}</button>
-    }
-  </div>
+  <app-select [compact]="true" [options]="views()" [value]="state.view()" [sort]="false" [prefix]="'guides.pick.view' | t" (valueChange)="setView($event)" />
+  @if (state.hasFilter()) {
+    <button type="button" class="tog clear" (click)="clear()">{{ 'guides.clear' | t }}</button>
+  }
 </div>

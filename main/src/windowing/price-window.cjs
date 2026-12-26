@@ -12,6 +12,7 @@ const overlays = require('./overlays.cjs');
 const priceTipWindow = require('./price-tip.cjs');
 const { dropFocusable, showOverlay } = require('./overlay-show.cjs');
 const { prepareBackdrop, showBackdrop, hideBackdrop, backdropCatchesClicks } = require('./price-backdrop.cjs');
+const { besidePanel } = require('./game-place.cjs');
 
 // The window shows once the item is read (offers still loading); if that is slow (first download of the site data) it
 // shows anyway after this wait, with its loading message.
@@ -61,16 +62,16 @@ function createPriceWindow() {
   });
 }
 
-// Next to the game's side panel, opposite the cursor; the game panel is 986/1600 of the screen height.
+// Next to the game's side panel, opposite the cursor.
 function placePriceWindow() {
   if (!shared.priceWin) return;
   const c = priceState.anchor;
   const { bounds } = screen.getDisplayNearestPoint(c);
   const w = priceWidth();
   const h = Math.min(priceState.height, bounds.height - 12);
-  const panel = Math.round(bounds.height * (986 / 1600));
-  const x = c.x - bounds.x > bounds.width / 2 ? bounds.x + bounds.width - panel - w : bounds.x + panel;
-  const y = bounds.y + 6;
+  const side = besidePanel(c, bounds, w);
+  const x = Math.min(side.x, bounds.x + bounds.width - w);
+  const y = Math.max(bounds.y + 6, Math.min(side.y + 6, bounds.y + bounds.height - h - 6));
   if (priceState.moved) {
     const m = priceState.moved;
     const d = screen.getDisplayNearestPoint({ x: m.x, y: m.y }).bounds;
@@ -181,6 +182,28 @@ function hidePrice() {
   dropFocusable(shared.priceWin);
 }
 
+// `waiting`: this same request still waits for its item.
+function sendPriceCopy(accel, locked, waiting) {
+  // With Shift in the hotkey the game only copies once the chord is let go (same as compare).
+  if (modifiersOf(accel).includes('shift')) {
+    priceState.copyId = copyItemAfterRelease(
+      accel,
+      () => {
+        if (priceState.pending) priceState.pending = { ...priceState.pending, until: Date.now() + COPY_WAIT_MS };
+      },
+      () => foregroundInfo().poeFocused,
+    );
+    return;
+  }
+  copyItemForPrice(
+    accel || '',
+    !locked,
+    (r) => dlog(r.cancelled ? 'preço: cópia cancelada' : 'preço: cópia enviada', { teclas: r.atPress, segurando: r.held, apertouCtrl: r.pressedCtrl, erro: r.error }),
+    // Sent only if the request is still there and the game is still in front.
+    () => waiting() && foregroundInfo().poeFocused,
+  );
+}
+
 // "auto-close" closes when the mouse moves away (holding Ctrl keeps it); "no auto-close" stays until Esc, × or a click outside.
 function startPriceCheck(locked) {
   const now = Date.now();
@@ -208,26 +231,9 @@ function startPriceCheck(locked) {
   priceState.gameHwnd = foregroundHandle();
   const accel = locked ? shared.config?.hotkeys?.priceLocked : shared.config?.hotkeys?.priceCheck;
   priceState.pending = { locked, since: now, until: now + COPY_WAIT_MS };
-  clipRestore.beforeCopy();
-  // With Shift in the hotkey the game only copies once the chord is let go (same as compare).
-  if (modifiersOf(accel).includes('shift')) {
-    priceState.copyId = copyItemAfterRelease(
-      accel,
-      () => {
-        if (priceState.pending) priceState.pending = { ...priceState.pending, until: Date.now() + COPY_WAIT_MS };
-      },
-      () => foregroundInfo().poeFocused,
-    );
-  } else {
-    priceState.copyId = -1;
-    copyItemForPrice(
-      accel || '',
-      !locked,
-      (r) => dlog(r.cancelled ? 'preço: cópia cancelada' : 'preço: cópia enviada', { teclas: r.atPress, segurando: r.held, apertouCtrl: r.pressedCtrl, erro: r.error }),
-      // Sent only if this same request is still waiting and the game is still in front.
-      () => priceState.pending?.since === now && foregroundInfo().poeFocused,
-    );
-  }
+  priceState.copyId = -1;
+  const waiting = () => priceState.pending?.since === now;
+  clipRestore.copySaved(() => sendPriceCopy(accel, locked, waiting), waiting);
   if (pricePoll) clearInterval(pricePoll);
   pricePoll = setInterval(() => {
     // Keys still held: the game may only copy when they are let go, so the wait goes on.

@@ -109,9 +109,30 @@ function frequency(d, ilvl, n = 20000) {
   return worst;
 }
 
+// Base names, requirements and damage as the game shows them (values read on real items).
+{
+  const all = index.classes.filter((c) => c.group !== 'jewel').flatMap((c) => load(c.slug).bases);
+  const same = all.filter((b) => b.pt === b.name).map((b) => b.name);
+  assert.deepEqual([...new Set(same)].sort(), ['Cinquedea', 'Khanda', 'Machete', 'Messer', 'Montante', 'Sabre'], 'bases sem nome em português');
+  assert.ok(all.every((b) => b.implicit.every((l, i) => !l.startsWith('Grants Skill: ') || b.ptImplicit[i]?.startsWith('Concede Habilidade: '))), 'implícito em português');
+  assert.ok(all.every((b) => !b.ptReq?.includes('Requires')), 'requisito em português');
+  const numbers = (s) => (s ?? '').match(/\d+/g)?.join() ?? '';
+  assert.deepEqual(all.filter((b) => numbers(b.req) !== numbers(b.ptReq)).map((b) => b.name), [], 'requisito igual nos dois idiomas');
+  assert.deepEqual(all.filter((b) => b.ptImplicit.some((l) => /^local /.test(l))).map((b) => b.name), [], 'implícito sem texto interno');
+  const traps = index.classes.filter((c) => c.kind !== 'trap').flatMap((c) => load(c.slug).bases);
+  assert.deepEqual(traps.filter((b) => b.props.some((p) => p.startsWith('Throw Time'))).map((b) => b.name), [], 'só armadilha tem tempo de arremesso');
+  assert.deepEqual([...b4('Volant Quiver'), ...b4('Utility Belt'), ...b4('Stellar Amulet')], [60, 55, 24]);
+  assert.ok(all.every((b) => [...b.props, ...b.ptProps].every((x) => !/: [\d.]*\.\d+-|: [\d.]+-\d+\.\d/.test(x))), 'dano sem decimais');
+  function b4(name) {
+    return all.filter((b) => b.name === name).map((b) => b.lvl);
+  }
+  console.log(`ok (${all.length} bases com nome, requisito e dano do jogo)`);
+}
+
 const t0 = Date.now();
 for (const c of index.classes) {
   const d = load(c.slug);
+  for (const r of [...d.mods, ...d.essences, ...(d.alloys ?? []), ...d.desecrated]) assert.ok(r.en && r.pt, `${c.slug}: modificador sem texto (${r.fam})`);
   for (const ilvl of [20, 45, 68, 82, 86]) for (let i = 0; i < RUNS; i++) craftOnce(d, ilvl);
   const worst = frequency(d, 82);
   console.log(`ok ${c.slug.padEnd(26)} ${E.categoryOf(c).padEnd(9)} ${String(d.bases.length).padStart(2)} bases · pior desvio ${worst.toFixed(1)}`);

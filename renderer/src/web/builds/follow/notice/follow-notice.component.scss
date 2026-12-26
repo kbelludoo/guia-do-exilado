@@ -1,335 +1,211 @@
-@use '../../../ui/overlay-type' as type;
+@use '../../../ui/medal' as medal;
+@use '../../../ui/overlay-panel' as panel;
 
 :host {
   display: inline-block;
   padding: 3px;
-  background: transparent;
   user-select: none;
-}
-
-.nt-root {
-  @include type.overlay-type-scale;
 }
 
 .nt {
   position: relative;
-  width: 540px;
-  padding: 11px 14px 13px;
-  border: 1px solid #5a4733;
-  border-radius: 12px;
-  background: linear-gradient(180deg, rgba(27, 23, 19, 0.96), rgba(18, 15, 13, 0.96));
-  color: var(--text);
-  font-family: var(--font-body);
-  overflow: hidden;
-  // Copper line on top, as in the app's cards.
-  &::before {
-    content: '';
-    position: absolute;
-    inset: 0 0 auto;
-    height: 2px;
-    background: linear-gradient(90deg, transparent, var(--copper) 20%, var(--ember) 50%, var(--copper) 80%, transparent);
-  }
+  display: flex;
+  align-items: center;
+  width: 664px;
+  // The medal and its plate stick out of a short panel.
+  min-height: 126px;
 }
 
-// Shrinks over the ~8 s the notice stays (scaleX: only the compositor animates).
-.bar {
+.medal {
+  --medal: 108px;
+  @include medal.frame;
+  flex: none;
+  z-index: 1;
+  margin: -6px -58px 0 3px;
+}
+.art {
+  @include medal.art;
+}
+.plate {
+  @include medal.plate;
+}
+// Empties during the 8 s the notice stays.
+.ring {
   position: absolute;
-  left: 0;
-  bottom: 0;
+  inset: 0;
   width: 100%;
-  height: 4px;
-  background: linear-gradient(90deg, var(--copper-dim), var(--copper));
-  transform-origin: left center;
+  height: 100%;
+  fill: none;
+  stroke-width: 6;
+}
+.track {
+  stroke: #33281e;
+}
+.left {
+  stroke: #d08a4e;
+  stroke-dasharray: 1 1;
   animation: drain 8s linear forwards;
 }
 @keyframes drain {
-  from {
-    transform: scaleX(1);
-  }
   to {
-    transform: scaleX(0);
+    stroke-dashoffset: 1;
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .bar {
+  .left {
     animation: none;
   }
+}
+
+.body {
+  @include panel.panel;
+  flex: 1;
+  min-width: 0;
+  padding: 10px 14px 11px 70px;
+  background: radial-gradient(240px 190px at 0 50%, rgba(201, 120, 55, 0.26), transparent), #1a1613;
 }
 
 .top {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
 }
-.tx {
+.kick {
+  @include panel.kicker;
   flex: 1;
   min-width: 0;
 }
-.kick {
-  color: var(--copper-2);
-  font-family: var(--font-title);
-  font-size: var(--fs-xs);
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-}
-.ttl {
-  margin-top: 1px;
-  color: var(--title);
-  font-family: var(--font-title);
-  font-size: var(--fs-lg);
-  line-height: 1.15;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
+// A line of its own: beside the kicker the stage name was cut.
 .sub {
-  margin-top: 1px;
-  color: var(--muted);
-  font-size: var(--fs-sm);
   overflow: hidden;
+  color: #a99c8a;
+  font-size: 15px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.alt {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 3px;
-  color: var(--muted);
-  font-size: var(--fs-xs);
-  line-height: 1.1;
-  text-align: center;
+.see {
+  color: #a99c8a;
+  font-size: 14.5px;
 }
 kbd {
-  display: inline-grid;
-  place-items: center;
-  height: 24px;
-  padding: 0 8px;
-  border: 1px solid #4a3b2b;
-  border-bottom-width: 2px;
-  border-radius: 6px;
-  background: #241b13;
-  color: #c9a06a;
-  font-family: var(--font-body);
-  font-size: var(--fs-sm);
-  font-weight: 600;
-}
-
-.sect {
-  margin-top: 9px;
-}
-.lbl {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-bottom: 6px;
-  color: var(--muted);
-  font-size: var(--fs-xs);
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  &::after {
-    content: '';
-    flex: 1;
-    height: 1px;
-    background: #3a2f25;
-  }
-  b {
-    font-weight: 600;
-  }
-  &.in b {
-    color: #9fdc8f;
-  }
-  &.out b {
-    color: #e3907c;
-  }
-}
-
-.gem {
-  --gem: #d4cdc0;
-  display: block;
-  width: 34px;
-  height: 34px;
-  border-radius: 50%;
-  overflow: hidden;
-  border: 1px solid color-mix(in srgb, var(--gem) 55%, transparent);
-  background: radial-gradient(circle at 35% 30%, color-mix(in srgb, var(--gem) 30%, #1a1612), #14110e 75%);
-  img {
-    display: block;
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
-  }
-}
-
-// + / − seal on the corner of a gem.
-.badge {
-  position: relative;
-  display: inline-block;
-  &.plus::after,
-  &.minus::after {
-    position: absolute;
-    right: -4px;
-    bottom: -4px;
-    width: 16px;
-    height: 16px;
-    border: 1px solid #1a1410;
-    border-radius: 50%;
-    font-size: var(--fs-xs);
-    font-weight: 700;
-    line-height: 14px;
-    text-align: center;
-  }
-  &.plus::after {
-    content: '+';
-    background: #2f5a28;
-    color: #d4f5c8;
-  }
-  &.minus::after {
-    content: '−';
-    background: #6a2c24;
-    color: #f6cdc2;
-  }
-  &.sm {
-    .gem {
-      width: 20px;
-      height: 20px;
-    }
-    &::after {
-      right: -3px;
-      bottom: -3px;
-      width: 12px;
-      height: 12px;
-      line-height: 10px;
-    }
-  }
+  @include panel.key;
 }
 
 .groups {
   display: grid;
   grid-template-columns: repeat(6, minmax(0, 1fr));
-  gap: 6px;
+  gap: 4px;
+  margin: 11px 0 0;
 }
 .grp {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 3px;
-  min-width: 0;
-  padding: 5px 2px 6px;
-  border: 1px solid #2f271f;
-  border-radius: 8px;
-  background: rgba(255, 255, 255, 0.025);
-  &.new {
-    border-color: #3f5a35;
-    background: rgba(134, 209, 117, 0.05);
+  position: relative;
+  text-align: center;
+}
+.gem {
+  position: relative;
+  display: block;
+  width: 46px;
+  height: 46px;
+  margin: 0 auto 15px;
+  border-radius: 50%;
+  background: #120e0b;
+  box-shadow:
+    0 0 0 1px #6b4c30,
+    0 0 0 2px #000;
+  img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    border-radius: 50%;
+    object-fit: cover;
   }
-  &.more {
-    justify-content: center;
-    border-style: dashed;
-    .nm {
-      color: var(--muted);
-      font-weight: 400;
+  &.new::after {
+    content: '+';
+    position: absolute;
+    top: -4px;
+    right: -5px;
+    width: 15px;
+    height: 15px;
+    border-radius: 50%;
+    background: #d08a4e;
+    box-shadow: 0 0 0 1.5px #000;
+    color: #1a1109;
+    font: 700 13px/14px var(--font-body);
+  }
+}
+.sups {
+  position: absolute;
+  top: 36px;
+  left: 0;
+  right: 0;
+  display: flex;
+  justify-content: center;
+  gap: 3px;
+  .gem {
+    flex: none;
+    width: 19px;
+    height: 19px;
+    margin: 0;
+  }
+  &.many {
+    gap: 0;
+    .gem + .gem {
+      margin-left: -5px;
     }
   }
 }
 .nm {
-  max-width: 100%;
-  color: var(--title);
-  font-size: var(--fs-xs);
-  font-weight: 600;
-  line-height: 1.15;
-  text-align: center;
-  overflow: hidden;
   display: -webkit-box;
-  -webkit-line-clamp: 2;
+  overflow: hidden;
+  font-size: 14px;
+  line-height: 16px;
   -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }
-.sups {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 5px;
+.more {
+  color: #a99c8a;
 }
-.plus-n {
+.plus {
   display: grid;
   place-items: center;
-  width: 34px;
-  height: 34px;
-  border: 1px dashed #5a4733;
+  width: 46px;
+  height: 46px;
+  margin: 0 auto 15px;
+  border: 1px dashed #6b4c30;
   border-radius: 50%;
-  color: var(--muted);
-  font-size: var(--fs-sm);
-}
-
-// Gems that leave: 20% smaller and faded.
-.tiles {
-  display: grid;
-  grid-template-columns: repeat(7, minmax(0, 1fr));
-  gap: 6px;
-}
-.tile {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 3px;
-  min-width: 0;
-  .gem {
-    width: 27px;
-    height: 27px;
-    opacity: 0.4;
-    filter: grayscale(0.75);
-  }
-  .nm {
-    color: #8f8577;
-    font-weight: 400;
-    text-decoration: line-through;
-  }
-  .plus-n {
-    width: 27px;
-    height: 27px;
-  }
+  font-size: 17px;
 }
 
 .foot {
   display: flex;
   align-items: center;
-  gap: 10px;
-  margin-top: 9px;
-  padding-top: 8px;
-  border-top: 1px solid #3a2f25;
-}
-.tree {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  color: var(--text-2);
-  font-size: var(--fs-sm);
-  b {
-    color: #e8bd85;
-    font-family: var(--font-title);
-    font-size: var(--fs-md);
+  gap: 8px;
+  margin-top: 11px;
+  padding-top: 9px;
+  border-top: 1px solid;
+  border-image: linear-gradient(90deg, rgba(201, 138, 82, 0.38), rgba(201, 138, 82, 0.06)) 1;
+  color: #a99c8a;
+  font-size: 15px;
+  img {
+    flex: none;
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    filter: grayscale(1) brightness(0.75);
+  }
+  .names {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 }
-.ic {
-  display: grid;
-  place-items: center;
-  width: 20px;
-  height: 20px;
-  border: 1px solid #8a6a45;
-  border-radius: 50%;
-  color: #e8bd85;
-  font-size: var(--fs-xs);
-}
-
-.red {
-  --gem: #e57a64;
-}
-.green {
-  --gem: #86d175;
-}
-.blue {
-  --gem: #86aef0;
-}
-.white {
-  --gem: #d4cdc0;
+.tree {
+  flex: none;
+  margin-left: auto;
+  color: #e9dfd0;
+  b {
+    color: #ffd3a0;
+    font-weight: 600;
+  }
 }

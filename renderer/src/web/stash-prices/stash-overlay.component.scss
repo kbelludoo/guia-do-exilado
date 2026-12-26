@@ -1,6 +1,7 @@
-@use '../ui/overlay-type' as type;
+@use '../ui/overlay-panel' as panel;
+@use '../ui/price-tag' as price;
 
-// Only the tags and the strip are drawn, the rest is see-through.
+// Only the tags and the tab list are drawn, the rest is see-through.
 :host {
   display: block;
 }
@@ -11,7 +12,6 @@
   overflow: hidden;
   pointer-events: none;
   font-family: var(--font-body);
-  @include type.overlay-type-scale;
 }
 
 .frame {
@@ -33,100 +33,83 @@
 }
 
 .tag {
+  @include price.tag;
   position: absolute;
-  box-sizing: border-box;
-  transform: translate(-100%, -100%);
-  padding: 0 3px;
-  border: 1px solid rgba(201, 138, 82, 0.55);
-  border-radius: 3px;
-  background: rgba(14, 12, 10, 0.86);
-  color: var(--copper-2);
-  // At most ~30% of the stash box (--cell), so the tag does not cover the item icon.
-  font-size: min(var(--fs-sm), calc(var(--cell, 999px) * 0.3));
-  line-height: 1.25;
-  font-weight: 600;
-  text-align: right;
-  white-space: nowrap;
-  font-variant-numeric: tabular-nums;
-  .u {
-    margin-left: 2px;
-    color: var(--muted);
-    font-weight: 400;
+  min-width: var(--cell);
+  transform: translate(-50%, -50%);
+  // At most ~30% of the stash box, so the tag does not cover the item.
+  font-size: min(16.5px, calc(var(--cell) * 0.3));
+  &.long {
+    font-size: min(14px, calc(var(--cell) * 0.25));
   }
   &.best {
-    border-color: var(--edge);
-    background: rgba(60, 44, 12, 0.92);
-    color: var(--edge);
-    box-shadow: 0 0 6px rgba(232, 211, 106, 0.45);
+    @include price.best;
   }
 }
 
-.top {
+.side {
   position: absolute;
-  left: 50%;
-  top: 6px;
-  transform: translateX(-50%);
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 4px;
+  width: 172px;
 }
 
-// The only part that takes the mouse. --k: 25% larger than the price check bar, easier to read over the stash.
+// The only part that takes the mouse.
 .strip {
-  --k: 1.25;
+  @include panel.panel;
   pointer-events: auto;
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  align-items: center;
-  gap: 2px;
-  max-width: calc(1300px * var(--k));
-  // Price check bar height (24 px buttons + 2 px padding + border) times --k.
-  min-height: calc(30px * var(--k));
   box-sizing: border-box;
-  padding: calc(2px * var(--k)) calc(8px * var(--k));
-  border: 1px solid #5a4733;
-  border-radius: var(--radius);
-  background: var(--overlay-bg);
+  padding: 9px 8px 8px;
+  background: radial-gradient(230px 180px at 0 60px, rgba(201, 120, 55, 0.17), transparent), #1a1613;
   user-select: none;
-  .lbl {
-    padding: 0 calc(4px * var(--k));
-    color: var(--muted);
-    font-family: var(--font-title);
-    font-size: calc(var(--fs-sm) * var(--k));
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
+}
+
+.lbl {
+  @include panel.kicker;
+  display: block;
+  padding: 0 6px 5px;
+}
+
+.tab {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  height: 32px;
+  padding: 0 10px 0 7px;
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+  & + & {
+    margin-top: 2px;
   }
-  .tab {
-    height: calc(24px * var(--k));
-    padding: 0 calc(8px * var(--k));
-    border: 1px solid transparent;
-    border-radius: 5px;
-    background: transparent;
-    color: var(--text-2);
-    font-family: inherit;
-    font-size: calc(var(--fs-md) * var(--k));
-    cursor: pointer;
-    &:hover {
-      border-color: var(--copper-dim);
-    }
-    &.on {
-      border-color: var(--copper);
-      background: rgba(201, 138, 82, 0.18);
-      color: var(--title);
-    }
+  img {
+    width: 28px;
+    height: 28px;
+    object-fit: contain;
+    filter: brightness(1.2);
+  }
+  &:hover {
+    background: rgba(201, 138, 82, 0.16);
+  }
+  &.on {
+    background: linear-gradient(#8a532b, #6b3e1d);
+    box-shadow: inset 0 0 0 1px #b87a45;
+    color: #fff4e4;
+    font-weight: 600;
   }
 }
 
 .msg {
-  margin: 0;
-  padding: 3px 10px;
-  border-radius: 6px;
-  background: rgba(16, 14, 12, 0.9);
-  color: var(--text-2);
-  font-size: var(--fs-sm);
-}
-.demo-note {
-  color: var(--muted);
+  margin: 6px 0 0;
+  padding: 6px 10px;
+  border: 1px solid #50392a;
+  border-radius: 8px;
+  background: #1a1613;
+  color: #e9dfd0;
+  font-size: 14.5px;
+  line-height: 18px;
 }

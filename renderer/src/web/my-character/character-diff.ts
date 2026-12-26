@@ -4,7 +4,7 @@ import type { FollowSourceKind, FollowStage } from '../background/models';
 // Sites whose stages come from their own planner, not from a PoB: gems and tree may be incomplete there.
 const PARTIAL_SOURCES: ReadonlySet<FollowSourceKind> = new Set(['maxroll', 'mobalytics', 'poevault']);
 // Levels behind before the pasted code counts as old.
-const STALE_LEVELS = 3;
+const STALE_LEVELS = 1;
 
 export interface TreeNodeInfo {
   name: string;

@@ -2,6 +2,7 @@ import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/c
 import { ConfigService } from '../../background/config.service';
 import { I18n, TPipe } from '../../i18n/i18n';
 import { GamePipe } from '../game-text.service';
+import { divText } from './listing-rows';
 import type { BulkRow } from './price.models';
 import { PriceService } from './price.service';
 
@@ -22,6 +23,13 @@ export class TradeBulkComponent {
   // Placeholder rows while searching: the window opens at once at about its final height.
   protected readonly skelRows = Array.from({ length: MAX_ROWS }, (_, i) => i);
   protected readonly showSeller = computed(() => this.cfg.config().price.showSeller);
+  // Paying with divine, the price itself already says it.
+  protected readonly showDiv = computed(() => this.svc.bulkHave() !== 'divine');
+  protected readonly cols = computed(() => {
+    const seller = this.showSeller();
+    const col = [seller ? '72px' : 'minmax(0,1fr)', ...(this.showDiv() ? [seller ? '40px' : '58px'] : []), seller ? '54px' : '72px', '58px', '40px', seller ? '60px' : '74px'];
+    return [...col, ...(seller ? ['minmax(0,1fr)'] : [])].join(' ');
+  });
 
   protected readonly bulkRows = computed(() =>
     this.svc
@@ -33,6 +41,10 @@ export class TradeBulkComponent {
   // How many whole lots the seller's stock covers.
   protected fulfil(r: BulkRow): number {
     return Math.floor(r.stock / r.lot);
+  }
+
+  protected inDiv(r: BulkRow): string {
+    return divText(r.div, this.i18n.lang());
   }
 
   protected statusTitle(status: 'online' | 'afk' | 'offline'): string {

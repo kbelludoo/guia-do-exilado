@@ -21,9 +21,14 @@ function scrubPersonal(line) {
   return redactSecrets(out);
 }
 
+function debugLogFile() {
+  debugFile ??= path.join(app.getPath('userData'), 'debug.log');
+  return debugFile;
+}
+
 function dlog(...args) {
   try {
-    if (!debugFile) debugFile = path.join(app.getPath('userData'), 'debug.log');
+    debugLogFile();
     // Kept sync so a crash line still lands; the size check runs every 200 lines.
     if (linesSinceCheck-- <= 0) {
       linesSinceCheck = 200;
@@ -46,4 +51,4 @@ function logUrl(url) {
   }
 }
 
-Object.assign(exports, { dlog, logUrl });
+Object.assign(exports, { dlog, logUrl, debugLogFile });

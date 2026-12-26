@@ -4,6 +4,7 @@ const compareWindow = require('./compare-window.cjs');
 const itemWindow = require('./item-window.cjs');
 const macroMenu = require('./macro-menu.cjs');
 const priceWindow = require('./price-window.cjs');
+const { destroyBackdrop } = require('./price-backdrop.cjs');
 const regexMenu = require('./regex-menu.cjs');
 const layoutWindow = require('./layout-window.cjs');
 // --- slot: gems ---
@@ -34,6 +35,7 @@ let overlayCoolTimer = null;
 let overlaysWarm = false;
 
 function trackGameForOverlays(inGame) {
+  if (shared.quitting) return;
   if (inGame) {
     if (overlayCoolTimer) clearTimeout(overlayCoolTimer);
     overlayCoolTimer = null;
@@ -78,6 +80,7 @@ function trackGameForOverlays(inGame) {
       if (shared.priceWin && !priceWindow.isPriceVisible() && !priceWindow.hasPendingPrice()) {
         shared.priceWin.destroy();
         if (shared.priceTipWin) shared.priceTipWin.destroy();
+        destroyBackdrop();
       }
     }, 3 * 60 * 1000);
   }

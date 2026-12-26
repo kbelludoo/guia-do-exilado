@@ -50,6 +50,70 @@
   }
 </ng-template>
 
+<ng-template #rowTpl let-r>
+  @let q = quoteOf(r.view);
+  <li
+    [class.alt]="r.rank % 2"
+    [style.--rank]="r.rank"
+    [class.on]="tip()?.slot === r.view.slot"
+    tabindex="0"
+    role="button"
+    (mouseenter)="showTip(r.view, $event)"
+    (mouseleave)="hideTip()"
+    (focus)="showTip(r.view, $event)"
+    (blur)="hideTip()"
+    (keydown.enter)="searchItem(r.view)"
+    (keydown.space)="searchItem(r.view); $event.preventDefault()"
+    (click)="searchItem(r.view)"
+  >
+    <span class="k">{{ r.view.label | t }}</span>
+    <span class="ic">
+      @if (r.view.icon) {
+        <img [src]="r.view.icon" alt="" loading="lazy" />
+      } @else {
+        <app-icon [name]="r.view.fallback" [size]="18" [stroke]="1.3" />
+      }
+    </span>
+    <b [class]="'nm r-' + r.view.rarity" [title]="r.view.name + ' · ' + reasonText(r.view.priority)">
+      <span [class]="'prio p' + r.view.priority.tier">{{ ('follow.items.prio.p' + r.view.priority.tier) | t }}</span>
+      {{ r.view.name }}
+    </b>
+    <span class="row-end">
+      @if (r.view.isNew) {
+        <em>{{ 'follow.items.swap' | t }}</em>
+      }
+      @if (q?.status === 'ok') {
+        <button type="button" class="price ok quote-btn" [disabled]="prices.busy()" [title]="priceTitle(q)" (click)="quoteOne(r.view, $event)">
+          {{ q!.fromNinja ? '~' : '' }}{{ q!.label }}
+        </button>
+      } @else if (q?.status === 'loading') {
+        <span class="price loading">...</span>
+      } @else {
+        <button
+          type="button"
+          class="price quote-btn"
+          [class.auth]="q?.status === 'auth'"
+          [class.rate]="q?.status === 'rate'"
+          [class.none]="q?.status === 'none' || q?.status === 'error'"
+          [disabled]="prices.busy()"
+          [title]="priceTitle(q)"
+          (click)="quoteOne(r.view, $event)"
+        >
+          @if (q?.status === 'auth') {
+            {{ 'follow.items.price.auth' | t }}
+          } @else if (q?.status === 'rate') {
+            {{ 'follow.items.price.rate' | t }}
+          } @else if (q?.status === 'none' || q?.status === 'error') {
+            —
+          } @else {
+            {{ 'follow.items.price.quoteOne' | t }}
+          }
+        </button>
+      }
+    </span>
+  </li>
+</ng-template>
+
 <div class="eq">
   <div class="inv">
     <div class="doll">
@@ -65,65 +129,14 @@
   </div>
 
   <div class="side">
-    <ul class="list">
-      @for (v of list(); track v.slot) {
-        @let q = quoteOf(v);
-        <li
-          [class.on]="tip()?.slot === v.slot"
-          tabindex="0"
-          role="button"
-          (mouseenter)="showTip(v, $event)"
-          (mouseleave)="hideTip()"
-          (focus)="showTip(v, $event)"
-          (blur)="hideTip()"
-          (keydown.enter)="searchItem(v)"
-          (keydown.space)="searchItem(v); $event.preventDefault()"
-          (click)="searchItem(v)"
-        >
-          <span [class]="'prio p' + v.priority.tier">{{ ('follow.items.prio.p' + v.priority.tier) | t }}</span>
-          <span class="k">
-            {{ v.label | t }}
-            @if (v.isNew) {
-              <em>· {{ 'follow.items.swap' | t }}</em>
-            }
-          </span>
-          <b [class]="'nm r-' + v.rarity" [title]="v.name">{{ v.name }}</b>
-          <span class="why">{{ reasonText(v.priority) }}</span>
-          @if (q?.status === 'ok') {
-            <button
-              type="button"
-              class="price ok quote-btn"
-              [disabled]="prices.busy()"
-              [title]="priceTitle(q)"
-              (click)="quoteOne(v, $event)"
-            >
-              {{ q!.fromNinja ? '~' : '' }}{{ q!.label }}
-            </button>
-          } @else if (q?.status === 'loading') {
-            <span class="price loading">...</span>
-          } @else {
-            <button
-              type="button"
-              class="price quote-btn"
-              [class.auth]="q?.status === 'auth'"
-              [class.rate]="q?.status === 'rate'"
-              [class.none]="q?.status === 'none' || q?.status === 'error'"
-              [disabled]="prices.busy()"
-              [title]="priceTitle(q)"
-              (click)="quoteOne(v, $event)"
-            >
-              @if (q?.status === 'auth') {
-                {{ 'follow.items.price.auth' | t }}
-              } @else if (q?.status === 'rate') {
-                {{ 'follow.items.price.rate' | t }}
-              } @else if (q?.status === 'none' || q?.status === 'error') {
-                —
-              } @else {
-                {{ 'follow.items.price.quoteOne' | t }}
-              }
-            </button>
-          }
-        </li>
+    <ul class="list l">
+      @for (r of left(); track r.view.slot) {
+        <ng-container *ngTemplateOutlet="rowTpl; context: { $implicit: r }" />
+      }
+    </ul>
+    <ul class="list r">
+      @for (r of right(); track r.view.slot) {
+        <ng-container *ngTemplateOutlet="rowTpl; context: { $implicit: r }" />
       }
     </ul>
     <p class="hint" [class.err]="searchFail()">{{ (searchFail() ? 'follow.items.searchFail' : 'follow.items.price.hint') | t }}</p>

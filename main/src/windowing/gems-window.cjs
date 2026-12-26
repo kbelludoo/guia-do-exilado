@@ -8,7 +8,7 @@ const { escHandledByGuide } = require('../shortcuts/guide-keys.cjs');
 const { dlog } = require('../app/debug-log.cjs');
 const { PRELOAD } = require('../app/constants.cjs');
 const { applyZoom, kindZoom } = require('./zoom.cjs');
-const { placeOnGame, gameBounds } = require('./game-place.cjs');
+const { placeOnGame, gameBounds, uiArea } = require('./game-place.cjs');
 const { watchClickOutside } = require('./click-outside.cjs');
 const overlays = require('./overlays.cjs');
 const overlayExclusive = require('./overlay-exclusive.cjs');
@@ -19,7 +19,7 @@ const macroMenu = require('./macro-menu.cjs');
 const regexMenu = require('./regex-menu.cjs');
 
 // Content size in page pixels; the window is this times the zoom.
-const gemsState = { visible: false, booting: false, width: 360, height: 220, mode: 'gem', cursor: null, token: 0, pending: 0, shownAt: 0 };
+const gemsState = { visible: false, booting: false, width: 412, height: 420, mode: 'gem', cursor: null, token: 0, pending: 0, shownAt: 0 };
 const MIN_SIZE = 60;
 const MAX_SIZE = 1600;
 const CURSOR_GAP = 24;
@@ -119,7 +119,7 @@ function placeByCursor(size) {
 }
 
 function placeByGemcutting(size) {
-  const ref = gameBounds() || screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).bounds;
+  const ref = uiArea(gameBounds() || screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).bounds);
   const fx = ref.width > 0 ? 0.5 - (CUT_X_PER_HEIGHT * ref.height) / ref.width : 0.5;
   placeOnGame(shared.gemsWin, { fx, fy: CUT_Y, anchor: 'top-right', ...size });
 }

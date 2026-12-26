@@ -6,7 +6,7 @@
       }
       <div>
         <span>{{ q.name }}</span>
-        <b>{{ q.text }}</b>
+        <b><app-eco-amount [text]="q.text" [src]="state.orbIcon(q.cur)" [name]="state.nm(q.cur)" /></b>
       </div>
     </div>
   }

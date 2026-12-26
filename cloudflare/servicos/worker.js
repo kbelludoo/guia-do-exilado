@@ -19,6 +19,8 @@ const MAX_ACTIVE = { service: 2, sell: 4 };
 const LIST_MAX = 100;
 const LIST_CACHE_MS = 60e3;
 const VOUCH_REPEAT = 30 * DAY;
+// How long a card Discord refuses to delete is still tried.
+const CARD_QUEUE_TTL = 7 * DAY;
 // Logins started in the last STATE_TTL; above this /oauth/start answers 429 instead of writing.
 const MAX_OPEN_STATES = 2000;
 // Voters need a verified character or a Discord account at least this old.
@@ -31,6 +33,11 @@ const DEFAULT_BASE = 'https://guia-servicos.zahduk.workers.dev';
 const RETRY_AFTER_S = 60;
 const LEAGUE_TTL = 60e3;
 const EDGE_MAX_AGE_S = 60;
+const DISCORD_TIMEOUT_MS = 5000;
+// Discord may create the card and answer late: giving up early would lose its id, and nobody could delete it.
+const POST_TIMEOUT_MS = 20e3;
+// Longest pause asked by Discord that is worth waiting for.
+const MAX_RETRY_WAIT_S = 5;
 const VERIFIER_COOKIE = 'gde_v';
 const DAILY = { service: 10, renew: 10, request: 20, vouch: 20, link: 5, login: 30 };
 const KINDS = ['service', 'sell'];
@@ -84,8 +91,9 @@ const RE = {
   snowflake: /^\d{17,20}$/,
 };
 // Same list as main/src/services/services-model.cjs.
+// "T15.Me passa" is two sentences: an everyday word with a capital after the dot is not an address.
 const LINK_RE =
-  /https?:|www\.|discord\s*\.\s*(?:gg|com|io)|bit\s*\.\s*ly|@(?:everyone|here)\b|\p{L}[\p{L}\p{N}_-]*\.(?:com|net|org|gg|io|ly|me|br|xyz|co|app|shop|store|site|link|tv|info|ru|cn|top|live|online|club|dev|us|uk|to|cc|biz|gl|ws|sh|pw|click|icu|vip|fun)(?![\p{L}\p{N}])/iu;
+  /https?:|www\.|discord\s*\.\s*(?:gg|com|io)|bit\s*\.\s*ly|(?<![\p{L}\p{N}'’])t\s*\.\s*me(?![\p{L}\p{N}])|@(?:everyone|here)\b|\p{L}[\p{L}\p{N}_-]*\.(?!(?-i:Me|To|Us|De|Top|Live|Online|Link|Shop|Store|Click|Fun|Pro|Ai)(?![\p{L}\p{N}/?#]|:\d))(?:com|net|org|gg|io|ly|me|br|xyz|co|app|shop|store|site|link|tv|info|ru|cn|top|live|online|club|dev|us|uk|to|cc|biz|gl|ws|sh|pw|click|icu|vip|fun|pro|ai|de)(?![\p{L}\p{N}])/iu;
 // Zero-width and bidi marks too: they can hide a link inside a title.
 const CONTROL_RE = /[\p{Cc}\u200b-\u200f\u202a-\u202e\u2066-\u2069]/gu;
 const enc = new TextEncoder();
@@ -166,7 +174,7 @@ function ipBucket(raw) {
 const missingColumn = (err) => /no such column|has no column/i.test(String(err && err.message));
 const POST_COLS = ', post_channel, post_message';
 
-// The Worker may be pasted before migrate-005 adds these columns; staff moderation must keep working.
+// The Worker may be pasted before migrate-005 adds these columns; everything that deletes ads must keep working.
 async function withNewCols(run, cols) {
   try {
     return await run(cols);
@@ -426,6 +434,7 @@ async function discordApi(env, method, path, body) {
       method,
       headers: { authorization: `Bot ${env.DISCORD_BOT_TOKEN}`, 'content-type': 'application/json' },
       body: body === undefined ? undefined : JSON.stringify(body),
+      signal: AbortSignal.timeout(method === 'POST' ? POST_TIMEOUT_MS : DISCORD_TIMEOUT_MS),
     });
     // 404 means "not a member of the server", which is expected for many users.
     if (!res.ok && res.status !== 404) console.error(`discord ${method} ${path.split('/')[1]} -> ${res.status}`);
@@ -456,17 +465,47 @@ async function postMessage(env, channelId, message) {
   }
 }
 
-// Ad cards go when staff takes the ad down; a later "Pedir" click would only find nothing.
+// Cards Discord did not delete wait in `limits` (discord_id = this key, count = tries), with nothing about the player.
+const CARD = 'card:';
+const cardKey = (r) => `${CARD}${r.post_channel}/messages/${r.post_message}`;
+// 404: someone already deleted it.
+const isGone = (res) => !!res && (res.ok || res.status === 404);
+
+// Tries once more when Discord asks for a short pause; budget.calls caps the calls.
+async function deleteCard(env, key, budget = { calls: 2 }) {
+  const send = () => {
+    budget.calls--;
+    return discordApi(env, 'DELETE', `/channels/${key.slice(CARD.length)}`);
+  };
+  const res = await send();
+  const wait = res && res.status === 429 ? Number(res.headers.get('retry-after')) : 0;
+  if (!(wait > 0 && wait <= MAX_RETRY_WAIT_S) || budget.calls < 1) return res;
+  await new Promise((done) => setTimeout(done, wait * 1000));
+  return send();
+}
+
+async function deleteCards(env, keys, now) {
+  const left = [];
+  await Promise.all(keys.map(async (key) => isGone(await deleteCard(env, key)) || left.push(key)));
+  if (!left.length) return;
+  await env.DB.prepare("INSERT OR IGNORE INTO limits (discord_id, day, kind, count) SELECT value, ?, 'card', 0 FROM json_each(?)")
+    .bind(utcDay(now + CARD_QUEUE_TTL), JSON.stringify(left))
+    .run();
+}
+
+// The card goes with the ad, whoever takes it down: it names the player, and a later "Pedir" click would only find nothing.
 function deletePosts(c, rows) {
-  const posts = rows.filter((r) => r.post_channel && r.post_message);
-  if (posts.length) c.ctx.waitUntil(Promise.all(posts.map((r) => discordApi(c.env, 'DELETE', `/channels/${r.post_channel}/messages/${r.post_message}`))));
+  const keys = rows.filter((r) => r.post_channel && r.post_message).map(cardKey);
+  if (keys.length) c.ctx.waitUntil(deleteCards(c.env, keys, c.now));
 }
 
 async function postAd(c, channel, service) {
   const messageId = await postMessage(c.env, channel, serviceMessage(service, c.now));
   if (!messageId) return;
   try {
-    await c.env.DB.prepare('UPDATE services SET post_channel = ?, post_message = ? WHERE id = ?').bind(channel, messageId, service.id).run();
+    const saved = await c.env.DB.prepare('UPDATE services SET post_channel = ?, post_message = ? WHERE id = ?').bind(channel, messageId, service.id).run();
+    // The ad was deleted while its card was on the way.
+    if (saved.meta && !saved.meta.changes) await deleteCards(c.env, [cardKey({ post_channel: channel, post_message: messageId })], c.now);
   } catch (err) {
     console.error(`post id not saved: ${err && err.message}`);
   }
@@ -563,6 +602,12 @@ async function syncTier(env, userId, oldTier, newTier) {
 const userRoles = (env, id, on, vars) => Promise.all(vars.map((r) => setRole(env, id, r, on)));
 const ALL_ROLES = ['ROLE_LINKED', 'ROLE_VERIFIED', ...TIERS.map((t) => t[2])];
 
+// The role says staff checked one of their characters: it goes with the last checked one.
+async function dropVerifiedRole(c, userId) {
+  const left = await c.env.DB.prepare('SELECT 1 AS ok FROM links WHERE discord_id = ? AND verified_at IS NOT NULL LIMIT 1').bind(userId).first();
+  if (!left) await setRole(c.env, userId, 'ROLE_VERIFIED', false);
+}
+
 // ---------- list cache ----------
 
 // Per-isolate copy that writes can clear. The edge copy (caches.default) is per data center and only for anonymous reads;
@@ -646,7 +691,7 @@ async function addLink(c, user, input) {
   const league = field(input.league, RE.league);
   const key = character.toLowerCase();
   const DB = c.env.DB;
-  const existing = await DB.prepare('SELECT id, discord_id, league, account FROM links WHERE character_key = ?').bind(key).first();
+  const existing = await DB.prepare('SELECT id, discord_id, league, account, verified_at FROM links WHERE character_key = ?').bind(key).first();
   if (existing && existing.discord_id !== user.id) fail('taken');
   if (!existing) {
     const { n } = await DB.prepare('SELECT COUNT(*) AS n FROM links WHERE discord_id = ?').bind(user.id).first();
@@ -668,6 +713,7 @@ async function addLink(c, user, input) {
       invalidate(c, existing.league);
       invalidate(c, league);
     }
+    if (existing.verified_at != null && links.results[0].verified_at == null) c.ctx.waitUntil(dropVerifiedRole(c, user.id));
     return linkOut(links.results[0]);
   }
   try {
@@ -688,13 +734,19 @@ async function addLink(c, user, input) {
 
 async function removeLink(c, user, linkId) {
   const DB = c.env.DB;
-  const [, services, links] = await DB.batch([
-    DB.prepare('DELETE FROM verify_codes WHERE link_id IN (SELECT id FROM links WHERE id = ? AND discord_id = ?)').bind(linkId, user.id),
-    DB.prepare('DELETE FROM services WHERE link_id = ? AND discord_id = ? RETURNING league').bind(linkId, user.id),
-    DB.prepare('DELETE FROM links WHERE id = ? AND discord_id = ? RETURNING id').bind(linkId, user.id),
-  ]);
+  const [, services, links] = await withNewCols(
+    (cols) =>
+      DB.batch([
+        DB.prepare('DELETE FROM verify_codes WHERE link_id IN (SELECT id FROM links WHERE id = ? AND discord_id = ?)').bind(linkId, user.id),
+        DB.prepare(`DELETE FROM services WHERE link_id = ? AND discord_id = ? RETURNING league${cols}`).bind(linkId, user.id),
+        DB.prepare('DELETE FROM links WHERE id = ? AND discord_id = ? RETURNING verified_at').bind(linkId, user.id),
+      ]),
+    POST_COLS,
+  );
   if (!links.results.length) fail('not_found');
   for (const league of new Set(services.results.map((r) => r.league))) invalidate(c, league);
+  deletePosts(c, services.results);
+  if (links.results[0].verified_at != null) c.ctx.waitUntil(dropVerifiedRole(c, user.id));
 }
 
 // fromApp: the app always sends the schedule; Discord's /servico has no fields for it.
@@ -775,9 +827,13 @@ async function renewService(c, user, id) {
 }
 
 async function deleteService(c, user, id) {
-  const row = await c.env.DB.prepare('DELETE FROM services WHERE id = ? AND discord_id = ? RETURNING league, kind').bind(id, user.id).first();
+  const row = await withNewCols(
+    (cols) => c.env.DB.prepare(`DELETE FROM services WHERE id = ? AND discord_id = ? RETURNING league, kind${cols}`).bind(id, user.id).first(),
+    POST_COLS,
+  );
   if (!row) fail('not_found');
   invalidate(c, row.league, row.kind);
+  deletePosts(c, [row]);
 }
 
 async function createRequest(c, user, serviceId, qtyIn) {
@@ -868,25 +924,27 @@ async function vouchFor(c, user, requestId, starsIn, textIn, source) {
 
 async function deleteUserData(c, id) {
   const DB = c.env.DB;
-  const [leagues, voted] = await DB.batch([
-    DB.prepare('SELECT DISTINCT league FROM services WHERE discord_id = ?').bind(id),
-    DB.prepare(
-      'SELECT discord_id AS provider_id, rep_total, rep_good, rep_sum FROM users WHERE discord_id IN (SELECT provider_id FROM vouches WHERE voter_id = ? AND provider_id <> ?)',
-    ).bind(id, id),
-  ]);
+  const voted = await DB.prepare(
+    'SELECT discord_id AS provider_id, rep_total, rep_good, rep_sum FROM users WHERE discord_id IN (SELECT provider_id FROM vouches WHERE voter_id = ? AND provider_id <> ?)',
+  )
+    .bind(id, id)
+    .all();
   const votedIds = JSON.stringify(voted.results.map((r) => r.provider_id));
   // Ratings they received stay (with their requests): leaving must not wipe a bad history. Login recomputes them.
-  await DB.batch([
+  const wipe = (cols) => [
+    DB.prepare(`DELETE FROM services WHERE discord_id = ? RETURNING league${cols}`).bind(id),
     DB.prepare('DELETE FROM vouches WHERE voter_id = ? OR request_id IN (SELECT id FROM requests WHERE requester_id = ?)').bind(id, id),
     DB.prepare('DELETE FROM requests WHERE requester_id = ? OR (provider_id = ? AND id NOT IN (SELECT request_id FROM vouches WHERE provider_id = ?))').bind(id, id, id),
     DB.prepare('DELETE FROM verify_codes WHERE link_id IN (SELECT id FROM links WHERE discord_id = ?)').bind(id),
-    DB.prepare('DELETE FROM services WHERE discord_id = ?').bind(id),
     DB.prepare('DELETE FROM links WHERE discord_id = ?').bind(id),
     DB.prepare('DELETE FROM sessions WHERE discord_id = ?').bind(id),
     DB.prepare('DELETE FROM oauth_states WHERE discord_id = ?').bind(id),
     DB.prepare('DELETE FROM users WHERE discord_id = ?').bind(id),
     DB.prepare(REP_RECOMPUTE).bind(votedIds),
-  ]);
+  ];
+  const [ads] = await withNewCols((cols) => DB.batch(wipe(cols)), POST_COLS);
+  for (const league of new Set(ads.results.map((r) => r.league))) invalidate(c, league);
+  deletePosts(c, ads.results);
   if (voted.results.length) {
     listMemo.clear();
     // Losing this voter can drop a provider a tier; the Discord role must follow.
@@ -896,7 +954,6 @@ async function deleteUserData(c, id) {
     const after = new Map(now.results.map((r) => [r.discord_id, toRep(r).tier]));
     c.ctx.waitUntil(Promise.all(voted.results.map((r) => syncTier(c.env, r.provider_id, toRep(r).tier, after.get(r.provider_id) || 'none'))));
   }
-  for (const r of leagues.results) invalidate(c, r.league);
 }
 
 // ---------- OAuth (app login) ----------
@@ -1011,17 +1068,22 @@ async function oauthCallback(c, request, url) {
   }
   const me = await discordIdentify(c, code);
   if (!me) return page('denied', 400);
-  const [users] = await DB.batch([
+  const [users, , reps] = await DB.batch([
     DB.prepare(
       "INSERT INTO users (discord_id, name, status, created_at, updated_at) VALUES (?, ?, 'ok', ?, ?) " +
         'ON CONFLICT (discord_id) DO UPDATE SET name = excluded.name, updated_at = excluded.updated_at RETURNING status',
     ).bind(me.id, me.name, c.now, c.now),
     DB.prepare(REP_RECOMPUTE).bind(JSON.stringify([me.id])),
+    repStmt(c, me.id),
     row.challenge
       ? DB.prepare('UPDATE oauth_states SET discord_id = ? WHERE state = ?').bind(me.id, state)
       : DB.prepare('DELETE FROM oauth_states WHERE state = ?').bind(state),
   ]);
-  if (users.results[0] && users.results[0].status === 'ok') c.ctx.waitUntil(setRole(c.env, me.id, 'ROLE_LINKED', true));
+  if (users.results[0] && users.results[0].status === 'ok') {
+    // Back after /desligar with the ratings that stayed: the tier's role comes back with them.
+    const tier = TIERS.find(([t]) => t === toRep(reps.results[0]).tier);
+    c.ctx.waitUntil(userRoles(c.env, me.id, true, ['ROLE_LINKED', ...(tier ? [tier[2]] : [])]));
+  }
   return redirect(`${c.base}/oauth/done?state=${encodeURIComponent(state)}`, {
     'set-cookie': `${VERIFIER_COOKIE}=; Max-Age=0; Path=/oauth; Secure; HttpOnly; SameSite=Lax`,
   });
@@ -1109,11 +1171,16 @@ const ROUTES = [
     async (c, req, user) => {
       // Signing out takes the ads down: nobody can answer for them anymore.
       const DB = c.env.DB;
-      const [, gone] = await DB.batch([
-        DB.prepare('DELETE FROM sessions WHERE token_hash = ?').bind(user.tokenHash),
-        DB.prepare('DELETE FROM services WHERE discord_id = ? RETURNING league, kind').bind(user.id),
-      ]);
+      const [, gone] = await withNewCols(
+        (cols) =>
+          DB.batch([
+            DB.prepare('DELETE FROM sessions WHERE token_hash = ?').bind(user.tokenHash),
+            DB.prepare(`DELETE FROM services WHERE discord_id = ? RETURNING league, kind${cols}`).bind(user.id),
+          ]),
+        POST_COLS,
+      );
       for (const r of gone.results) invalidate(c, r.league, r.kind);
+      deletePosts(c, gone.results);
       return json({ ok: true });
     },
   ],
@@ -1751,9 +1818,37 @@ async function registerCommands(env) {
   await discordApi(env, 'PUT', `/applications/${env.DISCORD_CLIENT_ID}/guilds/${env.GUILD_ID}/commands`, COMMANDS);
 }
 
+// Discord calls per daily run to delete cards, retries included: the Worker has a cap on outside calls.
+const CARDS_PER_RUN = 200;
+
+// Fewest tries first, so a card Discord always refuses does not hold the others.
+async function deleteQueuedCards(env) {
+  const DB = env.DB;
+  const { results } = await DB.prepare(`SELECT discord_id AS card FROM limits WHERE discord_id GLOB '${CARD}*' ORDER BY count, day LIMIT ?`).bind(CARDS_PER_RUN).all();
+  const budget = { calls: CARDS_PER_RUN };
+  const gone = [];
+  const failed = [];
+  for (const { card } of results) {
+    if (budget.calls < 1) break;
+    const res = await deleteCard(env, card, budget);
+    (isGone(res) ? gone : failed).push(card);
+    // No answer or a long pause: the rest waits for the next run.
+    if (!res || res.status === 429) break;
+  }
+  if (!results.length) return;
+  await DB.batch([
+    DB.prepare('DELETE FROM limits WHERE discord_id IN (SELECT value FROM json_each(?))').bind(JSON.stringify(gone)),
+    DB.prepare('UPDATE limits SET count = count + 1 WHERE discord_id IN (SELECT value FROM json_each(?))').bind(JSON.stringify(failed)),
+  ]);
+}
+
 async function cleanup(env, now) {
   const DB = env.DB;
-  await DB.batch([
+  const queueExpired = DB.prepare(
+    `INSERT OR IGNORE INTO limits (discord_id, day, kind, count) SELECT '${CARD}' || post_channel || '/messages/' || post_message, ?, 'card', 0 FROM services ` +
+      'WHERE expires_at <= ? AND post_channel IS NOT NULL AND post_message IS NOT NULL',
+  ).bind(utcDay(now + CARD_QUEUE_TTL), now);
+  const clean = [
     DB.prepare('DELETE FROM services WHERE expires_at <= ?').bind(now),
     DB.prepare('DELETE FROM sessions WHERE expires_at <= ?').bind(now),
     DB.prepare('DELETE FROM oauth_states WHERE created_at < ?').bind(now - DAY),
@@ -1761,7 +1856,9 @@ async function cleanup(env, now) {
     DB.prepare('DELETE FROM limits WHERE day < ?').bind(utcDay(now - 2 * DAY)),
     // Past VOUCH_MAX an unrated request can never be rated again.
     DB.prepare('DELETE FROM requests WHERE vouched = 0 AND created_at < ?').bind(now - VOUCH_MAX - DAY),
-  ]);
+  ];
+  await withNewCols((cols) => DB.batch(cols ? [queueExpired, ...clean] : clean), POST_COLS);
+  await deleteQueuedCards(env);
 }
 
 export default {

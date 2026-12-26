@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import assert from 'node:assert/strict';
 import * as E from '../renderer/src/web/craft/craft-engine.ts';
+import { minLevelOk } from './fixtures/craft-min-level.mjs';
 
 const root = path.resolve(import.meta.dirname, '..');
 const data = JSON.parse(fs.readFileSync(path.join(root, 'renderer/public/data/craft/Bows.json'), 'utf8'));
@@ -33,7 +34,60 @@ const om = E.OMENS.find((o) => o.id === 'om-sin-exal');
 let t = E.apply(fresh(), data, cur('alchemy'), [], rnd).item;
 const before = t.mods.filter((m) => m.row.gen === 1).length;
 if (before < 3) { const s2 = E.apply(t, data, cur('exalt'), [om], rnd); assert.ok(s2.ok && s2.added[0].row.gen === 1); }
-for (let i = 0; i < 50; i++) { const x = E.apply(fresh(), data, cur('transmute:perfect'), [], rnd); if (x.ok) assert.ok(x.item.mods[0].row.lvl >= 70); }
+for (let i = 0; i < 50; i++) { const x = E.apply(fresh(), data, cur('transmute:perfect'), [], rnd); if (x.ok) assert.ok(minLevelOk(x.item.mods[0].row, 70, data.mods, 82)); }
+{
+  // A minimum level never takes a whole type of modifier out of the pool, and is refused on an item below it.
+  const types = (d, it, opts) => new Set(E.poolGroups(it, d, opts).groups.filter((x) => x.chance > 0).flatMap((x) => x.lines.map((l) => l.row.fam + E.variantOf(l.row))));
+  for (const slug of ['Rings', 'Boots_dex', 'Ruby']) {
+    const d = JSON.parse(fs.readFileSync(path.join(root, `renderer/public/data/craft/${slug}.json`), 'utf8'));
+    const it = { slug, base: d.bases.at(-1), ilvl: 82, rarity: 'magic', mods: [], sockets: 0, socketed: [] };
+    assert.deepEqual([...types(d, it, { minLvl: 70 })].sort(), [...types(d, it, {})].sort(), `${slug}: tipos com nível mínimo`);
+    const rows = E.poolGroups(it, d, { minLvl: 70 }).groups.flatMap((x) => x.rows).filter((x) => x.chance > 0);
+    assert.ok(rows.every((x) => minLevelOk(x.row, 70, d.mods, 82)), `${slug}: só o melhor tier fica abaixo do mínimo`);
+    assert.equal(E.poolGroups({ ...it, ilvl: 60 }, d, { minLvl: 70 }).totalWeight, 0, `${slug}: item abaixo do nível mínimo`);
+  }
+  // Tiers of one line written in the singular and in the plural.
+  const bows = JSON.parse(fs.readFileSync(path.join(root, 'renderer/public/data/craft/Crossbows.json'), 'utf8'));
+  const crossbow = { slug: 'Crossbows', base: bows.bases.at(-1), ilvl: 82, rarity: 'magic', mods: [], sockets: 0, socketed: [] };
+  const bolts = (opts) => E.poolGroups(crossbow, bows, opts).groups.flatMap((x) => x.rows).filter((x) => x.chance > 0 && x.row.fam === 'AdditionalAmmo').map((x) => x.row.en);
+  assert.deepEqual([bolts({}).length, bolts({ minLvl: 70 })], [2, ['Loads 2 additional bolts']], 'Crossbow: o tier de um virote só não passa do nível mínimo');
+  // A fractured modifier keeps its values with a Divine Orb.
+  const life = data.mods.find((m) => /\(\d+.\d+\)/.test(m.en) && m.lvl <= 82);
+  const fr = E.addManual(fresh(), life, () => 0.5, 'fractured').item;
+  const kept = [...fr.mods[0].vals];
+  for (let i = 0; i < 30; i++) {
+    const x = E.apply(fr, data, cur('divine'), [], rnd);
+    assert.ok(x.ok && x.rerolled);
+    assert.deepEqual(x.item.mods[0].vals, kept, 'Divine no fraturado');
+  }
+  // Ranges written from high to low reach both ends.
+  const row = { ...life, en: '(5—3)% less', pt: '' };
+  const got = new Set();
+  for (let i = 0; i < 300; i++) got.add(E.addManual(fresh(), row, rnd).item.mods[0].vals[0]);
+  assert.deepEqual([...got].sort(), [3, 4, 5], 'faixa escrita do maior para o menor');
+}
+{
+  // Essence of the Infinite: any of the attributes the base can have, never another one.
+  const infinite = (slug) => {
+    const d = JSON.parse(fs.readFileSync(path.join(root, `renderer/public/data/craft/${slug}.json`), 'utf8'));
+    const mat = E.essenceMaterials(d).filter((m) => m.name === 'Essence of the Infinite');
+    assert.equal(mat.length, 1, `${slug}: um só material`);
+    const it = { slug, base: d.bases.at(-1), ilvl: 82, rarity: 'magic', mods: [], sockets: 1, socketed: [] };
+    const got = (item) => {
+      const out = new Set();
+      for (let i = 0; i < 200; i++) {
+        const x = E.apply(item, d, mat[0], [], rnd);
+        out.add(x.ok ? x.added[0].row.fam : x.key);
+      }
+      return [...out].sort();
+    };
+    return { all: got(it), withInt: got({ ...it, mods: [{ uid: 1, row: d.mods.find((r) => r.fam === 'Intelligence') ?? d.mods[0], vals: [20], src: 'mod', fractured: false }] }) };
+  };
+  assert.deepEqual(infinite('Boots_int').all, ['Intelligence']);
+  assert.deepEqual(infinite('Boots_int').withInt, ['craft.err.sameFamily']);
+  assert.deepEqual(infinite('Rings').all, ['Dexterity', 'Intelligence', 'Strength']);
+  assert.deepEqual(infinite('Rings').withInt, ['Dexterity', 'Strength'], 'o atributo que o item já tem não é sorteado');
+}
 const mats = E.essenceMaterials(data);
 assert.ok(mats.length > 5, 'essências');
 const es = mats.find((m) => m.tier === 'normal' && m.row.lvl <= 82);
@@ -73,7 +127,7 @@ assert.ok(alloys.length >= 3, 'alloys do arco');
   assert.equal(E.apply(fresh(), data, al, [], rnd).key, 'craft.err.needRare');
 }
 const socks = E.socketMaterials(data);
-assert.ok(socks.length > 20 && E.maxSockets(data) === 3);
+assert.ok(socks.length > 20 && E.maxSockets(data) === 4);
 let si = fresh();
 for (let i = 0; i < 2; i++) { const x = E.apply(si, data, socks.find((s) => !E.isBound(s.socket)), [], rnd); assert.ok(x.ok); si = x.item; }
 assert.equal(si.socketed.length, 2);
@@ -306,7 +360,9 @@ console.log('ok (runas presas)');
   assert.equal(bone('Wands'), 'Preserved Jawbone');
   assert.equal(E.defaultSockets(cls.Two_Hand_Swords), 2);
   assert.equal(E.defaultSockets(cls.Daggers), 1);
-  assert.equal(E.maxSockets(cls.Boots_dex), 2);
+  assert.equal(E.maxSockets(cls.Boots_dex), 3);
+  // Real traps come with 2 (3 on an Exceptional one).
+  assert.deepEqual([E.defaultSockets(cls.Traps), E.maxSockets(cls.Traps)], [2, 4]);
   assert.equal(E.maxSockets(cls.Quivers), 0);
   assert.equal(E.categoryOf(cls.Crossbows), 'weapon2');
   assert.equal(E.categoryOf(cls.Spears), 'weapon1');
@@ -414,4 +470,20 @@ console.log('ok (runas presas)');
   assert.equal(E.addManual(a.item, other, rnd, 'desecrated').key, 'craft.err.hasDesecrated');
   assert.ok(E.addManual(a.item, other, rnd, 'normal').ok);
   console.log('ok (um profanado só, também na mão)');
+}
+
+// Prices belong to one league: a saved copy without it is ignored, and another league keeps only the pictures.
+{
+  const { readPrices, withoutPrices } = await import('../renderer/src/web/craft/craft-prices.ts');
+  const now = 10 * 60 * 60 * 1000;
+  const info = { 'orb of annulment': { icon: 'a.png', ex: 115.7 } };
+  const saved = { at: now - 1000, league: 'Conquerors of Wraeclast', ex: 300, info };
+  assert.deepEqual(readPrices(JSON.stringify(saved), now), saved);
+  assert.equal(readPrices(JSON.stringify({ ...saved, league: undefined }), now), null);
+  assert.equal(readPrices(JSON.stringify({ ...saved, at: now - 7 * 60 * 60 * 1000 }), now), null);
+  assert.equal(readPrices('{', now), null);
+  assert.equal(readPrices(null, now), null);
+  assert.deepEqual(withoutPrices(info), { 'orb of annulment': { icon: 'a.png', ex: null } });
+  assert.equal(info['orb of annulment'].ex, 115.7);
+  console.log('ok (preços do craft presos à liga)');
 }

@@ -1,6 +1,7 @@
-import { ChangeDetectionStrategy, Component, HostListener, computed, effect, inject, output, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, ElementRef, HostListener, afterNextRender, computed, effect, inject, output, signal } from '@angular/core';
 import type { ServiceCurrency, ServiceDraft, ServiceEta, ServiceKind } from '../background/bridge';
 import { I18n, TPipe } from '../i18n/i18n';
+import { BusyDirective } from '../ui/busy.directive';
 import { SelectComponent, type SelectOption } from '../ui/select.component';
 import { IconComponent } from '../ui/icon.component';
 import { SvcPriceComponent } from './services-bits.component';
@@ -24,7 +25,7 @@ const twoDecimals = (n: number) => Math.abs(n * 100 - Math.round(n * 100)) < 1e-
 // The "new listing" window: service or bulk sale, always from a verified character.
 @Component({
   selector: 'app-services-create',
-  imports: [TPipe, IconComponent, SelectComponent, SvcPriceComponent],
+  imports: [BusyDirective, TPipe, IconComponent, SelectComponent, SvcPriceComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './services-create.component.html',
   styleUrls: ['./services-shared.scss', './services-create.component.scss'],
@@ -58,6 +59,8 @@ export class ServicesCreateComponent {
   protected readonly to = signal('23:00');
   protected readonly details = signal('');
 
+  protected pressedOut = false;
+
   protected readonly bulk = computed(() => this.kind() !== 'service');
   protected readonly full = computed(() => this.state.fullKinds()[this.kind()]);
   protected readonly links = computed(() => this.state.verifiedLinks());
@@ -81,6 +84,9 @@ export class ServicesCreateComponent {
   });
 
   constructor() {
+    // Tab goes on inside the dialog, not in the page behind it.
+    const host = inject<ElementRef<HTMLElement>>(ElementRef);
+    afterNextRender(() => host.nativeElement.querySelector<HTMLElement>('.modal')?.focus());
     effect(() => {
       const types = typesOf(this.kind());
       if (!types.includes(this.type())) this.type.set(types[0]);
@@ -95,6 +101,11 @@ export class ServicesCreateComponent {
   @HostListener('document:keydown.escape')
   protected escape(): void {
     if (!this.state.busy()) this.close();
+  }
+
+  // Selecting a field's text and letting go out here is a click too: it must not throw the draft away.
+  protected outside(): void {
+    if (this.pressedOut) this.close();
   }
 
   protected close(): void {

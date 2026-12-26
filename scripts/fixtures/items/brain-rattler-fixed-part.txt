@@ -1,0 +1,22 @@
+Item Class: Two Hand Maces
+Rarity: Unique
+Brain Rattler
+Studded Greatclub
+--------
+Physical Damage: 28-42
+Lightning Damage: 1-112 (lightning)
+Critical Hit Chance: 5.00%
+Attacks per Second: 1.27 (augmented)
+--------
+Requires: Level 16, 31 Str
+--------
+Item Level: 71
+--------
+{ Unique Modifier — Damage, Elemental, Lightning, Attack }
+Adds 1 to 112(110-115) Lightning Damage
+{ Unique Modifier — Attack, Speed }
+10(10-15)% increased Attack Speed
+{ Unique Modifier }
+All damage with this Weapon causes Electrocution buildup — Unscalable Value
+--------
+The mind may have no limits, but the skull sure does.

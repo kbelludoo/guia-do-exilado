@@ -1,8 +1,8 @@
 'use strict';
-/** Local PoB2 discovery and path validation; build import is in pob-import.cjs. */
+/** Local PoB2 discovery and path validation. */
 const fs = require('node:fs');
 const path = require('node:path');
-const { execFileSync } = require('node:child_process');
+const { execFile, execFileSync } = require('node:child_process');
 
 const POB_VERSION_RE = /^\d+\.\d+\.\d+(?:[A-Za-z0-9.+-]*)?$/;
 const NAME_LOOKS_LIKE_POB_RE = /path\s*of\s*building|pathofbuilding|\bpob\b|pob2|pob-?poe2/i;
@@ -295,85 +295,106 @@ function directoryOfRegistryValue(raw) {
   return text.toLowerCase().endsWith('.exe') ? path.dirname(text) : text;
 }
 
+const REG_QUERY_OPTIONS = {
+  encoding: 'utf8',
+  timeout: 2000,
+  // The Uninstall list passes the default 1 MB on PCs with many programs (ENOBUFS = PoB2 not found).
+  maxBuffer: 16 * 1024 * 1024,
+  windowsHide: true,
+};
+const UNINSTALL_KEY = 'Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall';
+const UNINSTALL_QUERIES = [
+  [`HKCU\\${UNINSTALL_KEY}`, '/s'],
+  [`HKLM\\${UNINSTALL_KEY}`, '/s', '/reg:64'],
+  [`HKLM\\${UNINSTALL_KEY}`, '/s', '/reg:32'],
+];
+const APP_PATHS_QUERIES = ['HKCU', 'HKLM'].map((hive) => [`${hive}\\Software\\Microsoft\\Windows\\CurrentVersion\\App Paths\\${POB2_EXE}`]);
+
 function runRegQuery(args) {
   if (process.platform !== 'win32') return '';
   try {
-    return execFileSync('reg.exe', ['query', ...args], {
-      encoding: 'utf8',
-      timeout: 2000,
-      // The Uninstall list passes the default 1 MB on PCs with many programs (ENOBUFS = PoB2 not found).
-      maxBuffer: 16 * 1024 * 1024,
-      windowsHide: true,
-      stdio: ['ignore', 'pipe', 'ignore'],
-    });
+    return execFileSync('reg.exe', ['query', ...args], { ...REG_QUERY_OPTIONS, stdio: ['ignore', 'pipe', 'ignore'] });
   } catch {
     return '';
   }
 }
 
+function runRegQueryAsync(args) {
+  if (process.platform !== 'win32') return Promise.resolve('');
+  return new Promise((resolve) => {
+    try {
+      const child = execFile('reg.exe', ['query', ...args], REG_QUERY_OPTIONS, (err, stdout) => resolve(err ? '' : String(stdout || '')));
+      child.stdin?.end();
+    } catch {
+      resolve('');
+    }
+  });
+}
+
+function parseUninstallOutput(out) {
+  const found = [];
+  if (!out) return found;
+  let displayName = '';
+  let location = '';
+  const flush = () => {
+    if (displayName && NAME_LOOKS_LIKE_POB_RE.test(displayName) && location) {
+      found.push(location);
+    }
+    displayName = '';
+    location = '';
+  };
+  for (const line of out.split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (!trimmed) continue;
+    if (/^HKEY_/i.test(trimmed)) {
+      flush();
+      continue;
+    }
+    const m = trimmed.match(/^([^\s]+)\s+REG_\w+\s+(.*)$/);
+    if (!m) continue;
+    const valName = m[1];
+    const valData = m[2].trim();
+    if (valName.toLowerCase() === 'displayname') {
+      displayName = valData;
+    } else if (!location && /^(InstallLocation|DisplayIcon|UninstallString)$/i.test(valName)) {
+      const dir = directoryOfRegistryValue(valData);
+      if (dir) location = dir;
+    }
+  }
+  flush();
+  return found;
+}
+
+function parseAppPathsOutput(out) {
+  if (!out) return [];
+  for (const line of out.split(/\r?\n/)) {
+    const m = line.trim().match(/^(Path|\(Default\))\s+REG_\w+\s+(.*)$/i);
+    if (m && m[2]) {
+      const dir = directoryOfRegistryValue(m[2]);
+      if (dir) return [dir];
+    }
+  }
+  return [];
+}
+
 function registryInstallLocations() {
   if (process.platform !== 'win32') return [];
-  const found = [];
-  const base = 'Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall';
-  const queries = [
-    [`HKCU\\${base}`, '/s'],
-    [`HKLM\\${base}`, '/s', '/reg:64'],
-    [`HKLM\\${base}`, '/s', '/reg:32'],
-  ];
-  for (const args of queries) {
-    const out = runRegQuery(args);
-    if (!out) continue;
-    let displayName = '';
-    let location = '';
-    const flush = () => {
-      if (displayName && NAME_LOOKS_LIKE_POB_RE.test(displayName) && location) {
-        found.push(location);
-      }
-      displayName = '';
-      location = '';
-    };
-    for (const line of out.split(/\r?\n/)) {
-      const trimmed = line.trim();
-      if (!trimmed) continue;
-      if (/^HKEY_/i.test(trimmed)) {
-        flush();
-        continue;
-      }
-      const m = trimmed.match(/^([^\s]+)\s+REG_\w+\s+(.*)$/);
-      if (!m) continue;
-      const valName = m[1];
-      const valData = m[2].trim();
-      if (valName.toLowerCase() === 'displayname') {
-        displayName = valData;
-      } else if (!location && /^(InstallLocation|DisplayIcon|UninstallString)$/i.test(valName)) {
-        const dir = directoryOfRegistryValue(valData);
-        if (dir) location = dir;
-      }
-    }
-    flush();
-  }
-  return found;
+  return UNINSTALL_QUERIES.flatMap((args) => parseUninstallOutput(runRegQuery(args)));
 }
 
 function appPathsLocations() {
   if (process.platform !== 'win32') return [];
-  const found = [];
-  for (const hive of ['HKCU', 'HKLM']) {
-    const key = `${hive}\\Software\\Microsoft\\Windows\\CurrentVersion\\App Paths\\${POB2_EXE}`;
-    const out = runRegQuery([key]);
-    if (!out) continue;
-    for (const line of out.split(/\r?\n/)) {
-      const m = line.trim().match(/^(Path|\(Default\))\s+REG_\w+\s+(.*)$/i);
-      if (m && m[2]) {
-        const dir = directoryOfRegistryValue(m[2]);
-        if (dir) {
-          found.push(dir);
-          break;
-        }
-      }
-    }
-  }
-  return found;
+  return APP_PATHS_QUERIES.flatMap((args) => parseAppPathsOutput(runRegQuery(args)));
+}
+
+// The queries run in parallel off the main thread; reg.exe on the Uninstall list takes seconds on some PCs.
+async function registryLocationsAsync() {
+  if (process.platform !== 'win32') return { registry: [], appPaths: [] };
+  const [uninstall, appPaths] = await Promise.all([
+    Promise.all(UNINSTALL_QUERIES.map(runRegQueryAsync)),
+    Promise.all(APP_PATHS_QUERIES.map(runRegQueryAsync)),
+  ]);
+  return { registry: uninstall.flatMap(parseUninstallOutput), appPaths: appPaths.flatMap(parseAppPathsOutput) };
 }
 
 function parseLnkTarget(buf) {
@@ -573,6 +594,23 @@ function toWireCandidate(c) {
 }
 
 function discoverPobInstallations(savedPath = '') {
+  return rankDiscovery(savedPath, {
+    registry: () => registryInstallLocations(),
+    appPaths: () => appPathsLocations(),
+  });
+}
+
+async function discoverPobInstallationsAsync(savedPath = '') {
+  let found = { registry: [], appPaths: [] };
+  try {
+    found = await registryLocationsAsync();
+  } catch {
+    /* registry unavailable: the folder checks still run */
+  }
+  return rankDiscovery(savedPath, { registry: () => found.registry, appPaths: () => found.appPaths });
+}
+
+function rankDiscovery(savedPath, registrySources) {
   const env = process.env;
   const deadline = Date.now() + DISCOVERY_TIME_BUDGET_MS;
   const proposals = [];
@@ -591,8 +629,8 @@ function discoverPobInstallations(savedPath = '') {
     }
   };
 
-  safeCollect(() => registryInstallLocations(), 'registry');
-  safeCollect(() => appPathsLocations(), 'app_paths');
+  safeCollect(registrySources.registry, 'registry');
+  safeCollect(registrySources.appPaths, 'app_paths');
   for (const p of standardLocations(env)) {
     if (!explicit || canonicalKey(p) !== canonicalKey(explicit)) {
       proposals.push([p, 'standard']);
@@ -661,10 +699,17 @@ function detectCommonPobInstallation(savedPath = '') {
   return res.selected ? res.selected.path : '';
 }
 
+async function detectCommonPobInstallationAsync(savedPath = '') {
+  const res = await discoverPobInstallationsAsync(savedPath);
+  return res.selected ? res.selected.path : '';
+}
+
 module.exports = {
   resolveLuaDir,
   detectPobIdentity,
   validatePobPath,
   discoverPobInstallations,
   detectCommonPobInstallation,
+  discoverPobInstallationsAsync,
+  detectCommonPobInstallationAsync,
 };

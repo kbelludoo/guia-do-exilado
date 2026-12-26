@@ -90,6 +90,14 @@
 
 <label class="set-row">
   <div class="set-label">
+    <span class="t">{{ 'set.price.best' | t }}</span>
+    <span class="d">{{ 'set.price.best.d' | t }}</span>
+  </div>
+  <div class="set-ctrl"><input type="checkbox" class="toggle" [checked]="state.c().price.bestMods" (change)="state.patchBool('price', 'bestMods', $event)" /></div>
+</label>
+
+<label class="set-row">
+  <div class="set-label">
     <span class="t">{{ 'set.price.all' | t }}</span>
     <span class="d">{{ 'set.price.all.d' | t }}</span>
   </div>

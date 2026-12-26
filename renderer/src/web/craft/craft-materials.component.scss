@@ -68,7 +68,7 @@
   width: 100%;
   height: 2.2rem;
   padding: 0 12px;
-  border-radius: 999px;
+  border-radius: 10px;
   border: 1px solid var(--line-2);
   background: var(--bg-2);
   color: var(--text);
@@ -157,9 +157,8 @@
   gap: 6px;
   margin-top: 8px;
   color: var(--copper-2);
-  font-size: var(--fs-xs);
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+  font: 600 var(--fs-sm) / 1.3 var(--font-title);
+  letter-spacing: 0.04em;
 }
 
 .sech img {
@@ -239,15 +238,14 @@
   justify-content: space-between;
   margin-top: 12px;
   color: var(--copper-2);
-  font-size: var(--fs-xs);
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+  font: 600 var(--fs-sm) / 1.3 var(--font-title);
+  letter-spacing: 0.04em;
 }
 
 .omh .keep {
   margin: 0;
+  font: 400 var(--fs-sm) / 1.3 var(--font-body);
   letter-spacing: 0;
-  text-transform: none;
 }
 
 .omens {

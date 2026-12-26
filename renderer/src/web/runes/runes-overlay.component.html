@@ -1,13 +1,61 @@
-<div class="rn card" [class.pinned]="pinned()">
-  <app-overlay-topbar
-    icon="coins"
-    [title]="'runesov.title' | t"
-    [pinned]="pinned()"
-    (pinChange)="setPinned($event)"
-    (closed)="close()"
-    (dragStart)="dragStart()"
-    (dragEnd)="dragEnd()"
-  />
+<div class="rn" [class.with-medal]="hero()">
+  <app-overlay-hero [pinned]="pinned()" (pinChange)="setPinned($event)" (closed)="close()" (dragStart)="dragStart()" (dragEnd)="dragEnd()">
+    @if (hero(); as h) {
+      <div class="head">
+        <div class="medal">
+          <span class="art">
+            @if (icon(h.row); as src) {
+              <img [src]="src" alt="" draggable="false" />
+            } @else {
+              <app-icon name="coins" [size]="34" />
+            }
+          </span>
+          @if (price(h.total); as v) {
+            <span class="plate"><ng-container [ngTemplateOutlet]="amount" [ngTemplateOutletContext]="{ $implicit: v }" /></span>
+          }
+        </div>
+        <div class="kicker">{{ (lead() ? 'runesov.best' : 'runesov.compare') | t }}</div>
+        <div class="title" [title]="name(h.row, h.name)">{{ name(h.row, h.name) }}</div>
+        <div class="sub">
+          @if (totals().length === 1) {
+            {{ 'runesov.one' | t }}
+          } @else if (lead() === 0) {
+            {{ 'runesov.tie' | t }}
+          } @else if (price(lead()); as v) {
+            {{ 'runesov.lead' | t: { n: v.text, cur: v.cur } }}
+          } @else if (!waiting()) {
+            {{ 'runesov.missing' | t }}
+          }
+        </div>
+      </div>
+    } @else {
+      <div class="kicker">{{ 'runesov.title' | t }}</div>
+      <div class="sub">{{ 'runesov.hint' | t }}</div>
+    }
+  </app-overlay-hero>
+
+  @if (totals().length) {
+    <section class="cmp" [attr.aria-label]="'runesov.compare' | t">
+      @for (p of totals(); track p.name) {
+        <div class="row" [class.best]="best() === p.name">
+          <span class="ic">
+            @if (icon(p.row); as src) {
+              <img [src]="src" alt="" draggable="false" />
+            }
+          </span>
+          <span class="stepper">
+            <button class="mini" [attr.aria-label]="'runesov.less' | t" (click)="step(p, -1)" [disabled]="p.qty <= 1"><app-icon name="minus" [size]="11" [stroke]="2.6" /></button>
+            <span class="qty">{{ p.qty }}</span>
+            <button class="mini" [attr.aria-label]="'runesov.more' | t" (click)="step(p, 1)"><app-icon name="plus" [size]="11" [stroke]="2.6" /></button>
+          </span>
+          <span class="nm" [title]="name(p.row, p.name)">{{ name(p.row, p.name) }}</span>
+          <ng-container [ngTemplateOutlet]="value" [ngTemplateOutletContext]="{ $implicit: p.total }" />
+          <button class="rm" [title]="'runesov.remove' | t" [attr.aria-label]="'runesov.remove' | t" (click)="remove(p)">×</button>
+        </div>
+      }
+      <button class="link" (click)="clear()">{{ 'runesov.clear' | t }}</button>
+    </section>
+  }
 
   <div class="sbox" [class.typing]="typing()">
     <app-icon name="search" [size]="15" [stroke]="2" />
@@ -31,76 +79,23 @@
     }
   </div>
 
-  @if (totals().length) {
-    <section class="cmp" [attr.aria-label]="'runesov.compare' | t">
-      <div class="cmp-head">
-        <span>{{ 'runesov.compare' | t }}</span>
-        <button class="link" (click)="clear()">{{ 'runesov.clear' | t }}</button>
-      </div>
-      @for (p of totals(); track p.name) {
-        <div class="pick" [class.best]="best() === p.name">
-          <span class="ic">
-            @if (icon(p.row); as src) {
-              <img [src]="src" alt="" draggable="false" />
-            }
-          </span>
-          <span class="stepper">
-            <button class="mini" [attr.aria-label]="'runesov.less' | t" (click)="step(p, -1)" [disabled]="p.qty <= 1"><app-icon name="minus" [size]="12" [stroke]="2.4" /></button>
-            <span class="qty">{{ p.qty }}×</span>
-            <button class="mini" [attr.aria-label]="'runesov.more' | t" (click)="step(p, 1)"><app-icon name="plus" [size]="12" [stroke]="2.4" /></button>
-          </span>
-          <span class="nm" [title]="name(p.row, p.name)">{{ name(p.row, p.name) }}</span>
-          @if (price(p.total); as v) {
-            <span class="val"
-              >{{ v.text }}
-              @if (v.icon) {
-                <img class="cur" [src]="v.icon" [alt]="v.cur" [title]="v.cur" draggable="false" />
-              } @else {
-                <span class="cur-t">{{ v.cur }}</span>
-              }
-            </span>
-          } @else {
-            <span class="val none">{{ 'runesov.noPrice' | t }}</span>
-          }
-          @if (best() === p.name) {
-            <app-icon class="star" name="star" [size]="14" [stroke]="2" [attr.title]="'runesov.best' | t" />
-          }
-          <button class="x rm" [title]="'runesov.remove' | t" [attr.aria-label]="'runesov.remove' | t" (click)="remove(p)">×</button>
-        </div>
-      }
-    </section>
-  } @else {
-    <p class="hint">{{ 'runesov.hint' | t }}</p>
-  }
-
   @if (error()) {
     <p class="msg err">{{ error() }}</p>
-  } @else if (busy() && !visible().length) {
+  } @else if (waiting()) {
     <p class="msg">{{ 'runesov.loading' | t }}</p>
   }
 
   <ul class="list" role="list">
     @for (r of visible(); track r.cat + r.name) {
       <li>
-        <button class="rrow" [class.top]="!totals().length && topRow() === r.name" [class.extra]="!r.known" [title]="'runesov.add' | t" (click)="add(r)">
+        <button class="row" [class.extra]="!r.known" [title]="'runesov.add' | t" (click)="add(r)">
           <span class="ic">
             @if (icon(r); as src) {
               <img [src]="src" alt="" draggable="false" />
             }
           </span>
           <span class="nm">{{ name(r, r.name) }}</span>
-          @if (price(r.div); as v) {
-            <span class="val"
-              >{{ v.text }}
-              @if (v.icon) {
-                <img class="cur" [src]="v.icon" [alt]="v.cur" [title]="v.cur" draggable="false" />
-              } @else {
-                <span class="cur-t">{{ v.cur }}</span>
-              }
-            </span>
-          } @else {
-            <span class="val none">{{ 'runesov.noPrice' | t }}</span>
-          }
+          <ng-container [ngTemplateOutlet]="value" [ngTemplateOutletContext]="{ $implicit: r.div }" />
         </button>
       </li>
     } @empty {
@@ -109,9 +104,26 @@
       }
     }
     @if (hidden()) {
-      <li class="more">{{ 'runesov.hidden' | t: { n: hidden() } }}</li>
+      <li class="msg">{{ 'runesov.hidden' | t: { n: hidden() } }}</li>
     }
   </ul>
 
   <p class="foot">{{ 'runesov.source' | t: { league: league() || '—' } }}</p>
 </div>
+
+<ng-template #value let-div>
+  @if (price(div); as v) {
+    <span class="val"><ng-container [ngTemplateOutlet]="amount" [ngTemplateOutletContext]="{ $implicit: v }" /></span>
+  } @else {
+    <span class="val none">{{ waiting() ? '…' : ('runesov.noPrice' | t) }}</span>
+  }
+</ng-template>
+
+<ng-template #amount let-v>
+  {{ v.text }}
+  @if (v.icon) {
+    <img class="cur" [src]="v.icon" [alt]="v.cur" [title]="v.cur" draggable="false" />
+  } @else {
+    <small>{{ v.cur }}</small>
+  }
+</ng-template>

@@ -89,7 +89,8 @@ test('"c_" prefixed and bugged area ids are cleaned', () => {
 
 test('a chat message quoting the area text is not an area change', () => {
   assert.equal(parseLine(`${T} [INFO Client 2772] #Fulano: Generating level 5 area "g4_1" with seed 1`), null);
-  assert.equal(parseLine(`${T} [INFO Client 2772] @From Fulano: Generating level 5 area "g4_1"`), null);
+  // A whisper is a whisper (trade requests card), never an area.
+  assert.equal(parseLine(`${T} [INFO Client 2772] @From Fulano: Generating level 5 area "g4_1"`)?.type, 'whisper');
 });
 
 test('level-up tails for Japanese, Korean and Traditional Chinese clients', () => {

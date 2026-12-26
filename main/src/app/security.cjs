@@ -2,6 +2,7 @@
 // Pure security rules (no Electron here, so the tests run them in plain Node).
 const path = require('node:path');
 const { fileURLToPath } = require('node:url');
+const { cleanWhiteboard } = require('../whiteboard/whiteboard-data.cjs');
 
 // --- navigation ---------------------------------------------------------------------------------
 
@@ -45,9 +46,9 @@ function stripTestEnv(env) {
 
 // Channels only the main window uses: sign-in to the trade site, folder pickers and the ones that type into the game.
 const MAIN_WINDOW_ONLY = new Set([
-  'trade:auth-login', 'trade:auth-logout', 'pob:pick-folder', 'pob:pick-xml', 'shell:openExports',
+  'trade:auth-login', 'trade:auth-logout', 'pob:pick-folder', 'pob:pick-xml', 'shell:openExports', 'sessions:reveal',
   'lootfilter:apply', 'lootfilter:fetch-update', 'anoints:search',
-  'services:login', 'services:logout', 'services:request',
+  'services:login', 'services:logout', 'services:request', 'services:reminder-dismiss', 'services:reminder-rate', 'update:install',
 ]);
 
 // IPC only from the top frame of an app page (same rule as navigation); a few channels only from the main window.
@@ -95,6 +96,17 @@ function sanitizeStoredConfig(raw) {
   return isObj(raw) ? cleanFields({ ...raw }, {}) : {};
 }
 
+// Trade request replies are typed into the game chat: one plain short line.
+const TREQ_TEXT_MAX = 120;
+const TREQ_FLAGS = ['card', 'notify', 'sound'];
+const TREQ_TEXTS = ['waitText', 'thanksText'];
+function cleanTradeRequests(v, prev) {
+  const p = isObj(prev) ? prev : {};
+  const flags = Object.fromEntries(TREQ_FLAGS.map((k) => [k, typeof v?.[k] === 'boolean' ? v[k] : typeof p[k] === 'boolean' ? p[k] : true]));
+  const texts = Object.fromEntries(TREQ_TEXTS.map((k) => [k, typeof v?.[k] === 'string' ? v[k].replace(/[\u0000-\u001f\u007f-\u009f]/g, '').slice(0, TREQ_TEXT_MAX) : '']));
+  return { ...(isObj(v) ? v : {}), ...flags, ...texts };
+}
+
 function cleanFields(out, before) {
   // Log file: only a Client.txt (the picker and the auto-detection only find those).
   if (out.log !== undefined) {
@@ -128,6 +140,19 @@ function cleanFields(out, before) {
     };
     out.pob = { ...out.pob, profiles: out.pob.profiles.flatMap(keep) };
   }
+
+  // --- slot: whiteboard --- (palette colour, width and toolbar place only)
+  if (out.whiteboard !== undefined) out.whiteboard = cleanWhiteboard(out.whiteboard);
+
+  // --- slot: display --- (ultrawide mode moves where the overlays open)
+  if (out.display !== undefined) {
+    const mode = isObj(out.display) ? out.display.ultrawide : undefined;
+    const ok = mode === 'auto' || mode === 'always' || mode === 'never';
+    out.display = { ...(isObj(out.display) ? out.display : {}), ultrawide: ok ? mode : 'auto' };
+  }
+
+  // --- slot: tradeRequests --- (bad flag keeps the previous one; replies lose control characters)
+  if (out.tradeRequests !== undefined) out.tradeRequests = cleanTradeRequests(out.tradeRequests, before.tradeRequests);
 
   // Empty means automatic detection.
   if (isObj(out.window) && out.window.gameTitle !== undefined && out.window.gameTitle !== '' && !isValidGameTitle(out.window.gameTitle)) {
@@ -182,14 +207,36 @@ function liveCookieHeader(cookies, now = Date.now()) {
     .join('; ');
 }
 
+// --- links opened in the browser ----------------------------------------------------------------
+
+/** Normalized https address, or '' (other schemes and addresses with a user or password are refused). */
+function externalHttpsUrl(raw) {
+  if (typeof raw !== 'string' || !raw) return '';
+  let u;
+  try {
+    u = new URL(raw);
+  } catch {
+    return '';
+  }
+  if (u.protocol !== 'https:' || u.username || u.password || !u.hostname) return '';
+  return u.href;
+}
+
+function openExternalHttps(raw) {
+  const href = externalHttpsUrl(raw);
+  if (href) void require('electron').shell.openExternal(href);
+  return Boolean(href);
+}
+
 module.exports = {
+  isNetworkPath,
+  externalHttpsUrl,
+  openExternalHttps,
   isAllowedNavigation,
   isTrustedSender,
   sanitizeConfig,
   sanitizeStoredConfig,
   isValidGameTitle,
-  GAME_TITLE_MIN,
-  GAME_TITLE_MAX,
   stripTestEnv,
   redactSecrets,
   assertLiveSocketUrl,

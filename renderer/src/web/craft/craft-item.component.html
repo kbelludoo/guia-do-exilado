@@ -18,13 +18,13 @@
   </div>
   <label class="rep">
     <span>{{ 'craft.repeat' | t }}</span>
-    <input type="number" min="1" max="500" [value]="state.repeat()" (change)="setRepeat($any($event.target).value)" />
+    <input type="number" min="1" max="500" [value]="state.repeat()" (change)="setRepeat($any($event.target))" />
     <small>{{ 'craft.repeatHint' | t }}</small>
   </label>
   <div class="acts">
-    <button class="btn" [disabled]="!state.history().length" (click)="state.undo()" [title]="'craft.undo' | t"><app-icon name="reset" [size]="16" /> {{ 'craft.undoBtn' | t }}</button>
+    <button class="btn" [disabled]="!state.history().length" (click)="state.undo()" [title]="'craft.undo' | t"><app-icon name="undo" [size]="16" /> {{ 'craft.undoBtn' | t }}</button>
     <button class="btn" (click)="copyItem()"><app-icon name="copy" [size]="16" /> {{ 'craft.copyBtn' | t }}</button>
-    <button class="btn" (click)="state.resetItem()"><app-icon name="reset" [size]="16" /> {{ 'craft.reset' | t }}</button>
+    <button class="btn" (click)="state.resetItem()"><app-icon name="trash" [size]="16" /> {{ 'craft.reset' | t }}</button>
   </div>
 
   @if (state.openReveal(); as rv) {

@@ -16,5 +16,5 @@ export class SettingsAboutComponent {
   protected readonly state = inject(SettingsState);
   protected readonly repoUrl = GITHUB_URL;
   protected readonly noticeUrl = `${GITHUB_URL}/blob/main/NOTICE.md`;
-  protected readonly safetyItems = ['about.no.memory', 'about.no.inject', 'about.no.screen', 'about.no.automation'];
+  protected readonly safetyItems = ['about.no.memory', 'about.no.inject', 'about.no.automation'];
 }

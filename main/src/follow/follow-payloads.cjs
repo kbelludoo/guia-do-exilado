@@ -42,7 +42,7 @@ function cleanFollowNotice(n) {
 function validCardState(state) {
   if (!state || typeof state !== 'object') return false;
   if (state.build !== null && (typeof state.build !== 'object' || !Array.isArray(state.build.stages) || state.build.stages.length > MAX_STAGES)) return false;
-  return Array.isArray(state.starts) && state.starts.length <= MAX_STAGES;
+  return [state.starts, state.bases].every((list) => Array.isArray(list) && list.length <= MAX_STAGES);
 }
 
 Object.assign(exports, { cleanFollowNotice, validCardState, MAX_STAGES });

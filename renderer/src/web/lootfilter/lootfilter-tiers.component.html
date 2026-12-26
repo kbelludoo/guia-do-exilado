@@ -1,167 +1,187 @@
-<p class="hint">{{ 'lf.hint' | t }}</p>
-
-<div class="tiers">
-  @for (s of group().subs; track s.id) {
-    @if (group().subs.length > 1) {
-      <h3 class="sub">{{ s.label ? (s.label | t) : s.text }}</h3>
+@for (s of sections(); track s.id) {
+  @if (s.label) {
+    <h3 class="sub">
+      <span>{{ s.label }}</span>
+      @if (s.off.length) {
+        <button type="button" class="fold" (click)="toggleOff(s.id)" [attr.aria-expanded]="offOpen(s.id)">
+          {{ 'lf.offCount' | t: { n: s.off.length } }} <app-icon [name]="offOpen(s.id) ? 'chevronDown' : 'chevronRight'" [size]="14" />
+        </button>
+      }
+    </h3>
+  }
+  <div class="rows">
+    @for (t of s.shown; track tierId(t)) {
+      <ng-container [ngTemplateOutlet]="row" [ngTemplateOutletContext]="{ $implicit: t }" />
     }
-  @for (t of s.tiers; track tierId(t)) {
-    <section
-      class="tier"
-      [attr.data-tier]="tierId(t)"
-      [class.open]="isOpen(t)"
-      [class.off]="!t.enabled"
-      [class.is-hidden]="t.visibility === 'Hide'"
-      [class.drop-ok]="over() === tierId(t)"
-      [class.drop-no]="refuses(t)"
-      (dragover)="dragOver($event, t)"
-      (dragleave)="dragLeave($event, t)"
-      (drop)="drop($event, t)"
-    >
-      <header class="head">
-        @if (!t.editable) {
-          <span class="lock" [title]="'lf.locked' | t"><app-icon name="shield" [size]="15" /></span>
-        } @else if (!t.enabled) {
-          <button class="btn small" (click)="state.turnOn(t)" [disabled]="state.busy()" [title]="'lf.off' | t">{{ 'lf.turnOn' | t }}</button>
-        } @else {
-          <input
-            type="checkbox"
-            class="vis"
-            [checked]="t.visibility !== 'Hide'"
-            [disabled]="state.busy()"
-            (change)="visibility(t, $any($event.target).checked)"
-            [attr.aria-label]="'lf.visibility' | t"
-            [title]="(t.visibility === 'Hide' ? 'lf.hiddenTag' : 'lf.show') | t"
-          />
+  </div>
+  @if (s.hidden.length) {
+    @if (s.shown.length) {
+      <h4 class="sub soft">{{ 'lf.show.hidden' | t }}</h4>
+    }
+    <div class="rows">
+      @for (t of s.hidden; track tierId(t)) {
+        <ng-container [ngTemplateOutlet]="row" [ngTemplateOutletContext]="{ $implicit: t }" />
+      }
+    </div>
+  }
+  @if (s.off.length && !s.label) {
+    <h4 class="sub soft">
+      <button type="button" class="fold" (click)="toggleOff(s.id)" [attr.aria-expanded]="offOpen(s.id)">
+        {{ 'lf.offCount' | t: { n: s.off.length } }} <app-icon [name]="offOpen(s.id) ? 'chevronDown' : 'chevronRight'" [size]="14" />
+      </button>
+    </h4>
+  }
+  @if (s.off.length && offOpen(s.id)) {
+    <div class="rows">
+      @for (t of s.off; track tierId(t)) {
+        <ng-container [ngTemplateOutlet]="row" [ngTemplateOutletContext]="{ $implicit: t }" />
+      }
+    </div>
+  }
+} @empty {
+  <p class="muted none">{{ (state.show() === 'hidden' ? 'lf.noneHidden' : 'lf.noneShown') | t }}</p>
+}
+
+<ng-template #row let-t>
+  @let id = tierId(t);
+  @let open = isOpen(t);
+  <section
+    class="tier"
+    [attr.data-tier]="id"
+    [class.open]="open"
+    [class.dim]="!t.enabled || t.visibility === 'Hide'"
+    [class.drop-ok]="over() === id"
+    [class.drop-no]="refuses(t)"
+    (dragover)="dragOver($event, t)"
+    (dragleave)="dragLeave($event, t)"
+    (drop)="drop($event, t)"
+  >
+    <header class="head">
+      @if (!t.editable) {
+        <span class="lock" role="img" [attr.aria-label]="'lf.locked' | t" [title]="'lf.locked' | t"><app-icon name="shield" [size]="16" /></span>
+      } @else if (!t.enabled) {
+        <button class="btn small" (click)="state.turnOn(t)" [disabled]="state.busy()" [appBusy]="state.busy()" [title]="'lf.off' | t">{{ 'lf.turnOn' | t }}</button>
+      } @else {
+        <input type="checkbox" class="vis" [checked]="t.visibility !== 'Hide'" [disabled]="state.busy()" (change)="visibility(t, $any($event.target).checked)" [attr.aria-label]="('lf.visibility' | t) + ': ' + state.fullNameOf(t)" [title]="'lf.visibility' | t" />
+      }
+
+      <button type="button" class="title" (click)="toggle(t)" [attr.aria-expanded]="open">
+        <span class="name">
+          <b>{{ state.nameOf(t) }}</b>
+          @if (state.detailOf(t); as detail) {
+            <small>{{ detail }}</small>
+          }
+        </span>
+
+        <span class="peek">
+          @for (b of peek(t); track b) {
+            @if (picture(b); as src) {
+              <img [src]="src" [alt]="state.displayName(b)" [title]="state.displayName(b)" />
+            } @else {
+              <span class="glyph" [title]="state.displayName(b)"><app-icon [name]="fallbackIcon(t)" [size]="15" /></span>
+            }
+          }
+          @if (more(t)) {
+            <small>+{{ more(t) }}</small>
+          }
+        </span>
+
+        <span class="marks">
+          <span class="spot">
+            @if (t.style.minimap; as m) {
+              <svg viewBox="-1 -1 26 26" width="14" height="14" [style.color]="gameColor(m.color)" role="img" [attr.aria-label]="'lf.minimap' | t"><path [attr.d]="shape(m.shape)" fill="currentColor" /></svg>
+            }
+          </span>
+          <span class="spot">
+            @if (t.style.effect; as e) {
+              <span class="beam" role="img" [style.color]="gameColor(e.color)" [attr.aria-label]="'lf.beam' | t" [title]="'lf.beam' | t"></span>
+            }
+          </span>
+          <span class="spot">
+            @if (t.style.sound || t.style.customSound) {
+              <app-icon name="bell" [size]="13" role="img" [attr.aria-label]="'lf.snd.title' | t" [title]="'lf.snd.title' | t" />
+            }
+          </span>
+        </span>
+
+        <span class="drop"><span [class]="'preview ' + size(t)" [style]="look(t)">{{ t.bases[0] ? state.displayName(t.bases[0]) : ('lf.item' | t) }}</span></span>
+        <app-icon class="chev" [name]="open ? 'chevronDown' : 'chevronRight'" [size]="16" />
+      </button>
+    </header>
+
+    @if (open) {
+      @let tabs = tabsOf(t);
+      @let tab = tabOf(t);
+      <div class="body">
+        @if (tabs.length > 1) {
+          <div class="seg" role="group" [attr.aria-label]="state.nameOf(t)">
+            @for (x of tabs; track x) {
+              <button type="button" [class.on]="tab === x" [attr.aria-pressed]="tab === x" (click)="setTab(t, x)">
+                {{ (x === 'sound' ? 'lf.snd.title' : 'lf.tab.' + x) | t }}
+                @if (x === 'items') {
+                  <span class="n">{{ t.bases.length }}</span>
+                }
+              </button>
+            }
+          </div>
         }
 
-        <button class="title" (click)="toggle(t)" [attr.aria-expanded]="isOpen(t)" [title]="(isOpen(t) ? 'lf.closeItems' : 'lf.openItems') | t">
-          <span class="name">{{ tierName(t.type, t.tier) }}</span>
-
-          <span class="peek">
-            @for (b of peek(t); track b) {
-              @if (picture(b); as src) {
-                <img [src]="src" [alt]="state.displayName(b)" [title]="state.displayName(b)" />
-              } @else {
-                <span class="glyph" [title]="state.displayName(b)"><app-icon [name]="fallbackIcon(t)" [size]="15" /></span>
-              }
-            }
-            @if (more(t)) {
-              <span class="more">+{{ more(t) }}</span>
-            }
-            @if (!t.bases.length) {
-              <span class="more">{{ 'lf.noItems' | t }}</span>
-            }
-          </span>
-
-          <span class="marks">
-            @if (t.style.minimap; as m) {
-              <span class="mark" [style.color]="gameColor(m.color)" [title]="'lf.minimap' | t">{{ shape(m.shape) }}</span>
-            }
-            @if (t.style.effect; as e) {
-              <span class="beam" [style.color]="gameColor(e.color)" [title]="'lf.beam' | t"></span>
-            }
-            @if (t.style.sound; as s) {
-              <span class="mark sound" [title]="'lf.sound' | t: { n: s.id }"><app-icon name="bell" [size]="13" />{{ s.id }}</span>
-            } @else if (t.style.customSound; as c) {
-              <span class="mark sound" [title]="'lf.snd.custom' | t: { file: c.file }"><app-icon name="bell" [size]="13" />♪</span>
-            }
-          </span>
-
-          <span [class]="'preview ' + size(t)" [style]="look(t)">{{ t.bases[0] ? state.displayName(t.bases[0]) : tierName(t.type, t.tier) }}</span>
-          <app-icon class="chev" [name]="isOpen(t) ? 'chevronDown' : 'chevronRight'" [size]="16" />
-        </button>
-      </header>
-
-      @if (isOpen(t)) {
-        <div class="body">
-          @if (t.bases.length) {
-            <div class="cards">
+        @switch (tab) {
+          @case ('items') {
+            <div class="chips">
               @for (b of t.bases; track b) {
-                <span
-                  class="card-item"
-                  [class.draggable]="t.editable"
-                  [attr.draggable]="t.editable"
-                  tabindex="0"
-                  (dragstart)="dragStart($event, t, b)"
-                  (dragend)="dragEnd()"
-                  (contextmenu)="openMenu($event, t, b)"
-                  (keydown.enter)="openMenu($event, t, b)"
-                  [title]="t.editable ? ('lf.cardTip' | t) : state.displayName(b)"
-                >
-                  @if (picture(b); as src) {
-                    <img [src]="src" alt="" />
-                  } @else {
-                    <span class="glyph"><app-icon [name]="fallbackIcon(t)" [size]="14" /></span>
-                  }
-                  <span class="label">{{ state.displayName(b) }}</span>
+                <span class="chip-item" [class.picked]="menu()?.base === b && menu()?.tier === t" [class.draggable]="t.editable" [attr.draggable]="t.editable" (dragstart)="dragStart($event, t, b)" (dragend)="dragEnd()" (contextmenu)="openMenu($event, t, b)">
+                  <button type="button" class="item" [disabled]="!t.editable" (click)="openMenu($event, t, b)" [title]="t.editable ? ('lf.cardTip' | t) : ''">
+                    @if (picture(b); as src) {
+                      <img [src]="src" alt="" draggable="false" />
+                    } @else {
+                      <span class="glyph"><app-icon [name]="fallbackIcon(t)" [size]="14" /></span>
+                    }
+                    <span class="label">{{ state.displayName(b) }}</span>
+                  </button>
                   @if (t.editable) {
-                    <button class="x" (click)="state.removeBase(t, b)" [disabled]="state.busy()" [title]="'lf.removeTip' | t" [attr.aria-label]="'lf.remove' | t">
-                      ×
-                    </button>
+                    <button type="button" class="x" (click)="state.removeBase(t, b)" [disabled]="state.busy()" [title]="'lf.removeTip' | t" [attr.aria-label]="('lf.remove' | t) + ': ' + state.displayName(b)">×</button>
                   }
                 </span>
               }
-            </div>
-          } @else {
-            <p class="muted">{{ 'lf.byRules' | t }}</p>
-          }
-
-          @if (t.editable && t.enabled && t.bases.length) {
-            <div class="add">
-              <input
-                type="text"
-                [attr.list]="listId(t)"
-                [value]="addText(t)"
-                (input)="setAdd(t, $any($event.target).value)"
-                (keydown.enter)="add(t)"
-                [placeholder]="'lf.addItem' | t"
-                [attr.aria-label]="'lf.addItem' | t"
-              />
-              <button class="btn small" (click)="add(t)" [disabled]="state.busy() || !canAdd(t)">{{ 'lf.add' | t }}</button>
-              <datalist [id]="listId(t)">
-                @for (n of state.baseNamesFor(t.type); track n) {
-                  <option [value]="n"></option>
+              @if (t.editable && t.enabled) {
+                @if (addingTo() === id) {
+                  <span class="adder">
+                    <input #adder type="text" [attr.list]="listId(t)" [value]="addText()" (input)="addText.set($any($event.target).value)" (keydown.enter)="add(t)" (keydown.escape)="stopAdding($event)" [placeholder]="'lf.addItem' | t" [attr.aria-label]="'lf.addItem' | t" />
+                    <button type="button" class="btn small" (click)="add(t)" [disabled]="state.busy() || !canAdd(t)" [appBusy]="state.busy()">{{ 'lf.add' | t }}</button>
+                    <datalist [id]="listId(t)">
+                      @for (n of state.baseNamesFor(t); track n) {
+                        <option [value]="n"></option>
+                      }
+                    </datalist>
+                  </span>
+                } @else {
+                  <button type="button" class="more-item" (click)="startAdding(t)"><app-icon name="plus" [size]="14" /> {{ 'lf.addItem' | t }}</button>
                 }
-              </datalist>
+              }
             </div>
           }
-
-          @if (t.enabled && t.overrides) {
-            <app-lootfilter-overrides [tier]="t" />
-          }
-
-          @if (t.editable && t.enabled) {
+          @case ('look') {
             <app-lootfilter-look [tier]="t" />
           }
-
-          @if (t.thresholds.length) {
-            <p class="rules">
-              {{ 'lf.rules' | t }}:
-              @for (r of t.thresholds; track r.key) {
-                <code>{{ r.key }} {{ r.op }} {{ r.value }}</code>
-              }
-            </p>
+          @case ('sound') {
+            <app-lootfilter-sound [tier]="t" />
           }
-        </div>
-      } @else if (over() === tierId(t) && state.dragging(); as d) {
-        <p class="drop-hint">{{ 'lf.dropHere' | t: { base: state.displayName(d.base), tier: tierName(t.type, t.tier) } }}</p>
-      }
-    </section>
-  }
-  }
-</div>
+          @default {
+            <p class="muted">{{ (t.editable ? 'lf.byRules' : 'lf.locked') | t }}</p>
+          }
+        }
+
+        @if (t.enabled && t.overrides) {
+          <app-lootfilter-overrides [tier]="t" />
+        }
+      </div>
+    } @else if (over() === id && state.dragging(); as d) {
+      <p class="drop-hint">{{ 'lf.dropHere' | t: { base: state.displayName(d.base), tier: state.fullNameOf(t) } }}</p>
+    }
+  </section>
+</ng-template>
 
 @if (menu(); as m) {
-  <div class="backdrop" (click)="closeMenu()" (contextmenu)="$event.preventDefault(); closeMenu()"></div>
-  <div class="menu" role="menu" [style.left.px]="m.x" [style.top.px]="m.y">
-    <p class="menu-title">{{ 'lf.moveMenu' | t: { base: state.displayName(m.base) } }}</p>
-    @for (d of state.moveTargets(m.tier); track tierId(d)) {
-      <button role="menuitem" (click)="moveTo(m, d)">{{ targetLabel(d) }}</button>
-    } @empty {
-      <p class="muted">{{ 'lf.noTargets' | t }}</p>
-    }
-    <hr />
-    <button role="menuitem" class="danger" (click)="removeFromMenu(m)">{{ 'lf.remove' | t }}</button>
-  </div>
+  <app-lootfilter-move [item]="m" (closed)="menu.set(null)" />
 }

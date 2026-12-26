@@ -1,5 +1,5 @@
 // Lives while the app is open, so switching sub-tabs or tabs keeps the last search, its filters and the result.
-import { Injectable, effect, inject, linkedSignal, signal } from '@angular/core';
+import { Injectable, computed, effect, inject, linkedSignal, signal } from '@angular/core';
 import {
   bridge,
   type PobTraderMetaData,
@@ -11,7 +11,7 @@ import {
   type PobTraderStatWeight,
 } from '../background/bridge';
 import { ConfigService } from '../background/config.service';
-import { CHARACTER_PROFILE_ID, PobService } from '../background/pob.service';
+import { PobService } from '../background/pob.service';
 
 export type SortMode = 'statValue' | 'statValuePrice' | 'price' | 'dps' | 'ehp' | 'weight';
 export type TradeType = PobTraderSearchOpts['tradeType'];
@@ -24,6 +24,9 @@ export const DEFAULT_WEIGHTS: PobTraderStatWeight[] = [
 ];
 export const MAX_PAGES = 10;
 
+export const UPGRADER_TABS = ['gear', 'upgrade', 'compare'] as const;
+export type UpgraderTab = (typeof UPGRADER_TABS)[number];
+
 @Injectable({ providedIn: 'root' })
 export class PobUpgradeStore {
   private readonly cfg = inject(ConfigService);
@@ -35,7 +38,14 @@ export class PobUpgradeStore {
 
   readonly meta = signal<PobTraderMetaData | null>(null);
   readonly slotMods = signal<PobTraderSlotMod[]>([]);
-  readonly loadingMeta = signal(false);
+  // Reads of the slots under way.
+  readonly loads = signal(0);
+  readonly loadingMeta = computed(() => this.loads() > 0);
+  readonly pastedAt = computed(() => this.cfg.config().character?.pastedAt ?? 0);
+  // Hideout tokens already used: each works once.
+  readonly usedTravel = signal<ReadonlySet<string>>(new Set());
+  // The page reopens where it was, so a search left running is still on screen.
+  readonly tab = signal<UpgraderTab>('gear');
   readonly searching = signal(false);
   readonly progress = signal<PobTraderProgress | null>(null);
   readonly error = signal('');
@@ -50,18 +60,17 @@ export class PobUpgradeStore {
   readonly fetchPages = signal(MAX_PAGES);
   readonly sortMode = signal<SortMode>('statValue');
   readonly maxPrice = signal<number | null>(null);
-  readonly maxPriceType = signal<string>(this.cfg.config().price.coreCurrency ?? '');
-  readonly advancedOpen = signal(false);
-  readonly weightsOpen = signal(false);
+  // Empty = any currency: a chosen one hides every listing priced in another.
+  readonly maxPriceType = signal('');
   readonly statWeights = signal<PobTraderStatWeight[]>(DEFAULT_WEIGHTS);
   readonly minWeight = signal<number | null>(null);
   readonly maxLevel = signal<number | null>(null);
   readonly minSockets = signal<number | null>(null);
   readonly includeCorrupted = signal(true);
   readonly includeMirrored = signal(false);
-  // Off again whenever the slot or the build changes.
+  // Off again whenever the slot or the character changes.
   readonly onlyUnique = linkedSignal({
-    source: () => `${this.pob.activeProfile()?.id ?? ''}|${this.selectedSlot()}|${this.selectedNodeId() ?? ''}`,
+    source: () => `${this.pob.activeProfile()?.id ?? ''}|${this.pastedAt()}|${this.selectedSlot()}|${this.selectedNodeId() ?? ''}`,
     computation: () => false,
   });
   // Listings are measured as sold, with their own runes and anoint, like the in-game card.
@@ -72,6 +81,8 @@ export class PobUpgradeStore {
   readonly blockedMods = signal<PobTraderModConstraint[]>([]);
   readonly pasteUrl = signal('');
   readonly result = signal<PobTraderSearchResult | null>(null);
+  // Slot and temporary item the result is for.
+  readonly resultKey = signal('');
   readonly selectedId = signal('');
 
   constructor() {
@@ -81,12 +92,20 @@ export class PobUpgradeStore {
     let lastId: string | null = null;
     effect(() => {
       const p = this.pob.activeProfile();
-      const id = p ? `${p.id}:${p.id === CHARACTER_PROFILE_ID ? (this.cfg.config().character?.pastedAt ?? 0) : ''}` : '';
+      const id = p ? `${p.id}:${this.pastedAt()}` : '';
       if (lastId !== null && id !== lastId) {
         this.result.set(null);
         this.selectedId.set('');
         this.error.set('');
         this.lastMetaKey = '';
+        this.maxLevelFor = '';
+        this.lastModsKey = '';
+        for (const s of [this.tempBaselineRaw, this.tempBaselineLabel, this.itemNotice, this.detectedNotice]) s.set('');
+        this.meta.set(null);
+        this.maxLevel.set(null);
+        this.slotMods.set([]);
+        this.requiredMods.set([]);
+        this.blockedMods.set([]);
       }
       lastId = id;
     });

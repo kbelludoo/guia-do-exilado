@@ -1,99 +1,79 @@
 <div class="nt-root">
   @if (notice(); as n) {
     <div class="nt" role="status">
-      <div class="top">
-        <div class="tx">
-          <div class="kick">{{ 'followNotice.kicker' | t }}</div>
-          <div class="ttl">{{ range() }}</div>
-          @if (sub()) {
-            <div class="sub">{{ sub() }}</div>
+      <div class="medal">
+        @for (r of [run()]; track r) {
+          <svg class="ring" viewBox="0 0 100 100" aria-hidden="true">
+            <circle class="track" cx="50" cy="50" r="45" />
+            <circle class="left" cx="50" cy="50" r="45" pathLength="1" transform="rotate(-90 50 50)" />
+          </svg>
+        }
+        <span class="art">
+          @if (picture()) {
+            <img [src]="picture()" alt="" draggable="false" />
           }
-        </div>
-        <div class="alt">
-          <kbd>{{ openKey() }}</kbd>
-          <span>{{ 'followNotice.seeAll' | t }}</span>
-        </div>
+        </span>
+        <span class="plate">{{ 'followNotice.level' | t: { n: n.fromLevel } }}</span>
       </div>
 
-      @if (groups().list.length) {
-        <div class="sect">
-          <div class="lbl in">
-            <b>{{ 'followNotice.in' | t }}</b><span>{{ inCount() }}</span>
-          </div>
+      <div class="body">
+        <div class="top">
+          <span class="kick">{{ 'followNotice.kicker' | t }}</span>
+          <span class="see">{{ 'followNotice.seeAll' | t }}</span>
+          <kbd>{{ openKey() }}</kbd>
+        </div>
+        <div class="sub">{{ sub() }}</div>
+
+        @if (groups().list.length) {
           <div class="groups">
             @for (g of groups().list; track g.skill.en) {
-              <div class="grp" [class.new]="g.isNew">
-                <span class="badge" [class.plus]="g.isNew">
-                  <span class="gem" [class]="g.skill.color">
-                    @if (g.skill.src) {
-                      <img [src]="g.skill.src" alt="" draggable="false" />
-                    }
-                  </span>
+              <div class="grp">
+                <span class="gem" [class.new]="g.isNew">
+                  @if (g.skill.src) {
+                    <img [src]="g.skill.src" alt="" draggable="false" />
+                  }
+                </span>
+                <span class="sups" [class.many]="g.supports.length > 3">
+                  @for (s of g.supports; track s.en) {
+                    <span class="gem">
+                      @if (s.src) {
+                        <img [src]="s.src" alt="" draggable="false" />
+                      }
+                    </span>
+                  }
                 </span>
                 <span class="nm">{{ g.skill.name }}</span>
-                @if (g.supports.length) {
-                  <span class="sups">
-                    @for (s of g.supports; track s.en) {
-                      <span class="badge plus sm">
-                        <span class="gem" [class]="s.color">
-                          @if (s.src) {
-                            <img [src]="s.src" alt="" draggable="false" />
-                          }
-                        </span>
-                      </span>
-                    }
-                  </span>
-                }
               </div>
             }
             @if (groups().more) {
               <div class="grp more">
-                <span class="plus-n">+{{ groups().more }}</span>
-                <span class="nm">{{ (groups().more === 1 ? 'followNotice.moreSkills1' : 'followNotice.moreSkills') | t: { n: groups().more } }}</span>
+                <span class="plus">+{{ groups().more }}</span>
+                <span class="nm">{{ (groups().more === 1 ? 'followNotice.moreSkills1' : 'followNotice.moreSkills') | t }}</span>
               </div>
             }
           </div>
-        </div>
-      }
+        }
 
-      @if (removed().list.length) {
-        <div class="sect">
-          <div class="lbl out">
-            <b>{{ 'followNotice.out' | t }}</b><span>{{ (n.removedGems.length === 1 ? 'followNotice.gems1' : 'followNotice.gems') | t: { n: n.removedGems.length } }}</span>
-          </div>
-          <div class="tiles">
-            @for (g of removed().list; track g.en) {
-              <div class="tile">
-                <span class="badge minus">
-                  <span class="gem" [class]="g.color">
-                    @if (g.src) {
-                      <img [src]="g.src" alt="" draggable="false" />
-                    }
-                  </span>
-                </span>
-                <span class="nm">{{ g.name }}</span>
-              </div>
+        @if (removed().cells.length || n.addedNodes) {
+          <div class="foot">
+            @if (removed().cells.length) {
+              <span>{{ 'followNotice.out' | t }}</span>
+              @for (g of removed().cells; track g.en) {
+                @if (g.src) {
+                  <img [src]="g.src" alt="" draggable="false" />
+                }
+              }
+              <span class="names">{{ removed().names }}</span>
+              @if (removed().more) {
+                <span>+{{ removed().more }}</span>
+              }
             }
-            @if (removed().more) {
-              <div class="tile more">
-                <span class="plus-n">+{{ removed().more }}</span>
-              </div>
+            @if (n.addedNodes) {
+              <span class="tree"><b>+{{ n.addedNodes }}</b> {{ (n.addedNodes === 1 ? 'followNotice.treePoint1' : 'followNotice.treePoints') | t }}</span>
             }
           </div>
-        </div>
-      }
-
-      @if (n.addedNodes) {
-        <div class="foot">
-          <span class="tree">
-            <span class="ic" aria-hidden="true">✦</span>
-            <b>+{{ n.addedNodes }}</b>{{ (n.addedNodes === 1 ? 'followNotice.treePoint1' : 'followNotice.treePoints') | t }}
-          </span>
-        </div>
-      }
-      @for (r of [run()]; track r) {
-        <span class="bar"></span>
-      }
+        }
+      </div>
     </div>
   }
 </div>

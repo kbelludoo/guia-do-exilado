@@ -3,32 +3,24 @@ import { bridge } from '../background/bridge';
 import { ConfigService } from '../background/config.service';
 import { I18n, TPipe } from '../i18n/i18n';
 import type { SavedString } from '../background/models';
+import { plainText } from '../background/plain-text';
 import { IconComponent } from '../ui/icon.component';
 import { SelectComponent, SelectOption } from '../ui/select.component';
 import { CLASS_ICON } from './regex';
 import { RegexBase, StatLine, hasMin, modTokens, statLines } from './mod-regex';
-import { possibleLines, rarityOptions, selectionSearch, needsBothSides } from './mod-search';
+import { minOf, possibleLines, rarityOptions, selectionSearch, needsBothSides } from './mod-search';
 import { ModKind, ModRegexStore, ModSelection, emptySelection } from './mod-regex.store';
 import { ModTradeService } from './mod-trade.service';
 import { BASE_CLASSES, BASE_CLASS_IDS } from './base-classes';
-import { PanelChip, PanelDone, PanelNeedChange, RegexSearchPanelComponent } from './regex-search-panel.component';
+import { RegexItemPicComponent } from './regex-item-pic.component';
+import { PanelChip, PanelDone, PanelNeedChange, PanelNumber, PanelNumberChange, PanelPic, PanelRarity, RegexSearchPanelComponent } from './regex-search-panel.component';
 import { RegexState } from './regex.state';
 
 const ATTRS = ['str', 'dex', 'int', 'str_dex', 'str_int', 'dex_int'];
 const MAX_USES = 20;
+const MAX_LEVEL = 100;
 const FLASH_MS = 1800;
 const NOTE_MS = 10000;
-
-const TABLET_COLORS: Record<string, string> = {
-  abyss: '#7d4fb8',
-  breach: '#c450c4',
-  delirium: '#a8a8b8',
-  expedition: '#5aa0c8',
-  irradiated: '#d4c04a',
-  overseer: '#c86a3c',
-  ritual: '#c83c3c',
-  temple: '#4ab89a',
-};
 
 interface ModRow {
   line: StatLine;
@@ -48,10 +40,10 @@ interface ModGroup {
 // The Create screen of Tablets, Relics and Bases: picks on the left, modifiers in the middle, the search on the right.
 @Component({
   selector: 'app-mod-regex',
-  imports: [TPipe, IconComponent, SelectComponent, RegexSearchPanelComponent],
+  imports: [TPipe, IconComponent, RegexItemPicComponent, SelectComponent, RegexSearchPanelComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './mod-regex.component.html',
-  styleUrls: ['./regex-create.scss', './mod-regex.component.scss'],
+  styleUrls: ['./regex-create.scss', './regex-picks.scss', './mod-regex.component.scss'],
 })
 export class ModRegexComponent {
   readonly kind = input.required<ModKind>();
@@ -92,7 +84,6 @@ export class ModRegexComponent {
   protected readonly classOptions = computed<SelectOption[]>(() =>
     BASE_CLASSES.map((c) => ({ value: c.id, label: this.lang() === 'pt' ? c.pt : c.en })),
   );
-  protected readonly rarities = computed(() => rarityOptions(this.kind()));
   protected readonly baseIcon = computed(() => (this.kind() === 'base' ? CLASS_ICON[this.sel().cls] || 'bag' : this.kind() === 'tablet' ? 'layers' : 'gem'));
 
   protected name(o: { en: string; pt: string }): string {
@@ -105,19 +96,15 @@ export class ModRegexComponent {
       .replace(/^./, (c) => c.toUpperCase());
   }
 
-  protected typeColor(b: RegexBase): string {
-    return TABLET_COLORS[b.sub] ?? 'var(--copper)';
-  }
-
   // --- left zone ---
 
   protected readonly baseQuery = signal('');
-  protected readonly hasAttrs = computed(() => this.kind() === 'base' && !!this.data()?.bases.some((b) => b.sub));
-  protected readonly usedAttrs = computed(() => ATTRS.filter((a) => this.data()?.bases.some((b) => b.sub === a)));
+  // Jewels have types too, but not by attribute: their bases are the types.
+  protected readonly usedAttrs = computed(() => (this.kind() === 'base' ? ATTRS.filter((a) => this.data()?.bases.some((b) => b.sub === a)) : []));
   protected readonly baseList = computed(() => {
-    const q = this.baseQuery().trim().toLowerCase();
+    const q = plainText(this.baseQuery().trim());
     const attr = this.sel().attr;
-    return (this.data()?.bases ?? []).filter((b) => (!attr || b.sub === attr) && (!q || this.name(b).toLowerCase().includes(q)));
+    return (this.data()?.bases ?? []).filter((b) => (!attr || b.sub === attr) && (!q || plainText(this.name(b)).includes(q)));
   });
   private readonly chosenBases = computed(() => (this.data()?.bases ?? []).filter((b) => this.sel().bases.includes(b.en)));
 
@@ -151,14 +138,6 @@ export class ModRegexComponent {
   protected toggleRarity(id: string): void {
     const list = this.sel().rarity;
     this.state.patch(this.kind(), { rarity: list.includes(id) ? list.filter((x) => x !== id) : [...list, id] });
-  }
-
-  protected stepUses(d: number): void {
-    this.state.patch(this.kind(), { minUses: Math.max(0, Math.min(MAX_USES, this.sel().minUses + d)) });
-  }
-
-  protected setItemLevel(value: string): void {
-    this.state.patch(this.kind(), { minItemLevel: this.num(value, 100) });
   }
 
   // Back to the class's own list: picks from other equipment would stay hidden in the search, so they go.
@@ -198,10 +177,10 @@ export class ModRegexComponent {
   }
 
   private readonly shownLines = computed(() => {
-    const q = this.modQuery().trim().toLowerCase();
+    const q = plainText(this.modQuery().trim());
     const only = this.onlyMarked();
     return this.possible()
-      .filter((l) => (!q || l.en.toLowerCase().includes(q) || l.pt.toLowerCase().includes(q)) && (!only || this.stateOf(l.key)))
+      .filter((l) => (!q || plainText(l.en).includes(q) || plainText(l.pt).includes(q)) && (!only || this.stateOf(l.key)))
       .sort((a, b) => this.statName(a).localeCompare(this.statName(b), this.lang()));
   });
 
@@ -217,7 +196,7 @@ export class ModRegexComponent {
     const chosen = this.chosenBases();
     const perType = (chosen.length ? chosen : bases).map((b) => {
       const name = this.typeName(b);
-      return { id: b.sub, label: name, note: '', icon: 'diamond', rows: list.filter((l) => !everywhere(l) && l.subs.includes(b.sub)).map((l) => this.row(l, name)) };
+      return { id: b.sub, label: name, note: '', icon: 'diamond', rows: list.filter((l) => !everywhere(l) && l.subs.includes(b.sub)).map((l) => this.row(l)) };
     });
     return [shared, ...perType].filter((g) => g.rows.length);
   }
@@ -287,11 +266,17 @@ export class ModRegexComponent {
 
   private readonly picked = computed(() => this.possible().filter((l) => l.key in this.sel().mods));
 
+  // Kept apart from the choices: it remembers the snippets already worked out.
+  private readonly tokens = computed(() => {
+    const data = this.modData();
+    return data ? modTokens(data, this.lang()) : null;
+  });
+
   protected readonly result = computed(() => {
     const data = this.modData();
-    if (!data) return { text: '', over: false, cut: [] as string[] };
-    const lang = this.lang();
-    return selectionSearch({ kind: this.kind(), sel: this.sel(), data, tokens: modTokens(data, lang), lang, all: this.allMods() });
+    const tokens = this.tokens();
+    if (!data || !tokens) return { text: '', over: false, cut: [] as string[] };
+    return selectionSearch({ kind: this.kind(), sel: this.sel(), data, tokens, lang: this.lang(), all: this.allMods() });
   });
 
   private keyName(key: string): string {
@@ -310,12 +295,7 @@ export class ModRegexComponent {
     return [...keys].map((k) => this.keyName(k));
   });
 
-  protected readonly warnings = computed(() => {
-    const list = needsBothSides(this.sel(), this.picked()) ? [this.i18n.t('regex.mod.needBoth')] : [];
-    // The trade site has no filter for uses left, so only the stash search applies it.
-    if (this.kind() === 'tablet' && this.sel().minUses > 0) list.push(this.i18n.t('rxb.warn.uses'));
-    return list;
-  });
+  protected readonly warnings = computed(() => (needsBothSides(this.sel(), this.picked()) ? [this.i18n.t('regex.mod.needBoth')] : []));
 
   protected readonly hasSelection = computed(() => {
     const s = this.sel();
@@ -325,29 +305,41 @@ export class ModRegexComponent {
   protected readonly chips = computed<PanelChip[]>(() => {
     const s = this.sel();
     const base = this.kind() === 'base';
-    const keys = new Set(this.possible().map((l) => l.key));
+    const keys = new Map(this.possible().map((l) => [l.key, l]));
     return [
       ...this.chosenBases().map((b): PanelChip => ({ id: `b:${b.en}`, name: base ? this.name(b) : this.typeName(b), state: 'base' })),
-      ...this.rarities().filter((r) => s.rarity.includes(r.id)).map((r): PanelChip => ({ id: `r:${r.id}`, name: this.name(r), state: 'base' })),
-      ...(s.minUses ? [{ id: 'uses', name: this.i18n.t('regex.sum.uses', { n: s.minUses }), state: 'base' } as PanelChip] : []),
-      ...(s.minItemLevel ? [{ id: 'ilvl', name: this.i18n.t('regex.explain.ilvl', { n: s.minItemLevel }), state: 'base' } as PanelChip] : []),
-      ...Object.keys(s.mods).filter((k) => keys.has(k)).map((k): PanelChip => ({ id: `m:${k}`, name: this.keyName(k), state: 'want', min: s.mods[k] })),
+      ...Object.keys(s.mods).flatMap((k) => keys.get(k) ?? []).map((l): PanelChip => ({ id: `m:${l.key}`, name: this.keyName(l.key), state: 'want', min: minOf(s, l) })),
       ...s.avoid.filter((k) => keys.has(k)).map((k): PanelChip => ({ id: `m:${k}`, name: this.keyName(k), state: 'avoid' })),
     ];
   });
+
+  protected readonly pics = computed<PanelPic[]>(() => this.chosenBases().map((b) => ({ id: b.en, item: b.en, icon: this.baseIcon() })));
+
+  protected readonly panelRarities = computed<PanelRarity[]>(() =>
+    rarityOptions(this.kind()).map((r) => ({ id: r.id, name: this.name(r), on: this.sel().rarity.includes(r.id) })),
+  );
+
+  protected readonly numbers = computed<PanelNumber[]>(() => {
+    const s = this.sel();
+    if (this.kind() === 'tablet') return [{ id: 'uses', label: this.i18n.t('regex.mod.uses'), value: s.minUses, max: MAX_USES }];
+    if (this.kind() === 'base') return [{ id: 'ilvl', label: this.i18n.t('regex.vendor.minIlvl'), value: s.minItemLevel, max: MAX_LEVEL }];
+    return [];
+  });
+
+  protected setNumber(e: PanelNumberChange): void {
+    this.state.patch(this.kind(), e.id === 'uses' ? { minUses: e.value } : { minItemLevel: e.value });
+  }
 
   protected removeChip(id: string): void {
     const [type, ...rest] = id.split(':');
     const key = rest.join(':');
     const s = this.sel();
     if (type === 'b') this.toggleBase(key);
-    else if (type === 'r') this.toggleRarity(key);
     else if (type === 'm') {
       const mods = { ...s.mods };
       delete mods[key];
       this.state.patch(this.kind(), { mods, avoid: s.avoid.filter((k) => k !== key) });
-    } else if (id === 'uses') this.state.patch(this.kind(), { minUses: 0 });
-    else if (id === 'ilvl') this.state.patch(this.kind(), { minItemLevel: 0 });
+    }
   }
 
   protected setNeed(e: PanelNeedChange): void {

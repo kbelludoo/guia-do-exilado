@@ -18,23 +18,40 @@ function validLevel(n) {
 // Mobalytics adds "{3}" ordering marks to titles ("Act 1 {1}").
 function cleanTitle(title) {
   return String(title || '')
-    .replace(/\{[^}]*\}/g, ' ')
+    .replace(/\{[^{}]*\}/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
 }
 
-const RE_ACT = /\b(?:act|ato)\s*(\d)\b/;
+const RE_ACT = /\b(?:acts?|atos?)\s*(\d)\b/;
+// The app counts the interludes as act 5.
+const RE_INTERLUDE = /\binterl(?:ude|udio)s?\b/;
+const INTERLUDE_ACT = 5;
 const RE_RANGE = /(?:^|[^\d])(\d{1,3})\s*(?:-|–|ao|a|to)\s*(\d{1,3})(?!\d)/;
 const RE_UP_TO = /\b(?:ate|up to|until|till)\s+(?:o\s+)?(?:level|lvl|lv|nivel|nv)?\.?\s*\d{1,3}\b/;
 const RE_LABELED = /\b(?:level|lvl|lv|nivel|nv)\.?\s*(\d{1,3})\b/;
 const RE_PLUS = /(?:^|[^\d])(\d{1,3})\s*\+/;
+const RE_TIER = /\b(?:t|tiers?)\s*\d{1,2}(?:\s*(?:-|–|ao|a|to)\s*t?\d{1,2})?(?!\d)\s*\+?/g;
+// These orbs are also damage and skill names ("31-64 Chaos DoT", "30-50 Divine Shield"): a price only alone or before one of these words.
+const PRICE_NEXT =
+  'orbs?|budget|starter|start|build|gear|setup|version|variant|investment|upgrades?|farm|total|max|min|ish|each|or|and|to|for|per|divs?|divines?|ex|exalt(?:s|ed)?|chaos|early|mid|late|end|endgame|maps?|mapping|' +
+  'orcamento|barat[oa]|inicial|equipamentos?|versao|investimento|ou|e|de|por|para|no|caos|divin[oa]s?|exaltad[oa]s?';
+const ORB_NAME = `(?:chaos|caos|divine|exalted)\\b(?!\\s*(?:[/&+]\\s*|-)?(?!(?:${PRICE_NEXT})\\b)[a-z])`;
+const AMOUNT_OF = `${ORB_NAME}|(?:divs?|divines|divin[oa]s?|ex|exalts?|exaltad[oa]s?|orbes?\\s+(?:do\\s+caos|divin[oa]s?|exaltad[oa]s?)|links?|points?(?!\\s+blank)|pontos?)\\b`;
+// Not after "level" ("Level 90 Divine Farm", "Level 20-40 exalted gear").
+const RE_AMOUNT = new RegExp(`(?<!(?:levels?|lvls?|lvs?|nivel|niveis|nv)\\.?\\s*)(?<!\\d\\s*(?:-|–|ao|a|to)\\s*|\\d)\\d+(?:\\s*(?:-|–|ao|a|to)\\s*\\d+)?\\s*\\+?\\s*(?:${AMOUNT_OF})`, 'g');
+// A level gives about one passive point: "21-40 points", "40+ points" and "Up to 30 points" say when to change the tree.
+const RE_POINTS = /(?:points?|pontos?)$/;
+const RE_POINTS_START = /^\d+\s*(?:\+|(?:-|–|ao|a|to)\s*\d)/;
+const RE_UP_TO_BEFORE = /\b(?:ate|up to|until|till)\s+(?:o\s+)?$/;
+const keepsLevel = (amount, before) => RE_POINTS.test(amount) && (RE_POINTS_START.test(amount) || RE_UP_TO_BEFORE.test(before));
 
 // Start level and act written in a stage title, in English or Portuguese ("Level 15-28 (Act 2)", "Do 15 ao 30", "59+", "Até level 14").
 function levelHints(title) {
   const t = fold(cleanTitle(title));
   const act = RE_ACT.exec(t);
-  // "Act 4+" names an act, not level 4.
-  const lv = t.replace(/\b(?:act|ato)\s*\d\s*\+?/g, ' ');
+  // "Act 4+" and "Acts 4-6" name acts, "T15+" a map tier and "5-10 div" a price: none is a level.
+  const lv = t.replace(/\b(?:acts?|atos?)\s*\d(?:\s*(?:-|–|ao|a|to)\s*\d\b)?\s*\+?/g, ' ').replace(RE_TIER, ' ').replace(RE_AMOUNT, (m, at, all) => (!RE_LABELED.test(all) && keepsLevel(m, all.slice(0, at)) ? m : ' '));
   const range = RE_RANGE.exec(lv);
   const labeled = RE_LABELED.exec(lv);
   const plus = RE_PLUS.exec(lv);
@@ -43,7 +60,7 @@ function levelHints(title) {
   else if (RE_UP_TO.test(lv)) level = 1;
   else if (labeled) level = validLevel(Number(labeled[1]));
   else if (plus) level = validLevel(Number(plus[1]));
-  return { level, act: act ? Number(act[1]) : null };
+  return { level, act: act ? Number(act[1]) : RE_INTERLUDE.test(t) ? INTERLUDE_ACT : null };
 }
 
 // PoB, Mobalytics and Maxroll name the equipment slots differently.

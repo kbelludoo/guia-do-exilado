@@ -1,37 +1,33 @@
 <div class="svc">
-  <app-page-head [tabs]="tabs" [active]="state.view()" (select)="selectTab($event)" />
-  <header class="head">
-    <div class="intro">
-      <p class="rule"><app-icon name="shield" [size]="14" /> {{ 'svc.rule' | t }}</p>
-    </div>
-    <div class="tools">
-      @if (state.leagues().length) {
-        <app-select [options]="state.leagues()" [value]="state.league()" (valueChange)="state.setLeague($any($event))" [label]="'svc.league' | t" />
-      }
-      <button class="ic" (click)="state.refresh()" [disabled]="!!state.loading()" [class.spin]="!!state.loading()" [title]="'svc.refresh' | t" [attr.aria-label]="'svc.refresh' | t">
-        <app-icon name="reset" [size]="18" />
-      </button>
-      <!-- My listings has its own button next to the count. -->
-      @if (!state.ownView()) {
-        <button class="btn primary" (click)="state.creating.set(true)"><app-icon name="plus" [size]="15" /> {{ 'svc.new' | t }}</button>
-      }
-    </div>
-  </header>
+  <app-page-head [class.fold]="state.leagues().length > 0" [tabs]="tabs" [active]="state.view()" (select)="selectTab($event)">
+    <p class="rule" [title]="'svc.rule' | t"><app-icon name="shield" [size]="14" /> <span>{{ 'svc.rule' | t }}</span></p>
+    @if (state.leagues().length) {
+      <app-select [compact]="true" [options]="state.leagues()" [value]="state.league()" (valueChange)="state.setLeague($any($event))" [label]="'svc.league' | t" />
+    }
+    <!-- Serviços and Mercado refresh next to the search; My listings has its own "create" next to the count. -->
+    @if (state.ownView()) {
+      <button type="button" class="btn renew" (click)="state.refresh()" [disabled]="state.refreshing()" [attr.aria-busy]="state.refreshing() || null" [title]="'svc.refresh' | t" [attr.aria-label]="'svc.refresh' | t"><app-icon name="reset" [size]="16" /></button>
+    } @else {
+      <button type="button" class="btn buy" (click)="state.creating.set(true)"><app-icon name="cart" [size]="16" /> {{ 'svc.new' | t }}</button>
+    }
+  </app-page-head>
 
-  @switch (state.view()) {
-    @case ('market') {
-      <app-services-market />
+  <div class="view">
+    @switch (state.view()) {
+      @case ('market') {
+        <app-services-market />
+      }
+      @case ('mine') {
+        <app-services-mine />
+      }
+      @case ('history') {
+        <app-services-requests />
+      }
+      @default {
+        <app-services-list />
+      }
     }
-    @case ('mine') {
-      <app-services-mine />
-    }
-    @case ('history') {
-      <app-services-requests />
-    }
-    @default {
-      <app-services-list />
-    }
-  }
+  </div>
 
   @if (!state.ownView() && !state.loggedIn() && state.me()) {
     <p class="muted small"><app-icon name="info" [size]="13" /> {{ 'svc.readOnly' | t }}</p>

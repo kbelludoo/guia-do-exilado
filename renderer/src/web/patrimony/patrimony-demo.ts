@@ -17,6 +17,9 @@ const ITEMS: PatrimonyItem[] = [
   row('Essence of Abrasion', 22, 18 / 115, 'Essências e runas', 'Essences'),
   row('Greater Iron Rune', 30, 9 / 115, 'Essências e runas', 'Runes'),
   row('Headhunter', 1, 41, 'Únicos', 'unique', { base: 'Heavy Belt', icon: HEADHUNTER, unique: true }),
+  row('Orb of Annulment', 12, 8 / 115, 'Troca', 'Currency'),
+  row('Greater Iron Rune', 4, 9 / 115, 'Troca', 'Runes'),
+  row('Miracle Knuckle', 1, null, 'Guardados', '', { base: 'Vaal Gauntlets' }),
   row('Glacier Coil', 1, null, 'Venda 1', '', { base: 'Sapphire Ring' }),
   row('Storm Bite', 1, null, 'Venda 1', '', { base: 'Gemini Bow' }),
   row('Doom Grip', 1, null, 'Venda 1', '', { base: 'Vaal Gauntlets' }),
@@ -32,13 +35,19 @@ export function demoPatrimonyProgress(step: number): PatrimonyProgress {
 
 export function demoPatrimonyState(reading = false, readyAt = 0, first = false): PatrimonyState {
   const now = Date.now();
-  const history = (first ? [184.6] : [150.2, 158.9, 155.4, 166.8, 169.1, 172.2, 184.6]).map((div, i, all) => ({ at: now - (all.length - 1 - i) * DAY, div }));
+  const total = (tabs: [string, number][]) => tabs.reduce((sum, [tab, div]) => (tab === 'Venda 1' ? sum : sum + div), 0);
+  // The oldest points have no per-tab values, like a file from an older version.
+  const history = (first ? [1] : [0.81, 0.86, 0.84, 0.9, 0.92, 0.95, 1]).map((f, i, all) => {
+    const tabs = [...new Set(ITEMS.map((it) => it.tab))].map((tab): [string, number] => [tab, f * ITEMS.reduce((sum, it) => (it.tab === tab ? sum + (it.price ?? 0) * it.qty : sum), 0)]);
+    return { at: now - (all.length - 1 - i) * DAY, div: total(tabs), ...(i < all.length - 4 ? {} : { tabs }) };
+  });
   return {
     account: 'Exilado#1234',
     league: 'Fate of the Vaal',
     reading,
     progress: reading ? demoPatrimonyProgress(6) : null,
     readyAt,
+    noTabs: false,
     saved: { league: 'Fate of the Vaal', account: 'Exilado#1234', at: now - 2 * 60 * 1000, pricesAt: now - 4 * 60 * 1000, exPerDiv: 115, unread: 12, capped: false, partial: null, items: ITEMS, off: ['Venda 1'], history },
   };
 }

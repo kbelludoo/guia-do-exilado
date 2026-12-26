@@ -1,5 +1,5 @@
 @let v = state.view()!;
-<div class="card" [class]="'r-' + v.rarity" [class.shake]="state.shake()" [class.target]="state.sel()" [class.corr]="v.corrupted" (click)="applyOnItem($event)" role="button" tabindex="0" (keydown.enter)="applyOnItem($any($event))">
+<div class="card" [class]="'r-' + v.rarity" [class.shake]="state.shake()" [class.target]="state.sel()" [class.corr]="v.corrupted" (click)="applyOnItem($event)" role="button" tabindex="0" (keydown.enter)="onKey($any($event))" (keydown.space)="onKey($any($event))">
   <div class="chead">
     <div class="cname">{{ v.name }}</div>
     @if (v.rarity === 'magic') {

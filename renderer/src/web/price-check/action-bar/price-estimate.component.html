@@ -12,7 +12,13 @@
       }
       <span class="evn">{{ ev.id === 'divine' ? 'div' : svc.core() === 'exalted' ? 'ex' : 'c' }}</span>
     </div>
-    <div class="ei">{{ 'price.interval' | t }}: {{ svc.format(est.low) }} – {{ svc.format(est.high) }}</div>
+    <div class="ei">
+      @if (est.n > 1) {
+        {{ 'price.interval' | t }}: {{ svc.format(est.low) }} – {{ svc.format(est.high) }}
+      } @else {
+        {{ 'price.estimate.one' | t }}
+      }
+    </div>
   </div>
 } @else if (loading()) {
   <div class="est2 loading" role="status">

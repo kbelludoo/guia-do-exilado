@@ -1,7 +1,6 @@
 import { Injectable, computed, inject, signal } from '@angular/core';
 import { I18n } from '../i18n/i18n';
 import { DataService, type CampaignBonus } from '../background/data.service';
-import { itemIconPath } from '../background/item-icons';
 import type { FlatStep, GuideOptional, HudQuestItem, QuestReward, RewardItem } from '../background/models';
 
 const ICONS: [RegExp, string][] = [
@@ -111,7 +110,7 @@ export class RewardsService {
   }
 
   questItems(b: CampaignBonus): HudQuestItem[] {
-    return (b.items ?? []).map(({ item, verb }) => ({ name: this.data.gameName(item, 'items'), icon: this.data.itemIcon(item) ?? itemIconPath(item), verb }));
+    return (b.items ?? []).map(({ item, verb }) => ({ name: this.data.gameName(item, 'items'), icon: this.data.itemIcon(item), verb }));
   }
 
   forStep(step: FlatStep): { from?: string; items: RewardItem[] }[] {

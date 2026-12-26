@@ -1,0 +1,28 @@
+@if (view(); as v) {
+  <section class="tiers" [attr.aria-label]="'tiers.title' | t">
+    @for (r of v.rows; track $index) {
+      <div [class]="'ln k-' + r.kind">
+        <div class="rx">
+          <span class="tx">
+            @for (g of numberParts(r.text); track $index) {
+              @if (g.b) {
+                <b>{{ g.t }}</b>
+              } @else {
+                <span>{{ g.t }}</span>
+              }
+            }
+          </span>
+          @if (r.tier) {
+            <span class="tier" [class]="tierTone(r.tier)" [title]="r.tiers ? (ofKey(r.tiers) | t: { t: r.tier, n: r.tiers }) : ''">T{{ r.tier }}</span>
+          }
+          @if (r.roll !== null) {
+            <span class="roll" role="img" [attr.aria-label]="'tiers.roll' | t: { p: pct(r.roll) }"><i [style.width.%]="pct(r.roll)"></i></span>
+          }
+        </div>
+        @if (kindIcon(r.kind); as src) {
+          <img class="ki" [src]="src" [alt]="'price.tag.' + r.kind | t" [title]="'price.tag.' + r.kind | t" />
+        }
+      </div>
+    }
+  </section>
+}

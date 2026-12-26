@@ -1,0 +1,101 @@
+// Look shared by the overlays with a picture on top (build, gems, stage notice).
+@mixin panel {
+  position: relative;
+  border: 1px solid #7d5a39;
+  border-radius: 11px;
+  background: #1a1613;
+  // No outer shadow: the window is as big as the panel and would cut it.
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.6);
+  color: #e9dfd0;
+  font: 500 15.5px/20px var(--font-body);
+}
+
+@mixin kicker {
+  overflow: hidden;
+  color: #d0aa7c;
+  font: 600 14px/19px var(--font-title);
+  letter-spacing: 0.06em;
+  text-overflow: ellipsis;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+@mixin title {
+  overflow: hidden;
+  color: #f3dcc0;
+  font: 600 21px/25px var(--font-title);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@mixin key {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  min-width: 23px;
+  height: 23px;
+  padding: 0 6px;
+  border: 1px solid #50392a;
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.25);
+  color: #e0a871;
+  font: 600 13.5px var(--font-body);
+}
+
+@mixin button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 25px;
+  padding: 0 9px;
+  border: 1px solid #50392a;
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.25);
+  color: #e0a871;
+  font: 600 14px var(--font-body);
+  white-space: nowrap;
+  cursor: pointer;
+  &:hover {
+    border-color: #a06a3c;
+    background: rgba(201, 138, 82, 0.16);
+    color: #ffd9b0;
+  }
+}
+
+// What was copied or pasted, for a moment, over the bottom of the panel.
+@mixin toast {
+  position: absolute;
+  left: 50%;
+  bottom: 10px;
+  z-index: 5;
+  width: max-content;
+  max-width: calc(100% - 28px);
+  padding: 3px 12px;
+  border: 1px solid #8a6340;
+  border-radius: 14px;
+  background: #2a1e15;
+  color: #ffd9b0;
+  font-size: 14px;
+  font-weight: 600;
+  text-align: center;
+  transform: translateX(-50%);
+  // The main window's .toast has both.
+  box-shadow: none;
+  animation: none;
+  pointer-events: none;
+}
+
+@mixin gem-colors {
+  .red {
+    --gem: #f07a68;
+  }
+  .green {
+    --gem: #7ed957;
+  }
+  .blue {
+    --gem: #7aa8ff;
+  }
+  .white {
+    --gem: #e9dfd0;
+  }
+}

@@ -1,6 +1,6 @@
 @if (canCat()) {
   <div class="aug" (appClickOutside)="state.catOpen.set(false)">
-    <button class="tg" [class.on]="state.catOpen() || state.catSel()" (click)="toggleCat()">{{ 'price.cat' | t }}{{ state.catSel() ? ': ' + state.catSel()!.id + ' ' + state.catSel()!.amount + '%' : '' }}</button>
+    <button class="tg" [class.on]="state.catOpen() || state.catSel()" (click)="toggleCat()">{{ 'price.cat' | t }}{{ picked() }}</button>
     @if (state.catOpen()) {
       <div class="aug-p">
         <div class="aug-bar">

@@ -1,0 +1,28 @@
+@use '../ui/medal' as medal;
+
+:host {
+  --medal: 88px;
+  --track: #4a3626;
+  @include medal.solid;
+}
+
+:host(.ringed) {
+  box-shadow: 0 0 0 4.5px #000;
+}
+
+.ring {
+  position: absolute;
+  inset: -6px;
+}
+
+.art {
+  @include medal.solid-art;
+  img {
+    @include medal.item-picture(58px, 146px);
+    filter: brightness(1.2);
+  }
+}
+
+.plate {
+  @include medal.solid-plate;
+}

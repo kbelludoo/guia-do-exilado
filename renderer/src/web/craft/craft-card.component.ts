@@ -20,7 +20,14 @@ export class CraftCardComponent {
   private readonly game = inject(DataService);
   protected readonly state = inject(CraftState);
 
-  protected applyOnItem(ev: MouseEvent): void {
+  // Keys on a socket or another button of the card already become a click there.
+  protected onKey(ev: KeyboardEvent): void {
+    if (ev.target !== ev.currentTarget) return;
+    ev.preventDefault();
+    this.applyOnItem(ev);
+  }
+
+  protected applyOnItem(ev: MouseEvent | KeyboardEvent): void {
     const m = this.state.sel();
     const it = this.state.item();
     const d = this.state.data();

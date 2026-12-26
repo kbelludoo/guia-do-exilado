@@ -49,7 +49,7 @@ interface Chip {
                 <span class="mid">
                   <span class="nm">{{ name(o.castle) }}</span>
                   <span class="fac-tag" [style.color]="light(o.castle)">{{ o.castle.faction }}</span>
-                  <span class="sub">{{ otherSub(o) }}</span>
+                  <span class="sub" [title]="otherSub(o)">{{ otherSub(o) }}</span>
                 </span>
                 <span class="score" [attr.aria-hidden]="true"><i [style.width.%]="o.score * 100"></i></span>
               </button>

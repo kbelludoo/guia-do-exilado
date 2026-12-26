@@ -1,0 +1,76 @@
+<div class="treq-card" (mouseleave)="leaveCard()">
+  <app-overlay-hero [pinned]="pinned()" (pinChange)="setPinned($event)" (closed)="close()" (dragStart)="dragStart()" (dragEnd)="dragEnd()">
+    <div class="hd">
+      <b class="kicker">{{ 'treq.title' | t }}</b>
+      <span class="count">{{ rows().length }}</span>
+    </div>
+  </app-overlay-hero>
+
+  <div class="rows">
+    @for (x of rows(); track x.r.id) {
+      <div class="row" [class.open]="open() === x.r.id" (mouseenter)="enter(x.r, $event)" (mouseleave)="leave()">
+        <div class="main">
+          <span class="pic">
+            @if (x.art) {
+              <img [src]="x.art" alt="" />
+            } @else {
+              <app-icon name="bag" [size]="18" />
+            }
+          </span>
+          <div class="tx">
+            <span class="top">
+              <b class="nm" [class]="x.kind">{{ x.name }}</b>
+              @if (!x.r.checked) {
+                <span class="warn" [title]="'treq.unchecked' | t" [attr.aria-label]="'treq.unchecked' | t">!</span>
+              }
+            </span>
+            <span class="sub" [title]="x.r.guild ? x.r.player + ' <' + x.r.guild + '>' : x.r.player">
+              {{ x.r.player }} · {{ age(x.r) }}
+              @if (x.r.note) {
+                · <span class="say" [title]="x.r.note" [attr.aria-label]="'treq.msg' | t: { note: x.r.note }">“{{ x.r.note }}”</span>
+              }
+            </span>
+          </div>
+          @if (x.r.price) {
+            <span class="pr" [title]="x.r.priceText">
+              {{ amount(x.r.price.amount) }}
+              @if (icon(x.r); as img) {
+                <img [src]="img" [alt]="x.r.price.currency" />
+              } @else {
+                <small>{{ x.r.price.currency }}</small>
+              }
+            </span>
+          } @else if (x.r.priceText) {
+            <span class="pr" [title]="x.r.priceText"><small>{{ x.r.priceText }}</small></span>
+          }
+        </div>
+        @if (open() === x.r.id) {
+          <div class="acts" (mouseleave)="hint.set('invite')">
+            @for (a of actions; track a.id) {
+              <button
+                [class.pri]="a.id === 'invite'"
+                [disabled]="busy() === x.r.id"
+                (click)="act(x.r, a.id, $event)"
+                (mouseenter)="hint.set(a.id)"
+                [title]="'treq.act.' + a.id + '.d' | t"
+                [attr.aria-label]="'treq.act.' + a.id | t"
+              >
+                <app-icon [name]="a.icon" [size]="15" [stroke]="2" />
+              </button>
+            }
+            @if (note()?.id !== x.r.id) {
+              <span class="hint">{{ 'treq.act.' + hint() | t }}</span>
+            }
+          </div>
+        }
+        @if (note()?.id === x.r.id) {
+          <p class="note">{{ note()!.text }}</p>
+        }
+      </div>
+    }
+  </div>
+</div>
+
+@if (demoTip(); as d) {
+  <app-item-box class="demo-tip" [tip]="d.tip" [style.top.px]="d.top" />
+}

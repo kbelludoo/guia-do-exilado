@@ -227,7 +227,10 @@ function profileFor(profileId) {
 // Without a profile id (Caps on a gem, Alt+T): the followed build, which is also the Upgrader build.
 // Only reads the file of a profile the player added, never a path sent by the page.
 async function buildData(profileId) {
-  if (!profileId) return require('../follow/follow-ipc.cjs').followBuildData();
+  if (!profileId) {
+    await pob2Data.preparePobFolder(shared.config?.pob?.pobPath);
+    return require('../follow/follow-ipc.cjs').followBuildData();
+  }
   const profile = profileFor(profileId);
   if (!profile) return { ok: false, code: 'NO_BUILD', error: tr('Nenhuma build do Path of Building 2 foi adicionada.', 'No Path of Building 2 build was added.') };
   try {
@@ -247,11 +250,18 @@ function pob2Reply(res) {
   return { ...res, error: tr('Esta função precisa do Path of Building 2 instalado no computador.', 'This feature needs Path of Building 2 installed on this computer.') };
 }
 
+async function pob2Read(read) {
+  const pobPath = shared.config?.pob?.pobPath;
+  await pob2Data.preparePobFolder(pobPath);
+  return pob2Reply(read(pobPath));
+}
+
 function registerPob2Ipc() {
+  pob2Data.setBackgroundDiscovery(true);
   ipcMain.handle('pob:build-data', (_e, profileId) => buildData(profileId));
-  ipcMain.handle('pob2:tree', (_e, version) => pob2Reply(pob2Data.treeJson(shared.config?.pob?.pobPath, String(version || ''))));
-  ipcMain.handle('pob2:anoints', () => pob2Reply(pob2Data.anointRecipes(shared.config?.pob?.pobPath)));
-  ipcMain.handle('pob2:gems', () => pob2Reply(pob2Data.gemsInfo(shared.config?.pob?.pobPath)));
+  ipcMain.handle('pob2:tree', (_e, version) => pob2Read((pobPath) => pob2Data.treeJson(pobPath, String(version || ''))));
+  ipcMain.handle('pob2:anoints', () => pob2Read((pobPath) => pob2Data.anointRecipes(pobPath)));
+  ipcMain.handle('pob2:gems', () => pob2Read((pobPath) => pob2Data.gemsInfo(pobPath)));
 }
 
 function registerPobIpc() {
@@ -280,11 +290,10 @@ function registerPobIpc() {
     });
     return res.canceled ? null : res.filePaths[0];
   });
-  ipcMain.handle('pob:import-code', (_e, input, profileId) => shared.pobWorker.importCode(String(input || ''), String(profileId || '')));
   ipcMain.handle('pob:load-build', (_e, opts) => shared.pobWorker.loadBuild(opts && typeof opts === 'object' ? opts : {}));
-  ipcMain.handle('pob:list-presets', () => shared.pobWorker.listPresets());
   ipcMain.handle('pob:set-preset', (_e, opts) => shared.pobWorker.setPreset(opts && typeof opts === 'object' ? opts : {}));
   ipcMain.handle('pob:evaluate', (_e, opts) => shared.pobWorker.evaluateItem(opts && typeof opts === 'object' ? opts : {}));
+  ipcMain.handle('pob:damage-skills', (_e, opts) => shared.pobWorker.damageSkills(asObj(opts)));
   // Only the main window deletes builds (overlays only read).
   ipcMain.handle('pob:delete-xml', (e, filePath) =>
     e.sender === shared.mainWin?.webContents ? shared.pobWorker.deleteManagedXml(String(filePath || '')) : false,

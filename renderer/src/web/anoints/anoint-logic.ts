@@ -20,10 +20,6 @@ export const EMOTION_ITEMS: Readonly<Record<string, string>> = {
   Contempt: 'Potent Liquid Contempt',
 };
 
-// Reforging only targets emotions below index 10, so the Potent ones are never made (and Ire has nothing before it).
-const REFORGE_BELOW = 10;
-const REFORGE_COST = 3;
-export const MAX_COUNT = 99_999;
 // The game's search field limit.
 const SEARCH_MAX = 250;
 
@@ -32,19 +28,8 @@ export interface AnointData {
   name: string;
   stats: string[];
   recipe: string[];
-}
-
-export type Stock = Readonly<Record<string, number>>;
-
-export interface Affordable {
-  ok: boolean;
-  reforges: number;
-}
-
-export interface AnointResult {
-  anoint: AnointData;
-  cost: number;
-  reforges: number;
+  // Path of the game picture, as PoB2 gives it.
+  icon?: string;
 }
 
 export interface KeywordFilter {
@@ -59,19 +44,6 @@ export function emotionIndex(name: string): number {
   return EMOTIONS.indexOf(name);
 }
 
-export function clampCount(value: unknown): number {
-  const n = Math.floor(Number(value));
-  return Number.isFinite(n) ? Math.max(0, Math.min(MAX_COUNT, n)) : 0;
-}
-
-export function normalizeStock(stock: Record<string, unknown> | null | undefined): Record<string, number> {
-  return Object.fromEntries(EMOTIONS.map((e) => [e, clampCount(stock?.[e])]));
-}
-
-export function stockTotal(stock: Stock): number {
-  return EMOTIONS.reduce((sum, e) => sum + clampCount(stock[e]), 0);
-}
-
 // Each emotion weighs 3^(its place), so one rarer emotion outweighs any cheaper recipe part.
 export function recipeCost(recipe: readonly string[]): number {
   return recipe.reduce((sum, e) => {
@@ -80,44 +52,42 @@ export function recipeCost(recipe: readonly string[]): number {
   }, 0);
 }
 
-// A missing emotion is made from three of the one before, or from the one two places before (never deeper).
-export function affordable(recipe: readonly string[], stock: Stock, reforge: boolean): Affordable {
-  const left = EMOTIONS.map((e) => clampCount(stock[e]));
-  const at = (i: number) => (i >= 0 ? left[i] : 0);
-  let reforges = 0;
-  for (const name of recipe) {
-    const c = emotionIndex(name);
-    if (c < 0) return { ok: false, reforges: 0 };
-    if (reforge && !left[c] && c < REFORGE_BELOW) {
-      let possible = true;
-      while (at(c - 1) < REFORGE_COST) {
-        if (at(c - 2) < REFORGE_COST) {
-          possible = false;
-          break;
-        }
-        left[c - 1] += 1;
-        left[c - 2] -= REFORGE_COST;
-        reforges++;
-      }
-      if (possible) {
-        left[c] += 1;
-        left[c - 1] -= REFORGE_COST;
-        reforges++;
-      }
-    }
-    if (!left[c]) return { ok: false, reforges: 0 };
-    left[c] -= 1;
-  }
-  return { ok: true, reforges };
+export function sortAnoints(anoints: readonly AnointData[], descending: boolean): AnointData[] {
+  const sign = descending ? -1 : 1;
+  return anoints
+    .map((anoint) => ({ anoint, cost: recipeCost(anoint.recipe) }))
+    .sort((a, b) => sign * (a.cost - b.cost) || a.anoint.name.localeCompare(b.anoint.name))
+    .map((x) => x.anoint);
 }
 
-export function affordableAnoints(anoints: readonly AnointData[], stock: Stock, reforge: boolean, descending: boolean): AnointResult[] {
-  const out: AnointResult[] = [];
-  for (const anoint of anoints) {
-    const check = affordable(anoint.recipe, stock, reforge);
-    if (check.ok) out.push({ anoint, cost: recipeCost(anoint.recipe), reforges: check.reforges });
-  }
-  return out.sort((a, b) => (descending ? b.cost - a.cost : a.cost - b.cost) || a.anoint.name.localeCompare(b.anoint.name));
+export interface AnointList {
+  version: string;
+  recipes: AnointData[];
+}
+
+// "1_0" before "1_1" before "1_10".
+function treeOrder(version: string): number {
+  const [major, minor] = version.split('_').map(Number);
+  return (major || 0) * 1000 + (minor || 0);
+}
+
+// The app's own list, unless the player's PoB2 has a newer tree or the same one: a game patch changes passives without
+// a new tree version, and PoB2 gets it first.
+export function newestList(own: AnointList, pob: AnointList | null | undefined): AnointList {
+  if (!pob?.recipes.length) return own;
+  const newer = treeOrder(pob.version) - treeOrder(own.version);
+  return newer > 0 || (newer === 0 && pob.recipes.length >= own.recipes.length) ? pob : own;
+}
+
+// "Diluted Liquid Ire" -> "Ire", "Ira Líquida Diluída" -> "Ira".
+export function shortEmotion(name: string): string {
+  return name.replace(/^.*\bLiquid /, '').replace(/ L[ií]quid[oa].*$/, '');
+}
+
+// Files written by dataParser/build-passive-icons.cjs.
+export function passiveImage(icon: string | undefined): string {
+  const file = /([^/]+)\.dds$/i.exec(icon ?? '')?.[1];
+  return file ? `icons/passives/${file.toLowerCase()}.jpg` : '';
 }
 
 export function statWords(stat: string): string[] {
@@ -139,24 +109,33 @@ function countIn(text: string, needle: string): number {
 export function buildDictionary(anoints: readonly AnointData[]): Map<string, number> {
   const words = new Set<string>();
   for (const a of anoints) for (const s of a.stats) for (const w of statWords(s)) words.add(w);
-  const keys = new Set(words);
-  for (const longer of words) {
-    if (longer.includes('-')) continue;
-    for (const shorter of words) if (shorter !== longer && startsWithCi(longer, shorter)) keys.delete(longer);
-  }
-  const dict = new Map<string, number>();
-  for (const key of keys) {
-    let count = 0;
-    for (const a of anoints) for (const s of a.stats) count += countIn(s, key);
-    dict.set(key, count);
-  }
-  return dict;
+  const low = [...words].map((word) => ({ word, lower: word.toLowerCase() }));
+  const keys = low.filter((l) => l.word.includes('-') || !low.some((s) => s !== l && l.lower.startsWith(s.lower)));
+  const text = anoints.flatMap((a) => a.stats).join('\n');
+  return new Map(keys.map(({ word }) => [word, countIn(text, word)]));
 }
 
 export function keywordOf(word: string, dict: ReadonlyMap<string, number>): string {
   if (dict.has(word)) return word;
   for (const key of dict.keys()) if (startsWithCi(word, key)) return key;
   return '';
+}
+
+export function keywordFilter(want: readonly string[], avoid: readonly string[], all: boolean): KeywordFilter {
+  return { must: all ? want : [], any: all ? [] : want, exclude: avoid };
+}
+
+export interface WordPicks {
+  want: readonly string[];
+  avoid: readonly string[];
+}
+
+// Clicks on a word: want, avoid, off.
+export function nextPick(word: string, want: readonly string[], avoid: readonly string[]): WordPicks {
+  const without = (list: readonly string[]) => list.filter((w) => w !== word);
+  if (want.includes(word)) return { want: without(want), avoid: [...avoid, word] };
+  if (avoid.includes(word)) return { want, avoid: without(avoid) };
+  return { want: [...want, word], avoid };
 }
 
 const hasWord = (stats: readonly string[], word: string) => stats.some((s) => s.includes(word));
@@ -185,8 +164,9 @@ export function keywordChips(stats: readonly (readonly string[])[], dict: Readon
   const chosen = [...filter.must, ...filter.any, ...filter.exclude];
   const anyChosen = chosen.length > 0;
   const counts = new Map<string, number>();
-  const add = (w: string) => counts.set(w, (counts.get(w) ?? 0) + 1);
   for (const lines of stats) {
+    // Once per passive: the number is how many passives the word leaves.
+    const found = new Set<string>();
     for (const line of lines) {
       const words = statWords(line);
       for (let i = 0; i < words.length; i++) {
@@ -194,14 +174,15 @@ export function keywordChips(stats: readonly (readonly string[])[], dict: Readon
         const next = words[i + 1];
         const joined = next && line.includes(`${word} ${next}`);
         if (joined && (filter.must.includes(word) || filter.must.includes(next))) {
-          add(`${word} ${next}`);
+          found.add(`${word} ${next}`);
           i++;
           continue;
         }
         const key = keywordOf(word, dict);
-        if (key && (anyChosen || (dict.get(key) ?? 0) > 2)) add(key);
+        if (key && (anyChosen || (dict.get(key) ?? 0) > 2)) found.add(key);
       }
     }
+    for (const w of found) counts.set(w, (counts.get(w) ?? 0) + 1);
   }
   return [...counts.entries()]
     .filter(([w]) => !chosen.some((c) => c.includes(w)))

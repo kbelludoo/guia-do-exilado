@@ -1,0 +1,65 @@
+// One look for a modifier line, in the price check and on the item card.
+@mixin kinds {
+  --c: #6b5d4a;
+  &.k-corrupted {
+    --c: #e5483c;
+  }
+  &.k-fractured {
+    --c: #c9a24a;
+    --on: #e6c06a;
+  }
+  &.k-desecrated {
+    --c: #5a8f58;
+    --on: #8fce8a;
+  }
+  &.k-crafted {
+    --c: #5f7fc9;
+    --on: #9db4f0;
+  }
+  &.k-pseudo {
+    --c: #9a9a9a;
+  }
+  &.k-explicit {
+    --c: #af6025;
+  }
+  &.k-rune,
+  &.k-enchant {
+    --c: #4f9aa6;
+  }
+}
+
+@mixin tier {
+  flex: none;
+  padding: 0 4px;
+  border-radius: 3px;
+  background: #f1c453;
+  color: #2b1d05;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 15px;
+  &.t-low {
+    background: #4a3f2c;
+    color: #cfc2a8;
+  }
+}
+
+@mixin roll {
+  position: absolute;
+  right: 4px;
+  bottom: -2px;
+  left: 0;
+  height: 1.5px;
+  opacity: 0.8;
+  i {
+    display: block;
+    height: 100%;
+    background: var(--c);
+  }
+}
+
+@mixin kind-icon {
+  flex: none;
+  width: 17px;
+  height: 17px;
+  object-fit: contain;
+}

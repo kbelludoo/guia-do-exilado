@@ -108,6 +108,22 @@ for (const tag of ['', null, undefined, 'latest', 'nightly', 'abc.def.ghi', 'v',
   same((await up.check()).state, 'available', 'depois de um erro, confere de novo normalmente');
 }
 {
+  // Regression: up to date and then offline, the footer offered the version already installed.
+  process.env.GDE_FAKE_VERSION = '0.8.4';
+  const up = new Updater(() => undefined);
+  reply = { body: { tag_name: 'v0.8.4', html_url: 'x', assets: [] } };
+  await up.check();
+  reply = new Error('offline');
+  const st = await up.check();
+  same([st.state, st.latest], ['error', undefined], 'em dia e depois sem internet: não oferece a versão que já tem');
+  process.env.GDE_FAKE_VERSION = '0.8.3';
+  const old = new Updater(() => undefined);
+  reply = { body: { tag_name: 'v0.8.4', html_url: 'x', assets: [] } };
+  await old.check();
+  reply = new Error('offline');
+  same((await old.check()).latest, '0.8.4', 'com versão nova e depois sem internet: continua oferecendo');
+}
+{
   process.env.GDE_FAKE_VERSION = '0.8.3';
   const up = new Updater(() => undefined);
   up.busy = true;

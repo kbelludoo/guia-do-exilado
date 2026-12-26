@@ -15,9 +15,10 @@
   <div class="set-ctrl">
     <input type="range" [min]="scaleMin" [max]="scaleMax" step="0.05" [value]="state.c().hud.scale" [attr.aria-label]="'set.ovScale' | t" (change)="setHudScale($any($event.target).value)" />
     <span class="val">{{ (state.c().hud.scale * 100).toFixed(0) }}%</span>
-    <button class="icon-btn" [title]="'set.reset' | t" [attr.aria-label]="'set.reset' | t" (click)="setHudScale(1)"><app-icon name="reset" [size]="17" /></button>
+    <button class="icon-btn" [title]="'set.reset' | t" [attr.aria-label]="'set.reset' | t" (click)="setHudScale(1)"><app-icon name="undo" [size]="17" /></button>
   </div>
 </div>
+<app-settings-display />
 
 <ng-template #sizeRow let-k>
   <div class="set-row">
@@ -27,7 +28,7 @@
     <div class="set-ctrl">
       <input type="range" [min]="sizeMin" [max]="sizeMax" step="0.05" [value]="size(k)" [attr.aria-label]="'set.ov.size' | t" (change)="setSize(k, $any($event.target).value)" />
       <span class="val">{{ (size(k) * 100).toFixed(0) }}%</span>
-      <button class="icon-btn" [title]="'set.reset' | t" [attr.aria-label]="'set.reset' | t" (click)="setSize(k, 1)"><app-icon name="reset" [size]="17" /></button>
+      <button class="icon-btn" [title]="'set.reset' | t" [attr.aria-label]="'set.reset' | t" (click)="setSize(k, 1)"><app-icon name="undo" [size]="17" /></button>
     </div>
   </div>
 </ng-template>
@@ -106,6 +107,13 @@
           <span class="t">{{ 'settings.itemInfoEnabled' | t }}</span>
         </div>
         <div class="set-ctrl"><input type="checkbox" class="toggle" [checked]="state.c().itemInfo.enabled" (change)="state.patchBool('itemInfo', 'enabled', $event)" /></div>
+      </label>
+      <label class="set-row">
+        <div class="set-label">
+          <span class="t">{{ 'tiers.set.show' | t }}</span>
+          <span class="d">{{ 'tiers.set.show.d' | t }}</span>
+        </div>
+        <div class="set-ctrl"><input type="checkbox" class="toggle" [checked]="state.c().itemInfo.tiers !== false" (change)="state.patchBool('itemInfo', 'tiers', $event)" /></div>
       </label>
     </div>
   }
@@ -207,6 +215,35 @@
   }
 </section>
 
+<!-- slot: whiteboard -->
+<section class="ov-block" [class.open]="isOpen('whiteboard')">
+  <ng-container *ngTemplateOutlet="blockHead; context: { $implicit: blocks.whiteboard }" />
+  @if (isOpen('whiteboard')) {
+    @let wa = blocks.whiteboard.wbActions!;
+    <div class="ov-body">
+      <label class="set-row">
+        <div class="set-label">
+          <span class="t">{{ 'wb.set.show' | t }}</span>
+          <span class="d">{{ 'wb.set.show.d' | t }}</span>
+          @if (!state.c().hotkeys.whiteboard) {
+            <span class="d">{{ 'wb.set.noKey' | t }}</span>
+          }
+        </div>
+        <div class="set-ctrl"><input type="checkbox" class="toggle" [checked]="state.c().whiteboard.enabled" (change)="wa.setEnabled($event)" /></div>
+      </label>
+      <div class="sub" [class.off]="!state.c().whiteboard.enabled">
+        <div class="set-row">
+          <div class="set-label">
+            <span class="t">{{ 'set.ov.pos' | t }}</span>
+            <span class="d">{{ 'wb.set.pos.d' | t }}</span>
+          </div>
+          <div class="set-ctrl"><button class="btn small" (click)="wa.resetPosition()">{{ (wa.restored() ? 'set.ov.pos.done' : 'fs.hudPos.btn') | t }}</button></div>
+        </div>
+      </div>
+    </div>
+  }
+</section>
+
 <!-- slot: stash -->
 @if (blocks.stash.ctl; as st) {
   <section class="ov-block" [class.open]="isOpen('stash')">
@@ -254,7 +291,7 @@
             <div class="set-ctrl">
               <input type="range" [min]="-st.offsetMax" [max]="st.offsetMax" step="1" [value]="st.c().offsetX" [attr.aria-label]="'stashov.offX' | t" (change)="st.setOffset('offsetX', $any($event.target).value)" />
               <span class="val">{{ st.c().offsetX }} px</span>
-              <button class="icon-btn" [title]="'set.reset' | t" [attr.aria-label]="'set.reset' | t" (click)="st.setOffset('offsetX', 0)"><app-icon name="reset" [size]="17" /></button>
+              <button class="icon-btn" [title]="'set.reset' | t" [attr.aria-label]="'set.reset' | t" (click)="st.setOffset('offsetX', 0)"><app-icon name="undo" [size]="17" /></button>
             </div>
           </div>
           <div class="set-row">
@@ -265,7 +302,7 @@
             <div class="set-ctrl">
               <input type="range" [min]="-st.offsetMax" [max]="st.offsetMax" step="1" [value]="st.c().offsetY" [attr.aria-label]="'stashov.offY' | t" (change)="st.setOffset('offsetY', $any($event.target).value)" />
               <span class="val">{{ st.c().offsetY }} px</span>
-              <button class="icon-btn" [title]="'set.reset' | t" [attr.aria-label]="'set.reset' | t" (click)="st.setOffset('offsetY', 0)"><app-icon name="reset" [size]="17" /></button>
+              <button class="icon-btn" [title]="'set.reset' | t" [attr.aria-label]="'set.reset' | t" (click)="st.setOffset('offsetY', 0)"><app-icon name="undo" [size]="17" /></button>
             </div>
           </div>
           <div class="set-row">
@@ -301,6 +338,9 @@
   }
 </section>
 
+<!-- slot: rewards -->
+<app-rewards-scan-settings />
+
 <!-- slot: follow -->
 <section class="ov-block" [class.open]="isOpen('follow')">
   <ng-container *ngTemplateOutlet="blockHead; context: { $implicit: blocks.follow }" />
@@ -330,7 +370,7 @@
           <div class="set-ctrl">
             <input type="range" [min]="sizeMin" [max]="sizeMax" step="0.05" [value]="size('notice')" [attr.aria-label]="'set.follow.noticeSize' | t" (change)="setSize('notice', $any($event.target).value)" />
             <span class="val">{{ (size('notice') * 100).toFixed(0) }}%</span>
-            <button class="icon-btn" [title]="'set.reset' | t" [attr.aria-label]="'set.reset' | t" (click)="setSize('notice', 1)"><app-icon name="reset" [size]="17" /></button>
+            <button class="icon-btn" [title]="'set.reset' | t" [attr.aria-label]="'set.reset' | t" (click)="setSize('notice', 1)"><app-icon name="undo" [size]="17" /></button>
           </div>
         </div>
         <div class="set-row" [class.off]="!state.c().follow.notify">
@@ -341,6 +381,53 @@
           <div class="set-ctrl">
             <button class="btn small" [disabled]="!state.c().follow.notify" (click)="testNotice()">{{ 'set.follow.testBtn' | t }}</button>
           </div>
+        </div>
+      </div>
+    </div>
+  }
+</section>
+
+<!-- slot: treq -->
+<section class="ov-block" [class.open]="isOpen('treq')">
+  <ng-container *ngTemplateOutlet="blockHead; context: { $implicit: blocks.treq }" />
+  @if (isOpen('treq')) {
+    <div class="ov-body">
+      <label class="set-row">
+        <div class="set-label">
+          <span class="t">{{ 'treq.set.card' | t }}</span>
+          <span class="d">{{ 'treq.set.card.d' | t }}</span>
+        </div>
+        <div class="set-ctrl"><input type="checkbox" class="toggle" [checked]="state.c().tradeRequests.card" (change)="state.patchBool('tradeRequests', 'card', $event)" /></div>
+      </label>
+      <div class="sub" [class.off]="!state.c().tradeRequests.card">
+        <ng-container *ngTemplateOutlet="sizeRow; context: { $implicit: 'treq' }" />
+      </div>
+      <label class="set-row">
+        <div class="set-label">
+          <span class="t">{{ 'treq.set.notify' | t }}</span>
+        </div>
+        <div class="set-ctrl"><input type="checkbox" class="toggle" [checked]="state.c().tradeRequests.notify" (change)="state.patchBool('tradeRequests', 'notify', $event)" /></div>
+      </label>
+      <label class="set-row">
+        <div class="set-label">
+          <span class="t">{{ 'treq.set.sound' | t }}</span>
+        </div>
+        <div class="set-ctrl"><input type="checkbox" class="toggle" [checked]="state.c().tradeRequests.sound" (change)="state.patchBool('tradeRequests', 'sound', $event)" /></div>
+      </label>
+      <div class="set-row">
+        <div class="set-label">
+          <span class="t">{{ 'treq.set.waitText' | t }}</span>
+        </div>
+        <div class="set-ctrl">
+          <input type="text" spellcheck="false" autocomplete="off" maxlength="120" [placeholder]="'treq.reply.wait' | t" [style.width.rem]="15" [value]="state.c().tradeRequests.waitText" [attr.aria-label]="'treq.set.waitText' | t" (change)="setTreqText('waitText', $event)" />
+        </div>
+      </div>
+      <div class="set-row">
+        <div class="set-label">
+          <span class="t">{{ 'treq.set.thanksText' | t }}</span>
+        </div>
+        <div class="set-ctrl">
+          <input type="text" spellcheck="false" autocomplete="off" maxlength="120" [placeholder]="'treq.reply.thanks' | t" [style.width.rem]="15" [value]="state.c().tradeRequests.thanksText" [attr.aria-label]="'treq.set.thanksText' | t" (change)="setTreqText('thanksText', $event)" />
         </div>
       </div>
     </div>

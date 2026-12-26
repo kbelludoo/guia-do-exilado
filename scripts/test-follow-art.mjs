@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { itemArt } from '../renderer/src/web/builds/follow/follow-art-lookup.ts';
-import { changedSlots, fallbackIcon, labelOf, slotKind } from '../renderer/src/web/builds/follow/follow-doll-layout.ts';
+import { changedSlots, fallbackIcon, itemLabel, labelOf, slotKind } from '../renderer/src/web/builds/follow/follow-doll-layout.ts';
 
 const require = createRequire(import.meta.url);
 const ninja = require('../main/src/follow/import-ninja.cjs');
@@ -18,6 +18,16 @@ const ok = (cond, msg) => {
   checked++;
   if (!cond && ++errors <= 30) console.log('ERRO: ' + msg);
 };
+
+// --- item name in the game language ---
+{
+  const names = data('names-pt.json');
+  const pt = (en, kind) => names[kind][en] ?? en;
+  const label = (name, base, rarity) => itemLabel({ name, base, rarity }, pt);
+  ok(label('Jade Amulet', '', 'normal') === 'Amuleto de Jade' && label('Heavy Belt', 'Heavy Belt', 'rare') === 'Cinto Pesado', 'nome igual ao da base: em português');
+  ok(label('Dread Knot', 'Heavy Belt', 'rare') === 'Dread Knot' && label('', 'Heavy Belt', 'rare') === 'Cinto Pesado', 'nome próprio fica; sem nome usa a base');
+  ok(label("Brynhand's Mark", 'Wooden Club', 'unique') === 'Marca de Brynhand' && label('', '', 'rare') === '', 'único pelo nome dele');
+}
 
 // --- lookup rules ---
 const maps = {

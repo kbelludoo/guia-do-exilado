@@ -1,410 +1,125 @@
-@use '../ui/overlay-type' as type;
+@use '../ui/overlay-panel' as panel;
 
 :host {
   display: inline-block;
+  padding: 3px;
+  user-select: none;
 }
 
 .gems {
-  @include type.overlay-type-scale;
-  display: inline-flex;
+  @include panel.panel;
+  display: flex;
   flex-direction: column;
-  min-width: 310px;
-  max-width: 500px;
+  width: 404px;
   // :host padding (3px) on both sides plus the 2px border slack.
   max-height: calc(100vh - 8px);
+  padding: 12px 14px 10px;
+  background: radial-gradient(210px 120px at 42px 40px, rgba(var(--glow), 0.13), transparent), #1a1613;
+  overflow: hidden;
   > * {
     flex: none;
   }
 }
 
-.card.pinned {
-  border-color: var(--copper-dim);
+app-overlay-hero {
+  --hero: 54px;
+}
+.ttl {
+  @include panel.title;
+  font-size: 19px;
+}
+.sub {
+  margin-top: 3px;
+  color: #a99c8a;
+  font-size: 15px;
 }
 
 .msg,
-.notice,
-.hint {
-  margin: 0;
-  padding: var(--space-sm) var(--space-md);
-  font-size: var(--fs-md);
-  color: var(--text-2);
+.notice {
+  margin: 11px 0 0;
 }
 .notice {
-  padding-bottom: 0;
   color: #e3b277;
-  font-size: var(--fs-sm);
-  &.small {
-    padding: 2px 0 0;
-  }
-}
-.foot {
-  display: grid;
-  > .hint {
-    grid-area: 1 / 1;
-  }
-  .gone {
-    visibility: hidden;
-  }
-}
-.hint {
-  padding-top: 2px;
-  color: var(--muted);
-  font-size: var(--fs-xs);
-  text-align: center;
-  &.ok {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 5px;
-    color: #9fd08c;
-    font-weight: 600;
-  }
+  font-size: 14px;
+  line-height: 18px;
 }
 
 .sets {
   display: flex;
   align-items: center;
-  gap: var(--space-sm);
-  padding: var(--space-sm) var(--space-md) 0;
+  gap: 8px;
+  margin-top: 12px;
 }
 .set-name {
   flex: 1;
+  display: flex;
+  justify-content: center;
+  gap: 5px;
   min-width: 0;
-  text-align: center;
-  font-size: var(--fs-md);
-  color: #f1e6d4;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  color: #a99c8a;
   white-space: nowrap;
-  .count {
-    margin-left: 6px;
-    color: var(--muted);
-    font-size: var(--fs-xs);
-  }
-}
-.nav {
-  padding: 0;
-  border: none;
-  background: transparent;
-  cursor: pointer;
-  kbd {
-    display: inline-grid;
-    place-items: center;
-    min-width: 26px;
-    height: 24px;
-    border: 1px solid #4a3b2b;
-    border-radius: 6px;
-    background: #241b13;
-    color: #c9a06a;
-    font: inherit;
-    font-size: var(--fs-sm);
-    font-weight: 600;
-  }
-  &:hover kbd {
-    border-color: #a9784a;
-    color: #f6dcb2;
-  }
-}
-
-// Copper line on top, as in the app's cards.
-.gems::before {
-  content: '';
-  position: absolute;
-  inset: 0 0 auto;
-  height: 2px;
-  background: linear-gradient(90deg, transparent, var(--copper) 20%, var(--ember) 50%, var(--copper) 80%, transparent);
-  opacity: 0.85;
-  pointer-events: none;
-}
-
-
-.groups {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-sm);
-  padding: var(--space-sm) var(--space-md);
-  .gems > & {
-    flex: 0 1 auto;
-    min-height: 0;
-    overflow-y: auto;
-    scrollbar-width: thin;
-    scrollbar-color: var(--copper-dim) transparent;
-  }
-}
-
-.group {
-  flex: none;
-  border: 1px solid #3b3026;
-  border-radius: 10px;
-  background: rgba(10, 9, 8, 0.45);
-  overflow: hidden;
-  &.hit {
-    border-color: #a9784a;
-    box-shadow: inset 0 0 0 1px rgba(227, 154, 91, 0.18);
-  }
-}
-
-.g-head {
-  --gem: #d4cdc0;
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  padding: 6px 6px 6px 4px;
-  border-bottom: 1px solid #3b3026;
-  background: linear-gradient(90deg, color-mix(in srgb, var(--gem) 14%, transparent), rgba(255, 255, 255, 0.02) 70%);
-  .g-title {
-    flex: 1;
-    min-width: 0;
-    padding: 4px 6px;
-    color: #9a8a76;
-    font-size: var(--fs-sm);
+  b {
     overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-}
-
-.find {
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  height: 30px;
-  padding: 0 6px;
-  border: 1px solid transparent;
-  border-radius: 7px;
-  background: transparent;
-  color: var(--muted);
-  cursor: pointer;
-  &:hover {
-    border-color: #a9784a;
-    background: rgba(255, 155, 74, 0.1);
-    color: var(--ember);
-  }
-}
-
-.part {
-  flex: none;
-  padding: 0 5px;
-  border-radius: 5px;
-  background: #35261a;
-  color: #e3b277;
-  font-size: var(--fs-xs);
-}
-
-.pic {
-  flex: none;
-  display: grid;
-  place-items: center;
-  width: 26px;
-  height: 26px;
-  border-radius: 50%;
-  overflow: hidden;
-  border: 1px solid color-mix(in srgb, var(--gem) 45%, transparent);
-  background: radial-gradient(circle at 35% 30%, color-mix(in srgb, var(--gem) 30%, #1a1612), #14110e 75%);
-  img {
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
-    display: block;
-  }
-  .dot {
-    width: 8px;
-    height: 8px;
-    border-radius: 50%;
-    background: var(--gem);
-    box-shadow: 0 0 6px color-mix(in srgb, var(--gem) 55%, transparent);
-  }
-  &.lg {
-    width: 40px;
-    height: 40px;
-    border-radius: 8px;
-    box-shadow: 0 0 10px color-mix(in srgb, var(--gem) 22%, transparent);
-  }
-}
-
-.rest {
-  padding: 4px 0 5px;
-}
-
-.gem {
-  --gem: #d4cdc0;
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  width: 100%;
-  padding: 3px 10px 3px 12px;
-  border: 1px solid transparent;
-  border-radius: 0;
-  background: transparent;
-  color: var(--gem);
-  font-size: var(--fs-sm);
-  text-align: left;
-  cursor: pointer;
-  .g-name {
-    flex: 1;
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .lvl {
-    flex: none;
-    color: var(--muted);
-    font-size: var(--fs-xs);
-    white-space: nowrap;
-    font-variant-numeric: tabular-nums;
-  }
-  .go {
-    flex: none;
-    opacity: 0;
-    color: var(--ember);
-  }
-  &:hover {
-    background: rgba(255, 255, 255, 0.05);
-    .go {
-      opacity: 1;
-    }
-  }
-  &.hit {
-    background: rgba(255, 155, 74, 0.1);
-    .g-name {
-      font-weight: 600;
-    }
-  }
-  &.off {
-    opacity: 0.5;
-  }
-}
-
-.gem.lead {
-  flex: 1;
-  min-width: 0;
-  gap: 10px;
-  padding: 2px 6px;
-  border-radius: 8px;
-  font-size: var(--fs-md);
-  .g-name {
+    color: #e9dfd0;
     font-weight: 600;
-  }
-  &:hover {
-    background: rgba(255, 255, 255, 0.06);
+    text-overflow: ellipsis;
   }
 }
-
-// Uncut gems: the type in hand stands out, the rest stays quiet.
-.cut {
-  .gem.hit {
-    background: transparent;
-    .g-name {
-      font-weight: 600;
-    }
-  }
-  .gem.lead.hit .g-name {
-    text-shadow: 0 0 12px color-mix(in srgb, var(--gem) 45%, transparent);
-  }
-  .gem:not(.hit) {
-    .g-name {
-      color: color-mix(in srgb, var(--gem) 50%, #7d766a);
-      font-weight: 400;
-    }
-    .pic {
-      opacity: 0.6;
-      filter: saturate(0.6);
-    }
-  }
-  .g-head:has(.lead:not(.hit)) {
-    background: rgba(255, 255, 255, 0.025);
-  }
-  .gem:hover:not(.hit) .g-name {
-    color: var(--gem);
+.key {
+  @include panel.key;
+  cursor: pointer;
+  &:hover {
+    border-color: #a06a3c;
+    color: #ffd9b0;
   }
 }
 
 .all {
-  padding: var(--space-sm) var(--space-md) 0;
-}
-.all-head {
   display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  margin-bottom: 6px;
-  font-size: var(--fs-sm);
-  color: var(--text-2);
-  .all-n {
-    color: var(--muted);
-    font-size: var(--fs-xs);
-  }
-}
-.all-btns {
-  display: flex;
-  gap: 8px;
-}
-.all-btn,
-.more {
-  display: inline-flex;
-  align-items: center;
   justify-content: center;
   gap: 8px;
-  padding: 7px 10px;
-  border: 1px solid rgba(201, 138, 82, 0.45);
-  border-radius: 8px;
-  background: linear-gradient(180deg, rgba(201, 138, 82, 0.22), rgba(201, 138, 82, 0.08));
-  color: #f5dcc0;
-  font-size: var(--fs-sm);
-  font-weight: 600;
-  cursor: pointer;
-  &:hover {
-    border-color: var(--ember);
-    background: linear-gradient(180deg, rgba(255, 155, 74, 0.3), rgba(201, 138, 82, 0.12));
-    color: #fff;
-  }
+  margin-top: 11px;
 }
-.all-btn {
-  flex: 1;
-  .chip {
-    padding: 0 7px;
-    border-radius: 999px;
-    background: rgba(0, 0, 0, 0.25);
-    color: var(--copper-2);
-    font-size: var(--fs-xs);
-    font-weight: 400;
+.btn {
+  @include panel.button;
+  .n {
+    color: #a99c8a;
+    font-weight: 500;
   }
-}
-.info {
-  display: flex;
-  align-items: flex-start;
-  gap: 6px;
-  margin: 7px 0 0;
-  color: #d9ad7c;
-  font-size: var(--fs-xs);
-  line-height: 1.3;
-  app-icon {
-    flex: none;
-    margin-top: 1px;
-  }
-}
-.more {
-  display: flex;
-  margin: 0 var(--space-md) var(--space-sm);
-  width: calc(100% - 2 * var(--space-md));
-  border-color: #3b3026;
-  background: transparent;
-  color: var(--muted);
-  font-size: var(--fs-xs);
-  font-weight: 400;
 }
 
-// After .gem and .g-head so the gem colour wins over their default.
-.c-red {
-  --gem: #e57a64;
+.gems > .groups {
+  flex: 0 1 auto;
+  min-height: 0;
+  margin-top: 11px;
+  // Room for the marks that stick out of the pictures.
+  margin-inline: -6px;
+  padding-inline: 6px;
+  overflow: hidden auto;
+  scrollbar-width: thin;
+  scrollbar-color: #86603a transparent;
 }
-.c-green {
-  --gem: #86d175;
+app-gem-chain {
+  --sq: 50px;
+  --dot: 38px;
+  padding: 12px 0;
+  border-top: 1px solid;
+  border-image: linear-gradient(90deg, rgba(201, 138, 82, 0.38), rgba(201, 138, 82, 0.06)) 1;
 }
-.c-blue {
-  --gem: #86aef0;
+
+.more {
+  padding: 8px 0 0;
+  border: none;
+  border-top: 1px solid rgba(201, 138, 82, 0.25);
+  background: none;
+  color: #a99c8a;
+  font: 500 15px/20px var(--font-body);
+  cursor: pointer;
+  &:hover {
+    color: #ffd9b0;
+  }
 }
-.c-white {
-  --gem: #d4cdc0;
+
+.toast {
+  @include panel.toast;
 }

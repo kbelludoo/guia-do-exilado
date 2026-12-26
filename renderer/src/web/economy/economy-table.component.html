@@ -23,7 +23,7 @@
         <span class="num">{{ r.ex === null ? '—' : state.fmt(r.ex) }}</span>
         <span class="num">
           @if (spark(r); as d) {
-            <svg width="70" height="22" viewBox="0 0 70 22" aria-hidden="true"><path [attr.d]="d" fill="none" [attr.stroke]="(r.change ?? 0) >= 0 ? '#7fbf93' : '#e08470'" stroke-width="1.6" stroke-linejoin="round" /></svg>
+            <svg width="70" height="22" viewBox="0 0 70 22" aria-hidden="true"><path [attr.d]="d" fill="none" [attr.stroke]="(r.change ?? 0) >= 0 ? 'var(--ok)' : 'var(--danger)'" stroke-width="1.6" stroke-linejoin="round" /></svg>
           }
         </span>
         <span class="num" [class.up]="(r.change ?? 0) > 0" [class.down]="(r.change ?? 0) < 0">{{ r.change === null ? '—' : (r.change > 0 ? '+' : '') + r.change.toFixed(0) + '%' }}</span>

@@ -1,0 +1,74 @@
+<div class="rules">
+  @for (r of rules; track r.key) {
+    <section class="card panel">
+      <h3>{{ 'temple.rule.' + r.key | t }}</h3>
+      <p>{{ 'temple.rule.' + r.key + '.d' | t }}</p>
+      @for (e of r.examples; track $index) {
+        <div class="chain" [class.bad]="!e.ok" role="img" [attr.aria-label]="((e.ok ? 'temple.rule.ok' : 'temple.rule.bad') | t) + ': ' + spoken(e.rooms)">
+          @for (id of e.rooms; track $index) {
+            @if ($index) {
+              <em></em>
+            }
+            <span [title]="names.room(id)"><app-temple-room-icon [room]="id" [size]="28" /></span>
+          }
+          @if (e.ok) {
+            <app-icon name="check" [size]="18" />
+          } @else {
+            <b>✕</b>
+          }
+        </div>
+      }
+    </section>
+  }
+</div>
+<section class="card table">
+  <table>
+    <thead>
+      <tr>
+        <th scope="col">{{ 'temple.table.room' | t }}</th>
+        <th scope="col">{{ 'temple.table.bonus' | t }}</th>
+        <th scope="col">{{ 'temple.links' | t }}</th>
+        <th scope="col">{{ 'temple.raises' | t }}</th>
+      </tr>
+    </thead>
+    <tbody>
+      @for (r of rows; track r.id) {
+        <tr>
+          <th scope="row">
+            <div class="room">
+              <app-temple-room-icon [room]="r.id" />
+              <div><b>{{ names.room(r.id) }}</b><small>{{ 'temple.d.' + r.id | t }}</small></div>
+            </div>
+          </th>
+          <td>
+            @for (s of r.stats; track s.s) {
+              <div class="stat"><b>{{ s.text }}</b> <span>{{ names.stat(s.s) }}</span></div>
+            }
+          </td>
+          <td>
+            <div class="icons">
+              @for (id of r.links; track id) {
+                <span role="img" [title]="names.room(id)" [attr.aria-label]="names.room(id)"><app-temple-room-icon [room]="id" [size]="28" /></span>
+              }
+            </div>
+          </td>
+          <td>
+            <div class="icons">
+              @for (x of r.raises; track x.id) {
+                <span role="img" [title]="names.room(x.id)" [attr.aria-label]="names.room(x.id)"><app-temple-room-icon [room]="x.id" [size]="28" /></span>
+                @if (x.n) {
+                  <small>×{{ x.n }}</small>
+                }
+              }
+              @if (r.special) {
+                <small>{{ r.special | t }}</small>
+              } @else if (!r.raises.length) {
+                <small>–</small>
+              }
+            </div>
+          </td>
+        </tr>
+      }
+    </tbody>
+  </table>
+</section>

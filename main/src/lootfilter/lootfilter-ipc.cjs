@@ -141,9 +141,11 @@ const errorCode = (err) => (err && (err.code || err.name)) || 'error';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+const tooSoon = () => Date.now() - lastSendAt < SEND_GAP_MS;
+
 // One player click = one chat message; nothing is sent if the game does not get the focus.
 async function sendToGame(command) {
-  if (Date.now() - lastSendAt < SEND_GAP_MS) return false;
+  if (tooSoon()) return false;
   // Taken before the first wait, so a double click while the game gets the focus cannot send twice.
   const previous = lastSendAt;
   lastSendAt = Date.now();
@@ -196,6 +198,7 @@ async function fetchUpdate() {
   // The name comes from the file header: no control characters reach the game chat.
   const command = `/itemfilter ${String(ctx.online.name).replace(/[\x00-\x1f\x7f]/g, '')}`;
   if (command.length > 256) return { error: 'invalid' };
+  if (tooSoon()) return { sent: false, wait: true, command };
   const sent = await sendToGame(command);
   dlog('lootfilter: buscar atualização', { sent });
   // The game downloads the new version in the next seconds; unref so these never keep the app open.

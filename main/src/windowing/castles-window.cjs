@@ -17,10 +17,10 @@ const READY_SELECTOR = '.castles-card';
 // Right side of the game, below where the live search card sits.
 const PLACE_FX = 0.985;
 const PLACE_FY = 0.58;
-const MIN_SIZE = 80;
+const MIN_SIZE = 40;
 const MAX_SIZE = 1000;
 // dismissed = closed by the player: stays hidden until the card is turned on again or one of their castles needs attention.
-const cardState = { visible: false, booting: false, dismissed: false, failedAt: 0, width: 260, height: 170, payload: null };
+const cardState = { visible: false, booting: false, dismissed: false, failedAt: 0, width: 300, height: 58, payload: null };
 // After a failed start the focus poll would retry (and log) every tick.
 const RETRY_MS = 30_000;
 

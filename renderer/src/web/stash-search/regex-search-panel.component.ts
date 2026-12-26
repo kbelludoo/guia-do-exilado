@@ -2,8 +2,10 @@ import { ChangeDetectionStrategy, Component, computed, inject, input, output } f
 import { DataService } from '../background/data.service';
 import { TPipe } from '../i18n/i18n';
 import { WaystoneTradeService } from '../map-check/waystone-trade.service';
+import { BusyDirective } from '../ui/busy.directive';
 import { IconComponent } from '../ui/icon.component';
 import { SelectComponent, SelectOption } from '../ui/select.component';
+import { RegexItemPicComponent } from './regex-item-pic.component';
 import { SEARCH_LIMIT } from './regex';
 import { ModTradeService } from './mod-trade.service';
 
@@ -16,6 +18,30 @@ export interface PanelChip {
   min?: number;
 }
 
+export interface PanelPic {
+  id: string;
+  item: string;
+  icon: string;
+}
+
+export interface PanelRarity {
+  id: string;
+  name: string;
+  on: boolean;
+}
+
+export interface PanelNumber {
+  id: string;
+  label: string;
+  value: number;
+  max: number;
+}
+
+export interface PanelNumberChange {
+  id: string;
+  value: number;
+}
+
 export type PanelNeed = 'all' | 'atleast' | 'any' | 'affix';
 
 export interface PanelNeedChange {
@@ -25,9 +51,11 @@ export interface PanelNeedChange {
 
 export type PanelDone = '' | 'copy' | 'save' | 'star';
 
+const MAX_PICS = 3;
+
 @Component({
   selector: 'app-regex-search-panel',
-  imports: [TPipe, IconComponent, SelectComponent],
+  imports: [BusyDirective, TPipe, IconComponent, RegexItemPicComponent, SelectComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './regex-search-panel.component.html',
   styleUrl: './regex-search-panel.component.scss',
@@ -36,6 +64,10 @@ export class RegexSearchPanelComponent {
   readonly name = input('');
   readonly namePlaceholder = input('');
   readonly chips = input<readonly PanelChip[]>([]);
+  // Pictures of the chosen equipment.
+  readonly pics = input<readonly PanelPic[]>([]);
+  readonly rarities = input<readonly PanelRarity[]>([]);
+  readonly numbers = input<readonly PanelNumber[]>([]);
   readonly need = input<PanelNeed>('all');
   readonly needN = input(2);
   readonly allowAtLeast = input(true);
@@ -61,14 +93,18 @@ export class RegexSearchPanelComponent {
   readonly nameChange = output<string>();
   readonly removeChip = output<string>();
   readonly clear = output<void>();
+  readonly toggleRarity = output<string>();
+  readonly numberChange = output<PanelNumberChange>();
 
   private readonly site = inject(WaystoneTradeService);
   private readonly names = inject(DataService);
   protected readonly tradeSvc = inject(ModTradeService);
 
   protected readonly limit = SEARCH_LIMIT;
-  protected readonly baseChips = computed(() => this.chips().filter((c) => c.state === 'base'));
-  protected readonly modChips = computed(() => this.chips().filter((c) => c.state !== 'base'));
+  protected readonly anyFilter = computed(() => this.rarities().some((r) => r.on) || this.numbers().some((f) => f.value > 0));
+  // The "+n" takes the place of the last picture.
+  protected readonly shownPics = computed(() => (this.pics().length > MAX_PICS ? this.pics().slice(0, MAX_PICS - 1) : this.pics()));
+  protected readonly morePics = computed(() => this.pics().length - this.shownPics().length);
   protected readonly wantCount = computed(() => this.chips().filter((c) => c.state === 'want').length);
   protected readonly hasAvoid = computed(() => this.chips().some((c) => c.state === 'avoid'));
   protected readonly showNeed = computed(() => this.wantCount() >= 2);
@@ -95,6 +131,16 @@ export class RegexSearchPanelComponent {
   protected setN(value: string): void {
     const n = Math.max(1, Math.min(this.wantCount(), Math.floor(Number(value) || 1)));
     this.needChange.emit({ mode: 'atleast', n });
+  }
+
+  protected setNumber(f: PanelNumber, n: number): void {
+    this.numberChange.emit({ id: f.id, value: Math.max(0, Math.min(f.max, n)) });
+  }
+
+  protected typeNumber(f: PanelNumber, el: HTMLInputElement): void {
+    const n = Math.max(0, Math.min(f.max, Math.floor(Number(el.value) || 0)));
+    if (el.value && Number(el.value) !== n) el.value = String(n || '');
+    this.setNumber(f, n);
   }
 
   protected setMax(ev: Event): void {

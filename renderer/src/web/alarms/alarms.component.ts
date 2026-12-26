@@ -1,7 +1,8 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { I18n, TPipe } from '../i18n/i18n';
-import { Alarm, AlarmPreset, PRESET_ICONS, ToolsService, clock, hhmm, nextAt, shortDur } from '../tools/tools.service';
+import { type Alarm, type AlarmPreset, PRESET_ICONS, ToolsService, clock, hhmm, nextAt, shortDur } from '../tools/tools.service';
+import { ClickOutsideDirective } from '../ui/click-outside.directive';
 import { IconComponent } from '../ui/icon.component';
 
 const MAX_MIN = 999;
@@ -23,10 +24,10 @@ const clampInt = (v: unknown, max: number) => Math.min(max, Math.max(0, Math.flo
 
 @Component({
   selector: 'app-alarms',
-  imports: [TPipe, FormsModule, IconComponent],
+  imports: [ClickOutsideDirective, TPipe, FormsModule, IconComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './alarms.component.html',
-  styleUrl: './alarms.component.scss',
+  styleUrls: ['../tools/tool-panels.scss', './alarms.component.scss'],
 })
 export class AlarmsComponent {
   protected tools = inject(ToolsService);
@@ -51,11 +52,15 @@ export class AlarmsComponent {
 
   protected readonly inAt = computed(() => hhmm(this.nowMin() + this.total() * 1000));
 
+  // The ones ringing come first.
+  protected readonly active = computed(() => [...this.tools.alarms()].sort((a, b) => Number(b.state === 'ringing') - Number(a.state === 'ringing')));
+
   protected readonly editing = signal<string | null>(null);
+  // Saved alarm with its "..." menu open.
+  protected readonly menuId = signal('');
   protected readonly draft = signal<Draft>({ label: '', min: 5, icon: 'timer', at: null });
 
   protected readonly clock = clock;
-  protected readonly short = shortDur;
   protected readonly pad = (n: number) => String(n).padStart(2, '0');
 
   constructor() {
@@ -120,7 +125,7 @@ export class AlarmsComponent {
   }
 
   protected pct(a: Alarm): number {
-    return a.state === 'ringing' ? 100 : a.total ? 100 - (this.left(a) / a.total) * 100 : 0;
+    return this.tools.pctOf(a);
   }
 
   protected alarmIcon(a: Alarm): string {
@@ -145,9 +150,24 @@ export class AlarmsComponent {
     return p.at !== undefined ? this.i18n.t('tools.atTime', { t: hhmm(p.at, true) }) : shortDur(p.secs);
   }
 
+  protected closeMenu(id: string): void {
+    if (this.menuId() === id) this.menuId.set('');
+  }
+
   protected editPreset(p: AlarmPreset): void {
+    this.menuId.set('');
     this.draft.set({ label: this.tools.presetLabel(p), min: editorMin(p.secs), icon: p.icon, at: p.at ?? null });
     this.editing.set(p.id);
+  }
+
+  protected setDraftMin(v: unknown): void {
+    this.patchDraft({ min: clampInt(v, MAX_MIN) || 1 });
+  }
+
+  // Past the limit the kept number may not change, so the field would go on showing what was typed.
+  protected fixField(ev: Event, max: number): void {
+    const el = ev.target as HTMLInputElement;
+    if (+el.value > max || +el.value < 0) el.value = String(clampInt(el.value, max));
   }
 
   protected patchDraft(patch: Partial<Draft>): void {

@@ -1,6 +1,7 @@
 // Usage: npm run test:trade
 // Optional: TRADE_STATS_EN=<api/trade2/data/stats JSON> and WAYSTONE_RESEARCH=<waystone-mods.json> to check every mod against fresh site data.
 import fs from 'node:fs';
+import zlib from 'node:zlib';
 import path from 'node:path';
 import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
@@ -10,7 +11,7 @@ registerHooks({
   resolve: (spec, ctx, next) => (/^\.\.?\//.test(spec) && !path.extname(spec) && ctx.parentURL?.endsWith('.ts') ? next(spec + '.ts', ctx) : next(spec, ctx)),
 });
 
-const { DELIRIOUS_STAT, TRADE_SEARCH_BASE, buildWaystoneTradeQuery, buildWaystoneTradeUrl, matchWaystoneStats, statKey, tradeIdsFor } =
+const { DELIRIOUS_STAT, TRADE_SEARCH_BASE, buildWaystoneTradeQuery, buildWaystoneTradeUrl, matchWaystoneStats, statKey, tradeIdsFor, tradeProps } =
   await import('../renderer/src/web/map-check/waystone-trade.ts');
 
 let errors = 0;
@@ -25,9 +26,11 @@ const test = (name, fn) => {
   }
 };
 
+// The site reads the search from the path (base64url gzip of the query); "?q=" opens an empty search since 18/12/2026.
 const decode = (url) => {
-  const [path, qs] = url.slice(TRADE_SEARCH_BASE.length).split('?q=');
-  return { league: decodeURIComponent(path), q: JSON.parse(decodeURIComponent(qs)) };
+  const [path, code] = url.slice(TRADE_SEARCH_BASE.length).split('/');
+  const query = JSON.parse(zlib.gunzipSync(Buffer.from(code, 'base64url')).toString('utf8'));
+  return { league: decodeURIComponent(path), q: { query } };
 };
 const filtersOf = (o) => decode(buildWaystoneTradeUrl('Standard', o)).q.query.filters;
 const statsOf = (o) => decode(buildWaystoneTradeUrl('Standard', o)).q.query.stats;
@@ -37,14 +40,39 @@ test('sem filtros: só status, categoria e ordenação', () => {
   assert.equal(league, 'Standard');
   assert.deepEqual(q, {
     query: { status: { option: 'securable' }, filters: { type_filters: { disabled: false, filters: { category: { option: 'map.waystone' } } } } },
-    sort: { price: 'asc' },
   });
+  assert.deepEqual(buildWaystoneTradeQuery().sort, { price: 'asc' });
 });
 
-test('JSON compacto e com URL-encode', () => {
+test('busca no caminho do link (sem ?q=), só caracteres seguros', () => {
   const url = buildWaystoneTradeUrl('Standard', { tierMin: 15 });
-  assert.doesNotMatch(url, /[\s{}"]/);
-  assert.ok(!decodeURIComponent(url.split('?q=')[1]).includes(' '));
+  assert.doesNotMatch(url, /[\s{}"?=+]/);
+  assert.match(url.slice(TRADE_SEARCH_BASE.length), /^Standard\/H4sI[\w-]+$/);
+});
+
+const { tradeSearchUrl, tradeExchangeUrl } = await import('../renderer/src/web/background/trade-link.ts');
+const codeOf = (url) => Buffer.from(url.slice(url.lastIndexOf('/') + 1), 'base64url');
+
+test('gzip do link: bloco Huffman fixo (o site não abre "stored" grande) e volta igual em textos variados', () => {
+  let seed = 7;
+  const rnd = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
+  const words = ['explicit.stat_', 'Tábua do Supervisor', '"id":', '{"type":"and"}', 'çãõ€', '1234567890'];
+  const samples = ['', 'a', 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'.repeat(40), 'x'.repeat(259), 'ab'.repeat(300)];
+  for (let n = 0; n < 60; n++) samples.push(Array.from({ length: Math.floor(rnd() * 400) }, () => (rnd() < 0.5 ? words[Math.floor(rnd() * words.length)] : String.fromCharCode(32 + Math.floor(rnd() * 200)))).join(''));
+  for (const s of samples) {
+    const raw = codeOf(tradeSearchUrl('Standard', s));
+    assert.equal((raw[10] >> 1) & 3, 1, 'fixed Huffman block');
+    assert.equal(JSON.parse(zlib.gunzipSync(raw).toString('utf8')), s);
+  }
+  const big = { stats: [{ type: 'and', filters: Array.from({ length: 4000 }, (_, i) => ({ id: `explicit.stat_${(i * 7919) % 100000}` })) }] };
+  assert.deepEqual(JSON.parse(zlib.gunzipSync(codeOf(tradeSearchUrl('Standard', { query: big }))).toString('utf8')), big);
+  assert.match(tradeExchangeUrl('Standard', { want: ['chaos'] }), /^https:\/\/pathofexile2\.com\/trade\/exchange\/poe2\/Standard\/H4sI/);
+});
+
+test('busca grande volta igual', () => {
+  const big = Array.from({ length: 3000 }, (_, i) => `explicit.stat_${i}`);
+  const url = buildWaystoneTradeUrl('Standard', { want: big, wantMode: 'all' });
+  assert.deepEqual(decode(url).q.query.stats[0].filters.map((f) => f.id), big);
 });
 
 test('só tier: min > 1 e max < 16', () => {
@@ -137,7 +165,7 @@ test('anúncios: status escolhido', () => {
 
 test('liga com espaço no nome', () => {
   const url = buildWaystoneTradeUrl('Rise of the Abyssal', { tierMin: 15 });
-  assert.ok(url.startsWith(TRADE_SEARCH_BASE + 'Rise%20of%20the%20Abyssal?q='));
+  assert.ok(url.startsWith(TRADE_SEARCH_BASE + 'Rise%20of%20the%20Abyssal/'));
   assert.equal(decode(url).league, 'Rise of the Abyssal');
   assert.equal(decode(buildWaystoneTradeUrl('  ')).league, 'Standard');
 });
@@ -256,12 +284,44 @@ test('singular do site, forma oposta e grupo desecrated para os mods abissais', 
   assert.deepEqual(m.ids.get('fire'), [['explicit.stat_fire']]);
 });
 
+test('evitar 304 não tira as pedras com 302 (linha "additional Abysses" em comum)', () => {
+  const g = [
+    { id: 'explicit', entries: [] },
+    {
+      id: 'desecrated',
+      entries: [
+        { id: 'd.rare', text: '# additional Rare Monsters are spawned from Abysses' },
+        { id: 'd.overrun', text: 'Map is overrun by the Abyssal' },
+        { id: 'd.abyss', text: 'Map contains # additional Abysses' },
+      ],
+    },
+  ];
+  const m = matchWaystoneStats(
+    [
+      { id: '302', type: 'abyss', patterns: [['Map contains # additional Abysses']] },
+      { id: '304', type: 'abyss', patterns: [['# additional Rare Monsters are spawned from Abysses', 'Map is overrun by the Abyssal', 'Map contains # additional Abysses']] },
+    ],
+    g,
+  );
+  assert.deepEqual(tradeIdsFor(['304'], m, 'avoid').ids, ['d.rare', 'd.overrun']);
+  assert.deepEqual(tradeIdsFor(['302'], m, 'avoid').ids, ['d.abyss']);
+  assert.deepEqual(tradeIdsFor(['304'], m, 'want').ids, ['d.rare']);
+});
+
 test('variante com linhas de grupos diferentes não vale', () => {
   const g = [
     { id: 'explicit', entries: [{ id: 'explicit.stat_a', text: 'Line A' }] },
     { id: 'desecrated', entries: [{ id: 'desecrated.stat_b', text: 'Line B' }] },
   ];
   assert.deepEqual(matchWaystoneStats([{ id: 'x', patterns: [['Line A', 'Line B']] }], g).missing.map((x) => x.id), ['x']);
+});
+
+test('propriedades: "todos" manda todas, "qualquer um" só a mais desejada', () => {
+  const props = [{ id: 'p-rarity', stars: 2 }, { id: 'p-pack', stars: 3 }, { id: 'p-waystones', stars: 3 }];
+  assert.deepEqual(tradeProps(props, true), ['p-rarity', 'p-pack', 'p-waystones']);
+  assert.deepEqual(tradeProps(props, false), ['p-pack']);
+  assert.deepEqual(tradeProps(props.slice(0, 1), false), ['p-rarity']);
+  assert.deepEqual(tradeProps([], false), []);
 });
 
 // Every current waystone mod against the real site data (fresh file or the app's cache).
@@ -293,6 +353,12 @@ if (siteStats) {
       const group = d.type === 'abyss' ? 'desecrated' : 'explicit';
       assert.ok(want.startsWith(group + '.'), `${d.id}: ${want}`);
     }
+  });
+
+  test('dados do site: evitar 304 não leva o id do 302', () => {
+    const own302 = tradeIdsFor(['302'], m, 'want').ids[0];
+    assert.ok(own302);
+    assert.ok(!tradeIdsFor(['304'], m, 'avoid').ids.includes(own302));
   });
 
   test('dados do site: consulta montada com todos os mods continua válida', () => {

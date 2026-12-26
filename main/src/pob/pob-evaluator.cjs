@@ -1,7 +1,7 @@
 'use strict';
 /** Item evaluation over bridge.lua outputs (card rows, slot ranking); the verdict is in pob-verdict.cjs. */
 const { PobError } = require('./lua-host.cjs');
-const { PUBLIC_VERDICT_ORDER, judgeSlot } = require('./pob-verdict.cjs');
+const { PUBLIC_VERDICT_ORDER, judgeSlot, resolvePrimaryMetric } = require('./pob-verdict.cjs');
 
 const DIRECTION_EPS = 1e-9;
 const ELEMENT_TO_POB = {
@@ -20,10 +20,12 @@ const POB_TO_PRODUCT = {
   Amulet: 'AMULET',
   'Ring 1': 'RING_1',
   'Ring 2': 'RING_2',
+  'Ring 3': 'RING_3',
   'Weapon 1': 'WEAPON_1',
   'Weapon 2': 'WEAPON_2',
 };
-const OFFHAND_TYPES = new Set(['Shield', 'Focus', 'Quiver']);
+// PoB2 0.28 has a type for each kind of shield.
+const OFFHAND_TYPES = new Set(['Shield', 'Targe', 'Tower Shield', 'Crest Shield', 'Buckler', 'Focus', 'Quiver']);
 
 const STRUCTURAL_MARKERS = {
   en: {
@@ -163,9 +165,10 @@ function num(raw, field) {
   return Number.isFinite(n) ? n : null;
 }
 
-function normalizeMetrics(raw) {
+function normalizeMetrics(raw, buildInfo = null) {
   const r = raw && typeof raw === 'object' ? raw : {};
-  let offensePrimary = num(r, 'CombinedDPS');
+  let offensePrimary = buildInfo ? num(r, resolvePrimaryMetric(buildInfo, r).field) : null;
+  if (offensePrimary === null) offensePrimary = num(r, 'CombinedDPS');
   // FullDPS and AverageDamage are not safe generic fallbacks.
   if (offensePrimary === null) offensePrimary = num(r, 'TotalDPS');
 
@@ -252,7 +255,7 @@ function makeDeltaRow({ key, label, cur, cand, isPercentPoint = false, capState 
     key,
     label,
     absolute_delta: absDelta,
-    percent_delta: !isPercentPoint && Math.abs(cur) > DIRECTION_EPS ? (absDelta / cur) * 100 : null,
+    percent_delta: !isPercentPoint && Math.abs(cur) > DIRECTION_EPS ? (absDelta / Math.abs(cur)) * 100 : null,
     cur,
     cand,
     direction,
@@ -303,7 +306,7 @@ const DETAIL_ROWS = [
 function headlineRows(baselineRaw, candidateRaw, primaryField) {
   const rows = [];
   const curDps = num(baselineRaw, primaryField);
-  const dpsRow = makeDeltaRow({ key: 'primary_offense', label: 'Damage (DPS)', cur: curDps, cand: num(candidateRaw, primaryField) });
+  const dpsRow = makeDeltaRow({ key: 'primary_offense', label: 'Damage (DPS)', cur: curDps, cand: num(candidateRaw, primaryField) ?? (curDps ? 0 : null) });
   if (dpsRow && (Math.abs(dpsRow.absolute_delta) > DIRECTION_EPS || curDps)) rows.push(dpsRow);
   const curEhp = num(baselineRaw, 'TotalEHP');
   const ehpRow = makeDeltaRow({ key: 'ehp', label: 'Effective HP', cur: curEhp, cand: num(candidateRaw, 'TotalEHP') });
@@ -345,8 +348,21 @@ function resistRows(resists) {
   return rows;
 }
 
+// A slot that breaks resistances, mana, Spirit or the main skill is never the recommended one.
+function guardrailPenalty(warnings) {
+  const codes = new Set(warnings.map((w) => w.code));
+  let penalty = 0;
+  if (codes.has('EQUIP_REQUIREMENT_NOT_MET') || codes.has('ATTRIBUTE_REQUIREMENT_LOST')) penalty += 2000;
+  if (codes.has('RES_CAP_LOST')) penalty += 1000;
+  if (codes.has('RESOURCE_FAILURE')) penalty += 500;
+  if (codes.has('SPIRIT_SHORTAGE')) penalty += 500;
+  if (codes.has('MAIN_SKILL_INVALID') || codes.has('BUILD_INVALID')) penalty += 2000;
+  if (codes.has('RES_DEFICIT_WORSENED')) penalty += 200;
+  return penalty;
+}
+
 function evaluateSlotEntry({ parsedItem, pobSlot, productSlot, displayLabel, baselineRaw, candidateRaw, slotItem, buildInfo }) {
-  const judged = judgeSlot({ buildInfo, baselineRaw, candidateRaw, item: parsedItem });
+  const judged = judgeSlot({ buildInfo, baselineRaw, candidateRaw, item: parsedItem, equipped: slotItem });
   const head = headlineRows(baselineRaw, candidateRaw, judged.primaryField);
   const resists = judged.resists.filter((r) => r.cur !== null && r.cand !== null);
   const equippedTitle = slotItem?.title || slotItem?.name || '';
@@ -370,6 +386,7 @@ function evaluateSlotEntry({ parsedItem, pobSlot, productSlot, displayLabel, bas
     is_recommended: false,
     presentation,
     _rankKey: [
+      guardrailPenalty(judged.warnings),
       PUBLIC_VERDICT_ORDER[judged.verdict] ?? 99,
       -judged.score,
       -((head.dpsRow?.absolute_delta ?? 0) + (head.ehpRow?.absolute_delta ?? 0) * 0.001),
@@ -410,6 +427,8 @@ function parseItem(host, itemRaw) {
         { language: langHit.language, originalError: err?.message || String(err) },
       );
     }
+    // Not an item at all: "copy it again", instead of "this kind of item is not covered".
+    if (!/^\s*(?:Item Class|Rarity):/m.test(itemRaw)) throw new PobError('ITEM_PARSE_FAILED', 'The text is not an item.');
     throw err;
   }
 }
@@ -452,6 +471,16 @@ function notEvaluatedEntry({ itemSummary, pobSlot, productSlot, label, slotItem 
   };
 }
 
+// Not FullDPS: PoB already takes the lost skill out of it and keeps the other ones.
+const OFFENSE_FIELDS = ['CombinedDPS', 'TotalDPS', 'TotalDotDPS', 'AverageDamage'];
+
+// The main skill came with an item that goes out (the one replaced, or the off hand that a two-hander pushes out): PoB measures another skill then, so the damage is lost, not changed.
+function candidateMetrics(rawEntry, baselineSkill) {
+  const metrics = rawEntry.candidate.metrics || {};
+  const lost = rawEntry.candidate.primary_skill_changed && baselineSkill?.source?.startsWith('Item:');
+  return lost ? { ...metrics, ...Object.fromEntries(OFFENSE_FIELDS.flatMap((f) => [[f, 0], [`Minion.${f}`, 0]])) } : metrics;
+}
+
 function slotEntries(evalRes, itemSummary, itemType, buildMeta) {
   const baselineRaw = evalRes?.baseline?.metrics || {};
   const jewelSockets = [];
@@ -472,7 +501,7 @@ function slotEntries(evalRes, itemSummary, itemType, buildMeta) {
       productSlot,
       displayLabel: label,
       baselineRaw,
-      candidateRaw: rawEntry.candidate.metrics || {},
+      candidateRaw: candidateMetrics(rawEntry, evalRes.baseline?.primary_skill),
       slotItem: rawEntry.slot_item || {},
       buildInfo: buildMeta.buildInfo || {},
     });
@@ -486,6 +515,19 @@ function rankSlots(slots) {
   }
   const clean = slots.map(({ _rankKey, ...rest }, i) => ({ ...rest, is_recommended: i === bestIdx }));
   return { slots: clean, recommended: clean[bestIdx] };
+}
+
+// PoB rebuilds weapon-granted skills when a weapon of another kind goes in (a bow in a dagger build) and the build
+// does not come back the same, so the bridge refuses the result; the player gets a message for that case.
+function evaluateSlots(host, slots, itemRaw, context, itemSummary) {
+  try {
+    return host.dispatchBridge('evaluate_item_slots', { slots, item_raw: itemRaw, context });
+  } catch (err) {
+    if (err?.code === 'RESTORE_FAILED' && itemSummary.weapon) {
+      throw new PobError('WEAPON_SWAP_UNSUPPORTED', 'This weapon cannot be compared against the build weapons.', err.details ?? null);
+    }
+    throw err;
+  }
 }
 
 function evaluateItem(host, buildMeta, params = {}, cache = null) {
@@ -505,8 +547,8 @@ function evaluateItem(host, buildMeta, params = {}, cache = null) {
   const parsed = parseItem(host, itemRaw);
   const parseMs = Date.now() - tParse0;
   const compatibleSlots = compatibleSlotsFor(host, parsed, itemRaw);
-  const evalRes = host.dispatchBridge('evaluate_item_slots', { slots: compatibleSlots, item_raw: itemRaw, context });
   const itemSummary = parsed?.item || {};
+  const evalRes = evaluateSlots(host, compatibleSlots, itemRaw, context, itemSummary);
   const itemType = String(itemSummary.type || parsed?.category || '');
   const { slots, recommended } = rankSlots(slotEntries(evalRes, itemSummary, itemType, buildMeta));
 

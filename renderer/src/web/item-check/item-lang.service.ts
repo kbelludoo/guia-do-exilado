@@ -7,6 +7,8 @@ import { buildGameDicts, type GameDicts } from '../../parser/item-lang-game';
 @Injectable({ providedIn: 'root' })
 export class ItemLangService {
   readonly ready = signal(false);
+  // The site's protection asked for a check before giving the Portuguese lists.
+  readonly blocked = signal(false);
   private dicts: PtDicts | null = null;
   private game: GameDicts | null = null;
   private loading: Promise<string | null> | null = null;
@@ -25,6 +27,7 @@ export class ItemLangService {
         .then((r) => (r.ok ? r.json() : null))
         .catch(() => null),
     ]);
+    this.blocked.set(!pt.ok && pt.code === 'blocked');
     if (!en.ok) return en.error;
     if (!pt.ok) return pt.error;
     // The names ship with the app: if missing, item and base names would silently stay untranslated.

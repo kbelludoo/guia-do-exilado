@@ -1,13 +1,14 @@
-import { NgTemplateOutlet } from '@angular/common';
 import { AfterViewInit, ChangeDetectionStrategy, Component, ElementRef, Injector, OnDestroy, afterNextRender, computed, inject, linkedSignal, signal } from '@angular/core';
 import { bridge, type GemsShowPayload, type Pob2GemInfo, type PobBuildData } from '../background/bridge';
 import { ConfigService } from '../background/config.service';
 import { DataService } from '../background/data.service';
+import { IconsService } from '../background/icons.service';
 import { PobService } from '../background/pob.service';
-import { TPipe } from '../i18n/i18n';
+import { I18n, TPipe } from '../i18n/i18n';
 import { IconComponent } from '../ui/icon.component';
 import { keyLabel } from '../ui/key-label';
-import { OverlayTopbarComponent } from '../ui/overlay-topbar.component';
+import { OverlayHeroComponent } from '../ui/overlay-hero.component';
+import { GemChainComponent } from './gem-chain.component';
 import { DEMO_BUILD, DEMO_GEMS } from './gems-demo';
 import {
   buildSearches,
@@ -53,6 +54,7 @@ interface GroupView {
 }
 
 const PASTED_MS = 1600;
+const GLOW: Record<Pob2GemInfo['color'], string> = { red: '240, 110, 90', green: '110, 220, 90', blue: '110, 155, 255', white: '201, 120, 55' };
 const UNCUT_NAMES: Record<GemType, string> = { skill: 'Uncut Skill Gem', support: 'Uncut Support Gem', spirit: 'Uncut Spirit Gem' };
 
 function withHead(view: GroupView): GroupView {
@@ -63,10 +65,10 @@ function withHead(view: GroupView): GroupView {
 
 @Component({
   selector: 'app-gems-overlay',
-  imports: [TPipe, IconComponent, NgTemplateOutlet, OverlayTopbarComponent],
+  imports: [TPipe, IconComponent, OverlayHeroComponent, GemChainComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './gems-overlay.component.html',
-  styleUrls: ['../tools/widgets.scss', './gems-overlay.component.scss'],
+  styleUrl: './gems-overlay.component.scss',
 })
 export class GemsOverlayComponent implements AfterViewInit, OnDestroy {
   private host = inject(ElementRef<HTMLElement>);
@@ -74,6 +76,8 @@ export class GemsOverlayComponent implements AfterViewInit, OnDestroy {
   private data = inject(DataService);
   private pob = inject(PobService);
   private cfg = inject(ConfigService);
+  private itemIcons = inject(IconsService);
+  private i18n = inject(I18n);
 
   // Changes right away on click, then follows the saved value.
   protected readonly pinned = linkedSignal(() => this.cfg.config().gems?.pinned === true);
@@ -116,10 +120,33 @@ export class GemsOverlayComponent implements AfterViewInit, OnDestroy {
   protected readonly title = computed(() => {
     const p = this.payload();
     if (p?.mode === 'uncut') {
-      const name = this.data.gameName(UNCUT_NAMES[this.uncutType()], 'items');
-      return p.uncut?.level ? `${name} (${p.uncut.level})` : name;
+      return this.data.gameName(UNCUT_NAMES[this.uncutType()], 'items');
     }
     return p?.gem?.name ?? '';
+  });
+
+  protected readonly picture = computed(() => {
+    const p = this.payload();
+    if (p?.mode === 'uncut') return this.itemIcons.get(`${UNCUT_NAMES[this.uncutType()]} (Level ${p.uncut?.level || 1})`);
+    return this.candidates().map((c) => this.iconOf(c)).find(Boolean) ?? '';
+  });
+  // Light behind the picture, in the gem's colour.
+  protected readonly glow = computed(() => {
+    const info = this.mode() === 'gem' ? this.candidates().map((c) => this.infoOf(c)).find(Boolean) : null;
+    return GLOW[info?.color ?? 'white'];
+  });
+  protected readonly subtitle = computed(() => {
+    if (this.state() !== 'ready') return '';
+    if (this.mode() === 'uncut') {
+      const level = this.payload()?.uncut?.level;
+      const n = this.allOfType().count;
+      const count = n ? this.i18n.t(n === 1 ? 'gemsov.inBuildN1' : 'gemsov.inBuildN', { n }) : '';
+      return [level ? this.i18n.t('gemsov.cutLevel', { n: level }) : '', count].filter(Boolean).join(' · ');
+    }
+    if (!this.inSet()) return '';
+    const groups = this.gemGroups().filter((g) => g.hit);
+    if (groups.some((g) => g.gems.some((r) => r.hit && !r.support))) return this.i18n.t('gemsov.inBuild');
+    return this.i18n.t(groups.length === 1 ? 'gemsov.inSkills1' : 'gemsov.inSkills', { n: groups.length });
   });
 
   protected readonly setLabel = computed(() => this.set()?.title || '');
@@ -143,7 +170,7 @@ export class GemsOverlayComponent implements AfterViewInit, OnDestroy {
     const isType = (name: string, support: boolean) => gemTypeOf({ name, support }, this.infoOf(name)) === type;
     return cutGroups(set, type, this.infoOf).map(({ index, group }) => {
       const view = this.groupView(group, index, () => false, gemsOfType([group], type, this.infoOf));
-      return withHead({ ...view, gems: view.gems.map((r, i) => ({ ...r, hit: isType(group.gems[i].name, group.gems[i].support) })) });
+      return withHead({ ...view, gems: view.gems.map((r, i) => ({ ...r, enabled: r.enabled && isType(group.gems[i].name, group.gems[i].support) })) });
     });
   });
 
@@ -161,6 +188,7 @@ export class GemsOverlayComponent implements AfterViewInit, OnDestroy {
   constructor() {
     document.body.classList.add('hud-mode');
     this.data.load().catch(() => undefined);
+    void this.itemIcons.load();
     fetch('data/gem-names-pt.json')
       .then((r) => (r.ok ? r.json() : null))
       .then((j: { gems?: Record<string, string> } | null) => this.ptByEn.set(j?.gems ?? {}))
@@ -307,8 +335,7 @@ export class GemsOverlayComponent implements AfterViewInit, OnDestroy {
     this.afterRender();
   }
 
-  protected pick(search: string, ev?: Event): void {
-    ev?.stopPropagation();
+  protected pick(search: string): void {
     if (!search) return;
     bridge.gems.pick(search);
     this.pasted.set(true);

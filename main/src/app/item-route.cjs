@@ -3,7 +3,7 @@
 
 const EMOTIONS = ['Ire', 'Guilt', 'Greed', 'Paranoia', 'Envy', 'Disgust', 'Despair', 'Fear', 'Suffering', 'Isolation', 'Melancholy', 'Ferocity', 'Contempt'];
 
-// Portuguese client: first word of the name -> English emotion; the Potent stems are unconfirmed.
+// Portuguese client: first word of the name -> English emotion.
 const PT_EMOTION_STEMS = {
   ira: 'Ire',
   culpa: 'Guilt',

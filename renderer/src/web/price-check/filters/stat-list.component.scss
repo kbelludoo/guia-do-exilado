@@ -1,7 +1,33 @@
 @use '../shared';
+@use '../../ui/mod-row' as mod;
 
 :host {
   display: contents;
+}
+
+.srs {
+  display: flex;
+  flex-direction: column;
+}
+
+// The bar on the left tells the kind; the copper background tells the mod is in the search.
+.sr {
+  @include mod.kinds;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 27px;
+  padding: 1px 4px 1px 8px;
+  border-left: 3px solid var(--c);
+  border-bottom: 1px solid rgba(255, 235, 210, 0.055);
+}
+
+.sr:last-child {
+  border-bottom: 0;
+}
+
+.sr:not(.off) {
+  background: linear-gradient(90deg, rgba(201, 138, 82, 0.24), rgba(201, 138, 82, 0.07) 70%, transparent);
 }
 
 .sr.off {
@@ -12,75 +38,126 @@
   opacity: 0.45;
 }
 
-.sr.k-corrupted {
-  --c: #e5483c;
+.sr .rt {
+  flex: none;
+  width: 13px;
+  height: 13px;
+  padding: 0;
+  border: 1.5px solid #5a4733;
+  border-radius: 50%;
+  background: transparent;
+  cursor: pointer;
 }
 
-.sr.k-fractured {
-  --c: #c9a24a;
-}
-
-.sr.k-desecrated {
-  --c: #5a8f58;
-}
-
-.sr.k-crafted {
-  --c: #5f7fc9;
-}
-
-.sr.k-pseudo {
-  --c: #9a9a9a;
-}
-
-.sr.k-explicit {
-  --c: #af6025;
-}
-
-.sr.k-rune,
-.sr.k-enchant {
-  --c: #4f9aa6;
-}
-
-.sr .ri {
-  display: grid;
-  place-items: center;
+.sr .rt.on {
+  border-color: #d6803a;
+  background: #d6803a;
+  box-shadow: inset 0 0 0 2.5px #1d1611;
 }
 
 .sr .rx {
   position: relative;
+  flex: 1;
   min-width: 0;
   cursor: pointer;
 }
 
-// Mod text and its labels on one line; the text gives way first.
 .sr .line {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
-  min-width: 0;
+  gap: 1px 6px;
 }
 
-.sr .line .r1 {
-  flex: 1 1 auto;
-}
-
-.sr .line .r2 {
-  flex: none;
+.sr .line:not(:has(.own)) {
   flex-wrap: nowrap;
 }
 
-// The "this kind only / any" switch is wide: it gets its own line so the mod text keeps its room.
-.sr.alt .line {
-  flex-wrap: wrap;
-  row-gap: 0;
+.sr .r1 {
+  display: flex;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  font-size: 15px;
+  line-height: 19px;
 }
 
-.sr.alt .line .r2 {
-  flex-basis: 100%;
+.sr .r1 b {
+  color: #fff3dc;
+  font-weight: 700;
+}
+
+.sr:not(.off) .r1 b {
+  color: #ffc98f;
+}
+
+// One line per mod: the second one is only for the fractured/desecrated label and its checkbox.
+.sr .r1 .tx {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sr .r1 .tier {
+  @include mod.tier;
+}
+
+.sr .lb {
+  flex: none;
+  color: var(--c);
+  font-family: var(--font-title);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.sr .lb.vr {
+  color: #c98a2d;
+}
+
+// "Only this kind": on its own line under the mod.
+.own {
+  flex: 0 0 100%;
+  padding-bottom: 2px;
+}
+
+.only {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #a89880;
+  font: inherit;
+  font-size: 13px;
+  line-height: 17px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.only i {
+  width: 12px;
+  height: 12px;
+  border: 1.5px solid #7a6650;
+  border-radius: 3px;
+}
+
+.only.on {
+  color: var(--on, var(--copper-2));
+}
+
+.only.on i {
+  border-color: currentColor;
+  background: currentColor url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 6l2.5 2.5 4.5-5' fill='none' stroke='%231a1410' stroke-width='2'/%3E%3C/svg%3E") center / 11px no-repeat;
 }
 
 // Above the rows below it (dimmed rows make their own stacking layer).
 .sr:has(.full) {
+  opacity: 1;
   position: relative;
   z-index: 3;
 }
@@ -97,208 +174,68 @@
   border-radius: 4px;
   background: #241b13;
   color: #fff3dc;
-  font-size: 16px;
+  font-size: 15px;
   line-height: 1.25;
   overflow-wrap: anywhere;
   pointer-events: none;
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.6);
 }
 
-.sr .r1 b {
-  color: #fff3dc;
-  font-weight: 700;
+.sr .roll {
+  @include mod.roll;
 }
 
-.sr .r1 .tier.t-low {
-  background: #4a3f2c;
-  color: #cfc2a8;
-}
-
-.sr .lb.vr {
-  color: #c98a2d;
-}
-
-.sr .seg {
-  display: inline-flex;
-  border: 1px solid #3a3027;
-  border-radius: 6px;
-  overflow: hidden;
-}
-
-.sr .seg button.on {
-  background: #a88a4a;
-  color: #1d1405;
-  font-weight: 700;
-}
-
-.sr .roll i {
-  display: block;
-  height: 100%;
-  background: var(--c);
-}
-
-.mrow .lnk {
-  border: none;
-  background: none;
-  padding: 0;
-  color: var(--muted);
-  font: inherit;
-  cursor: pointer;
-  text-decoration: underline;
-  text-underline-offset: 3px;
-}
-
-.mrow .lnk.on {
-  color: var(--copper-2);
-}
-
-.mrow {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  font-size: 13px;
-  color: var(--muted);
-  margin: 4px 2px 0;
-}
-
-.srs {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.sr {
-  --c: #6b5d4a;
+.sr .ri {
   display: grid;
-  align-items: center;
-  border-left: 3px solid var(--c);
-  background: #1b150f;
-  grid-template-columns: 16px 20px minmax(0, 1fr) auto;
-  gap: 5px;
-  padding: 2px 5px;
-  border-radius: 5px;
-}
-
-.sr .rt {
-  padding: 0;
-  border: 2px solid #5a4733;
-  border-radius: 50%;
-  background: transparent;
-  cursor: pointer;
-  width: 15px;
-  height: 15px;
-  box-shadow: none;
-}
-
-.sr .rt.on {
-  background: #c27a43;
-  border-color: #c27a43;
-  box-shadow: inset 0 0 0 3px #16110d;
+  flex: none;
+  place-items: center;
 }
 
 .sr .ri img {
-  object-fit: contain;
-  width: 20px;
-  height: 20px;
+  @include mod.kind-icon;
 }
 
 .sr .ri .gl {
   display: grid;
   place-items: center;
+  width: 16px;
+  height: 16px;
   border-radius: 50%;
-  background: #2c2620;
+  background: rgba(0, 0, 0, 0.3);
   color: #cfc2a8;
-  width: 18px;
-  height: 18px;
-  font-size: 11px;
-}
-
-.sr .r1 {
-  display: flex;
-  align-items: center;
-  min-width: 0;
-  font-size: 16px;
-  line-height: 1.25;
-}
-
-.sr .r1 .tx {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.sr .r1 .tier {
-  margin-left: 5px;
-  border-radius: 3px;
-  background: #f1c453;
-  color: #2b1d05;
-  font-weight: 700;
-  border: none;
-  font-size: 12px;
-  padding: 0 4px;
-  flex: none;
-}
-
-.sr .r2 {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 5px;
-  margin-top: 0;
-}
-
-.sr .lb {
-  font-family: var(--font-title);
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--c);
-  font-size: 12px;
-}
-
-.sr .seg button {
-  border: none;
-  background: transparent;
-  color: #a89880;
-  font: inherit;
-  cursor: pointer;
-  font-size: 11px;
-  padding: 0 5px;
-}
-
-.sr .roll {
-  border-radius: 2px;
-  background: #2a221a;
-  overflow: hidden;
-  margin-top: 2px;
-  height: 2px;
+  font-size: 10px;
 }
 
 // Min and max share one box, like a range, without the >= / <= marks.
 .sr .mm {
   display: inline-flex;
+  flex: none;
   align-items: center;
-  white-space: nowrap;
-  border: 1px solid #3a3027;
-  border-radius: 6px;
-  background: #0d0a08;
+  height: 23px;
   overflow: hidden;
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.34);
+  white-space: nowrap;
+}
+
+.sr .mm app-num {
+  width: 40px;
 }
 
 .sr .mm app-num + app-num {
-  border-left: 1px solid #3a3027;
+  border-left: 1px solid rgba(255, 235, 210, 0.08);
 }
 
 .oils {
   display: inline-flex;
+  flex: none;
   align-items: center;
   gap: 3px;
 }
 
 .oils img {
-  width: 26px;
-  height: 26px;
+  width: 24px;
+  height: 24px;
   object-fit: contain;
 }
 

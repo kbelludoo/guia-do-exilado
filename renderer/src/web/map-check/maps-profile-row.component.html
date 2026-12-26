@@ -1,0 +1,53 @@
+<div class="bar">
+  <button class="tg" (click)="open.set(!open())" [attr.aria-expanded]="open()">
+    <span class="mk" aria-hidden="true">{{ kind() === 'want' ? '✓' : '✕' }}</span>
+    <span class="nm">{{ 'rxb.' + kind() | t }}</span>
+    <span class="n">{{ rows().length }}</span>
+    <app-icon [name]="open() ? 'chevronUp' : 'chevronDown'" [size]="13" [stroke]="2" />
+  </button>
+  <app-select class="prof" [compact]="true" [options]="options()" [value]="active()" (valueChange)="state.chooseProfile(kind(), $any($event))" [title]="'map.v.profile' | t" />
+  <div (appClickOutside)="menuOpen.set(false)" (keydown.escape)="closeMenuToButton()">
+    <button class="dots" [class.on]="menuOpen()" (click)="toggleMenu($event)" [title]="'mp.profile.menu' | t" [attr.aria-label]="('mp.profile.menu' | t) + ': ' + ('rxb.' + kind() | t)" [attr.aria-expanded]="menuOpen()">⋯</button>
+    @if (menuOpen()) {
+      <div class="menu" role="menu" [style.top.px]="menuPos().top" [style.bottom.px]="menuPos().bottom" [style.left.px]="menuPos().left" [style.max-height.px]="menuPos().maxH">
+        <button role="menuitem" (click)="openForm('new')"><app-icon name="plus" [size]="15" /> {{ 'mp.profile.new' | t }}</button>
+        <button role="menuitem" (click)="openForm('rename')"><app-icon name="edit" [size]="15" /> {{ 'map.profile.rename' | t }}</button>
+        <button role="menuitem" (click)="exportProfile()"><app-icon name="copy" [size]="15" /> {{ 'map.profile.export' | t }}</button>
+        <button role="menuitem" (click)="openForm('import')"><app-icon name="download" [size]="15" /> {{ 'map.profile.import' | t }}</button>
+        @if (names().length > 1) {
+          <button role="menuitem" class="danger" (click)="remove()"><app-icon name="trash" [size]="15" /> {{ 'map.profile.delete' | t }}</button>
+        }
+      </div>
+    }
+  </div>
+</div>
+
+@if (form(); as f) {
+  <div class="form" (keydown.escape)="closeForm()">
+    @if (f.action === 'import') {
+      <textarea class="txt" rows="3" [placeholder]="'map.profile.importPh' | t" [attr.aria-label]="'map.profile.importPh' | t" [value]="f.text" (input)="patchForm({ text: $any($event.target).value })"></textarea>
+    } @else {
+      <input class="txt" type="text" maxlength="40" [placeholder]="'map.profile.namePh' | t" [attr.aria-label]="'map.profile.namePh' | t" [value]="f.text" (input)="patchForm({ text: $any($event.target).value })" (keydown.enter)="submit()" />
+      @if (f.action === 'new' && kind() === 'want') {
+        <app-select [compact]="true" [sort]="false" [options]="presets()" [value]="f.preset" (valueChange)="patchForm({ preset: $any($event) })" />
+      }
+    }
+    <div class="btns">
+      <button class="btn small ghost" (click)="closeForm()">{{ 'tools.cancel' | t }}</button>
+      <button class="btn small primary" (click)="submit()" [disabled]="!f.text.trim()">{{ (f.action === 'import' ? 'map.profile.import' : 'common.ok') | t }}</button>
+    </div>
+  </div>
+}
+
+@if (open()) {
+  <ul class="list">
+    @for (r of rows(); track r.id) {
+      <li [title]="r.example">
+        <span class="lbl">@for (p of r.parts; track $index) {<span [class.num]="p.num">{{ p.t }}</span>}@if (r.min) {<span class="num"> ≥ {{ r.min }}%</span>}</span>
+        <button class="rm" (click)="maps.setMark(r.id, '')" [attr.aria-label]="('regex.mod.remove' | t) + ': ' + r.label">×</button>
+      </li>
+    } @empty {
+      <li class="none">{{ 'mp.none' | t }}</li>
+    }
+  </ul>
+}

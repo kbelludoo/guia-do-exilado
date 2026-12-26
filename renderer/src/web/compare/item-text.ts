@@ -1,4 +1,5 @@
 // Display only: the comparison itself always uses the full text.
+import { CANNOT_USE } from '../../parser/item-parser';
 
 type ModKind = 'explicit' | 'implicit' | 'enchant' | 'rune' | 'fractured' | 'desecrated' | 'crafted';
 
@@ -24,11 +25,17 @@ const LINE_TAG = /\s*\((implicit|rune|enchant|crafted|fractured|desecrated)\)$/i
 const isLore = (b: string[]) => !b.some((l) => MOD_HEADER.test(l)) && !b.every((l) => /\d/.test(l) || LINE_TAG.test(l));
 // The range is for crafters; the card shows the rolled value.
 const VALUE_RANGE = /(\d)\([+-]?\d+(?:\.\d+)?(?:[-–][+-]?\d+(?:\.\d+)?)?\)/g;
-const FLAG_LINE = /^(Corrupted|Sanctified|Mirrored|Unidentified|Fractured Item|Split|Corrompido|Santificado|Espelhado|N[ãa]o Identificado|Item Fraturado|Item Rompido|Dividido)$/i;
+const FLAG_LINE = /^(Corrupted|Sanctified|Twice Corrupted|Corrompido Duas Vezes|Mirrored|Unidentified|Fractured Item|Split|Corrompido|Santificado|Espelhado|N[ãa]o Identificado|Item Fraturado|Item Rompido|Dividido)$/i;
 // Order matters: "quarterstaff" before "staff", "crossbow" before "bow".
 const WEAPON_WORDS = ['crossbow', 'bow', 'wand', 'sceptre', 'quarterstaff', 'staff', 'mace', 'axe', 'spear', 'claw', 'dagger', 'flail', 'quiver', 'focus', 'buckler', 'shield', 'targe'];
 const WEAPON_ICON: Record<string, string> = { quarterstaff: 'qstaff', shield: 'buckler', targe: 'buckler' };
 const SLOT_ICON: Record<string, string> = { Helmet: 'helmet', 'Body Armour': 'armour', Gloves: 'glove', Boots: 'boot', Amulet: 'amuletIc', Belt: 'belt' };
+
+// PoB2 writes the item in one block: the count of implicits, then every mod with its tags in braces.
+const POB_IMPLICITS = /^Implicits:\s*(\d+)$/;
+const POB_PROP = /^(Quality|Armour|Evasion|Energy Shield|Runic Ward|Spirit|Charm Slots|Item Level):\s*(.+)$/;
+const POB_TAGS = /^(?:\{[^}]*\})+/;
+const POB_KINDS: readonly ModKind[] = ['rune', 'enchant', 'fractured', 'desecrated', 'crafted'];
 
 function blocks(raw: string): string[][] {
   const out: string[][] = [[]];
@@ -37,7 +44,35 @@ function blocks(raw: string): string[][] {
     if (SEPARATOR.test(t)) out.push([]);
     else if (t) out[out.length - 1].push(t);
   }
-  return out.filter((b) => b.length);
+  const all = out.filter((b) => b.length);
+  // An item the character cannot use has a warning before the separator, and only then its name.
+  if (!all[0]?.some((l) => CANNOT_USE.test(l))) return all;
+  return [[...all[0].filter((l) => !CANNOT_USE.test(l)), ...(all[1] ?? [])], ...all.slice(2)];
+}
+
+function readPobText(lines: string[], rarity: string): ItemTextView | null {
+  const at = lines.findIndex((l) => POB_IMPLICITS.test(l));
+  if (at < 0) return null;
+  const implicits = Number(POB_IMPLICITS.exec(lines[at])?.[1]);
+  const body = lines.slice(at + 1);
+  const mods = body.filter((l) => !FLAG_LINE.test(l));
+  const [name = '', base = ''] = lines.slice(lines.findIndex((l) => RARITY.test(l)) + 1);
+  return {
+    name,
+    base: PROP_LINE.test(base) ? '' : base,
+    rarity,
+    props: lines
+      .slice(0, at)
+      .map((l) => POB_PROP.exec(l))
+      .filter((m) => m !== null)
+      .map((m) => ({ label: m[1], value: m[1] === 'Quality' ? `+${m[2]}%` : m[2] }))
+      .slice(0, MAX_PROPS),
+    mods: mods.map((l, i) => {
+      const tags = POB_TAGS.exec(l)?.[0] ?? '';
+      return { text: l.slice(tags.length), kind: POB_KINDS.find((k) => tags.includes(`{${k}}`)) ?? (i < implicits ? 'implicit' : 'explicit') };
+    }),
+    flags: body.filter((l) => FLAG_LINE.test(l)),
+  };
 }
 
 export function readItemText(raw: string): ItemTextView | null {
@@ -47,6 +82,8 @@ export function readItemText(raw: string): ItemTextView | null {
   if (!rarityLine) return null;
   const word = rarityLine.replace(RARITY, '').toLowerCase();
   const rarity = RARITY_PT[word] ?? word;
+  const pob = all.length === 1 ? readPobText(head, rarity) : null;
+  if (pob) return pob;
   const names = head.filter((l) => !RARITY.test(l) && !ITEM_CLASS.test(l));
   const props: ItemTextView['props'] = [];
   const mods: ItemTextView['mods'] = [];

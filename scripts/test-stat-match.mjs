@@ -7,7 +7,7 @@ registerHooks({
   resolve: (spec, ctx, next) => (spec.startsWith('.') && !path.extname(spec) && ctx.parentURL?.endsWith('.ts') ? next(spec + '.ts', ctx) : next(spec, ctx)),
 });
 const { parseItem } = await import('../renderer/src/parser/item-parser.ts');
-const { statCandidates, findStat, tradeKey } = await import('../renderer/src/web/price-check/trade/stat-match.ts');
+const { addStatEntry, linkLocals, statCandidates, findStat, lookupStat, matchLine, tradeKey } = await import('../renderer/src/web/price-check/trade/stat-match.ts');
 const { typesFor, lineText } = await import('../renderer/src/web/price-check/filters/util.ts');
 
 const root = path.resolve(import.meta.dirname, '..');
@@ -31,14 +31,56 @@ same(statCandidates('50% reduced Projectile Range').find((c) => c.key === '#% in
 same(statCandidates('Bow Attacks fire an additional Arrow').find((c) => c.key === 'bow attacks fire # additional arrows')?.values, [1], '"an additional Arrow" = 1');
 same(keys('+34 to Strength')[0], '# to strength', 'forma normal primeiro');
 
+// A few stats as the trade site writes them.
+{
+  const index = new Map();
+  const textById = new Map();
+  const localById = new Map();
+  const locals = [];
+  for (const [id, text] of [
+    ['explicit.stat_644456512', '#% reduced Flask Charges used'],
+    ['explicit.stat_537850431', '#% less Spirit'],
+    ['explicit.stat_681332047', '#% increased Attack Speed'],
+    ['explicit.stat_210067635', '#% increased Attack Speed (Local)'],
+    ['enchant.stat_210067635', '#% increased Attack Speed (Local)'],
+    ['explicit.stat_554899692', '# Charm Slots'],
+    ['explicit.stat_331648983', 'When you Reload, triggers Gemini Surge to alternately\ngain # Cold Surge or # Fire Surge'],
+    ['explicit.stat_1', 'gain # Cold Orb or # Fire Orb'],
+  ]) {
+    const type = id.split('.')[0];
+    const key = tradeKey(text);
+    textById.set(id, text);
+    if (!index.has(key)) index.set(key, new Map());
+    addStatEntry(index.get(key), type, { id, text }, localById);
+    if (text.endsWith(' (Local)')) locals.push({ type, text: text.slice(0, -8), id });
+  }
+  linkLocals(index, locals, localById);
+  const find = (text, type = 'explicit') => {
+    const m = matchLine(index, (id) => textById.get(id), text, [type]);
+    return m && [m.hit.id, m.values];
+  };
+  same(find('17% reduced Flask Charges used'), ['explicit.stat_644456512', [17]], 'o site escreve "reduced": o número fica positivo');
+  same(find('10% increased Flask Charges used'), ['explicit.stat_644456512', [-10]], 'e "increased" vira negativo');
+  same([find('5% less Spirit')?.[1], find('5% more Spirit')?.[1]], [[5], [-5]], 'o mesmo para "less" e "more"');
+  same(find('7% increased Attack Speed', 'enchant'), ['enchant.stat_210067635', [7]], 'velocidade de ataque da corrupção: o site só tem a versão (Local)');
+  same(index.get(tradeKey('#% increased Attack Speed')).get('enchant').text, '#% increased Attack Speed', 'e o texto continua como o site escreve');
+  same([find('7% increased Attack Speed')?.[0], localById.get('explicit.stat_681332047')], ['explicit.stat_681332047', 'explicit.stat_210067635'], 'com as duas versões, a global responde e lembra a local');
+  same(find('+1 Charm Slot'), ['explicit.stat_554899692', [1]], 'forma no singular de um texto no plural');
+  same(find('gain 2 Cold Orbs or 3 Fire Orbs'), ['explicit.stat_1', [2, 3]], 'duas palavras no plural');
+  const surge = 'When you Reload, triggers Gemini Surge to alternately\ngain ';
+  same([find(`${surge}2 Cold Surges or 3 Fire Surges`), find(`${surge}1 Cold Surge or 1 Fire Surge`)], [['explicit.stat_331648983', [2, 3]], ['explicit.stat_331648983', [1, 1]]], 'Double Vision: as duas linhas, no plural e no singular');
+}
+
 // --- With the site lists: every line of the real items is found ---
 const dataFile = path.join(process.env.APPDATA ?? '', 'guia-do-exilado', 'price-data', 'trade-data-en.json');
 if (!fs.existsSync(dataFile)) {
   console.log('Sem as listas do trade salvas pelo app: parte com o site pulada (abra uma checagem de preço e rode de novo).');
 } else {
   const index = new Map();
+  const textById = new Map();
   for (const g of JSON.parse(fs.readFileSync(dataFile, 'utf8')).stats) {
     for (const e of g.entries) {
+      textById.set(e.id, e.text);
       const k = tradeKey(e.text);
       if (!index.has(k)) index.set(k, new Map());
       if (!index.get(k).has(g.id)) index.get(k).set(g.id, { id: e.id, text: e.text });
@@ -47,6 +89,11 @@ if (!fs.existsSync(dataFile)) {
   const match = (text, types) => {
     for (const c of statCandidates(text)) {
       const hit = findStat(index, c.key, types);
+      if (hit) return { id: hit.id, values: c.values };
+    }
+    // The game's own wordings (EE2 matchers, e.g. the two-line Ritual Dagger implicit), like the app.
+    for (const c of statCandidates(text)) {
+      const hit = lookupStat(index, (id) => textById.get(id), c.key, types);
       if (hit) return { id: hit.id, values: c.values };
     }
     return null;
@@ -105,6 +152,8 @@ if (!fs.existsSync(dataFile)) {
   same(pick('Map contains an additional Abyss', 'Tablets'), { id: 'explicit.stat_1070816711', twins: [], values: [] }, 'tábua: "an additional Abyss" sem número no site');
   same(pick('Map contains an additional Abyss', 'Tablets', 'Unique'), { id: 'explicit.stat_3490187949', twins: [], values: [1] }, 'único: "an additional Abyss" = 1 Abyss');
   same(pick('Enemies in your Presence are Blinded', 'Helmets', 'Unique', 'Sandstorm Visage')?.id, 'explicit.stat_1464727508', 'único: escolhe pelo nome');
+  same(pick('-1.5 seconds to Minion Revival timer when you cast Bunkerbuster', 'Belts', 'Unique', 'Siegebreaker')?.id, 'explicit.stat_153446468', 'Siegebreaker: menos fora do número no site');
+  same(pick('Every 4 seconds, Recover 4 Life for every 0.2 Life Recovery per second from Regeneration', 'Amulets', 'Unique', 'Igniferis')?.id, 'explicit.stat_2262081212', 'Igniferis: número antigo no site');
   same(pick('Whispers of Doom', 'Body Armours', 'Unique')?.id, 'explicit.stat_3849554033', 'keystone fora de joia');
 }
 

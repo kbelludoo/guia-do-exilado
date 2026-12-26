@@ -41,7 +41,8 @@ export function applySettingsFilter(body: HTMLElement, query: string): number {
     sec.classList.remove(HIDE);
     const content = sec.querySelector<HTMLElement>('[data-sr-content]');
     if (!content) continue;
-    if (matches(sec.querySelector('[data-sr-name]'), words)) {
+    // Pages of plain text (Support, Community) have no rows: they show whole.
+    if (matches(sec.querySelector('[data-sr-name]'), words) || (!content.querySelector(ROW) && matches(content, words))) {
       shown++;
       continue;
     }

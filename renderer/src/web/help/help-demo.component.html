@@ -8,24 +8,25 @@
   }
   @case ('hud') {
     <div class="hud">
+      <app-hud-medal [act]="2" [label]="i18n.actLabel(2)" [done]="run.done" kind="boss" />
       <div class="hud-top">
-        <span class="hud-title">{{ i18n.actLabel(2) }} · {{ areaName() }}</span>
-        <span class="hud-btns"><i>⠿</i><i>×</i></span>
+        <span class="hud-title">{{ areaName() }}</span>
+        <span [class.low]="gap() < 0">{{ 'level.char' | t }} {{ run.level }} ({{ gap() }})</span>
+        <i>×</i>
       </div>
-      <div class="hud-line"><app-icon name="skull" [size]="18" /><span class="goal">{{ goal() }}</span></div>
-      <div class="hud-line bonus"><span class="arrow">‹</span><app-icon name="gift" [size]="18" /><span>{{ bonus() }}</span><span class="arrow">›</span></div>
-      <div class="hud-line dest"><app-icon name="pin" [size]="18" /><span class="muted">{{ 'hud.destination' | t }} ·</span><b>{{ nextName() }}</b></div>
+      <div class="hud-line goal">{{ goal() }}</div>
+      <div class="hud-line bonus"><app-icon name="gift" [size]="17" /><span>{{ bonus() }}</span></div>
+      <div class="hud-line dest"><app-icon name="pin" [size]="17" /><span>{{ nextName() }}</span></div>
       <div class="hud-foot">
         <span><app-icon name="timer" [size]="15" /> {{ total }}</span>
         <span>{{ 'help.demo.act' | t }} {{ actTime }}</span>
-        <span [class.low]="gap() < 0">{{ 'level.char' | t }} {{ run.level }} ({{ gap() }})</span>
-        <span class="route"><app-icon name="map" [size]="15" /> {{ 'hud.viewRoute' | t }}</span>
+        <span class="route">{{ 'hud.viewRoute' | t }}</span>
       </div>
     </div>
   }
   @case ('f6') {
     <div class="menu">
-      <div class="menu-head"><app-icon name="search" [size]="15" /> {{ 'help.demo.f6' | t }}</div>
+      <div class="menu-head">{{ 'help.demo.f6' | t }}</div>
       @for (f of run.favorites; track f) {
         <div class="menu-row" [class.on]="$first"><span class="n">{{ $index + 1 }}</span><span class="label">{{ f }}</span></div>
       }
@@ -33,7 +34,7 @@
   }
   @case ('macros') {
     <div class="menu">
-      <div class="menu-head"><app-icon name="chat" [size]="15" /> {{ 'help.demo.macros' | t }}</div>
+      <div class="menu-head">{{ 'help.demo.macros' | t }}</div>
       @for (m of run.macros; track m.cmd) {
         <div class="menu-row" [class.on]="$first"><span class="n">{{ $index + 1 }}</span><span class="label">{{ m.key | t }}</span><code>{{ m.cmd }}</code></div>
       }

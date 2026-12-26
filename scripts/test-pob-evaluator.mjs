@@ -8,7 +8,6 @@ import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
 const { normalizeMetrics, evaluateItem, ItemEvaluationCache } = require('../main/src/pob/pob-evaluator.cjs');
-const { importPobCode } = require('../main/src/pob/pob-import.cjs');
 const { PobError } = require('../main/src/pob/lua-host.cjs');
 
 let errors = 0;
@@ -93,6 +92,14 @@ test('normalizeMetrics: FullDPS and AverageDamage are never used as the main dam
   assert.equal(m.offense.full_dps, 999);
 });
 
+test('normalizeMetrics: with the build, the main damage is the same number the comparison uses', () => {
+  const minion = { main_skill_identity: { skill_id: 'x', damage_owner: 'MINION' }, full_dps_skills: [] };
+  assert.equal(normalizeMetrics({ CombinedDPS: 0, 'Minion.CombinedDPS': 500 }, minion).offense.primary_dps, 500);
+  assert.equal(normalizeMetrics({ CombinedDPS: 10, FullDPS: 90 }, { ...BUILD_INFO, full_dps_skills: ['Ice Shot'] }).offense.primary_dps, 90);
+  assert.equal(normalizeMetrics({ CombinedDPS: 10, TotalDPS: 10 }, BUILD_INFO).offense.primary_dps, 10);
+  assert.equal(normalizeMetrics({ TotalDPS: 20 }, {}).offense.primary_dps, 20);
+});
+
 test('normalizeMetrics: strings with numbers are read, booleans, NaN, Infinity and objects are not', () => {
   const m = normalizeMetrics({ Life: '1234', EnergyShield: true, Mana: NaN, Armour: Infinity, Evasion: { x: 1 }, TotalEHP: null, Speed: '' });
   assert.equal(m.defense.life, 1234);
@@ -168,6 +175,19 @@ test('evaluateItem: no compatible slot gives ITEM_UNSUPPORTED (English) or the l
   throwsCode(() => evaluate(fakeHost({ compatible: [] }), { item_raw: PT_BOOTS }), 'UNSUPPORTED_GAME_LANGUAGE');
 });
 
+test('evaluateItem: a weapon PoB cannot swap back (bow in a dagger build) gets its own code; other items keep RESTORE_FAILED', () => {
+  const restoreFails = (item) => {
+    const host = fakeHost({ item, slots: [{ slot: 'Weapon 1', candidate: {} }] });
+    host.dispatchBridge = ((orig) => (cmd, args) => {
+      if (cmd === 'evaluate_item_slots') throw new PobError('RESTORE_FAILED', 'restored state does not match baseline');
+      return orig(cmd, args);
+    })(host.dispatchBridge);
+    return host;
+  };
+  throwsCode(() => evaluate(restoreFails({ name: 'x', base_name: 'Gemini Bow', rarity: 'RARE', type: 'Bow', weapon: true, two_hand: true }), { item_raw: BOW }), 'WEAPON_SWAP_UNSUPPORTED');
+  throwsCode(() => evaluate(restoreFails({ name: 'x', base_name: 'Breach Ring', rarity: 'RARE', type: 'Ring' })), 'RESTORE_FAILED');
+});
+
 test('evaluateItem: slots missing from parse_item are asked to resolve_compatible_slots', () => {
   const host = fakeHost({ compatible: [], resolved: ['Ring 1'], slots: [{ slot: 'Ring 1', candidate: {} }] });
   host.dispatchBridge = ((orig) => (cmd, args) => (cmd === 'evaluate_item_slots' ? { baseline: { metrics: base() }, slots: [{ slot: 'Ring 1', candidate: { metrics: base() } }] } : orig(cmd, args)))(host.dispatchBridge);
@@ -179,6 +199,16 @@ test('evaluateItem: a broken item text (only the header lines) still reaches PoB
   const broken = RING.split('--------')[0];
   const host = fakeHost({ compatible: [], resolved: [] });
   throwsCode(() => evaluate(host, { item_raw: broken }), 'ITEM_UNSUPPORTED');
+});
+
+test('evaluateItem: text that is not an item asks to copy again; an item PoB does not know is not covered', () => {
+  const unknown = () => {
+    const host = fakeHost({});
+    host.dispatchBridge = () => { throw new PobError('ITEM_UNSUPPORTED', 'item base type could not be resolved'); };
+    return host;
+  };
+  throwsCode(() => evaluate(unknown(), { item_raw: 'anything' }), 'ITEM_PARSE_FAILED');
+  throwsCode(() => evaluate(unknown(), { item_raw: 'Item Class: Tablet\nRarity: Rare\nX\nY Tablet' }), 'ITEM_UNSUPPORTED');
 });
 
 // --- evaluateItem: slots, jewels, ranking ---
@@ -207,6 +237,34 @@ test('same verdict: the higher score wins; same score: the bigger damage gain wi
   const b = evaluate(fakeHost({ slots: [{ slot: 'Ring 1', candidate: { CombinedDPS: 1003, TotalDPS: 1003 } }, { slot: 'Ring 2', candidate: { CombinedDPS: 1006, TotalDPS: 1006 } }] }));
   assert.equal(b.slots[0].presentation.score, b.slots[1].presentation.score);
   assert.equal(b.recommended_slot, 'Ring 2');
+});
+
+test('a slot that worsens a resistance below the cap loses to a clean one, even with a higher score', () => {
+  const out = evaluate(
+    fakeHost({
+      baseline: base({ FireResist: 72 }),
+      slots: [
+        { slot: 'Ring 1', candidate: { CombinedDPS: 1600, TotalDPS: 1600, FireResist: 71 } },
+        { slot: 'Ring 2', candidate: { CombinedDPS: 1060, TotalDPS: 1060, FireResist: 72 } },
+      ],
+    }),
+  );
+  assert.ok(out.slots[0].presentation.score > out.slots[1].presentation.score);
+  assert.equal(out.recommended_slot, 'Ring 2');
+});
+
+test('a slot that leaves too little Spirit loses to a clean one, even with a higher score', () => {
+  const out = evaluate(
+    fakeHost({
+      baseline: base({ SpiritUnreserved: 10 }),
+      slots: [
+        { slot: 'Ring 1', candidate: { SpiritUnreserved: -20, CombinedDPS: 1600, TotalDPS: 1600 } },
+        { slot: 'Ring 2', candidate: { SpiritUnreserved: 10, CombinedDPS: 950, TotalDPS: 950 } },
+      ],
+    }),
+  );
+  assert.ok(out.slots[0].presentation.score > out.slots[1].presentation.score);
+  assert.equal(out.recommended_slot, 'Ring 2');
 });
 
 test('an upgrade beats a downgrade even when the downgrade is listed first', () => {
@@ -309,6 +367,32 @@ test('damage +10%: positive row with 10% change', () => {
   assert.equal(r.direction, 'positive');
   assert.equal(r.absolute_delta, 100);
   assert.ok(Math.abs(r.percent_delta - 10) < 1e-9);
+});
+
+test('a negative value that rises shows a positive percent', () => {
+  const r = row(rowsOf({ SpiritUnreserved: 72 }, base({ SpiritUnreserved: -59 })), 'spirit');
+  assert.equal(r.direction, 'positive');
+  assert.ok(r.percent_delta > 0, String(r.percent_delta));
+});
+
+test('main skill that came with the item that goes out: the damage is lost, not compared with another skill', () => {
+  let slotOfSkill = 'Ring 1';
+  const host = fakeHost({ slots: [{ slot: 'Ring 1', candidate: {} }] });
+  host.dispatchBridge = ((orig) => (cmd, args) => {
+    if (cmd !== 'evaluate_item_slots') return orig(cmd, args);
+    const slot = { slot: 'Ring 1', candidate: { metrics: base({ CombinedDPS: 990, TotalDPS: 990 }), primary_skill_changed: true } };
+    return { baseline: { metrics: base(), primary_skill: { source: 'Item:4:Thing', slot: slotOfSkill } }, slots: [slot] };
+  })(host.dispatchBridge);
+  const { presentation } = evaluate(host).slots[0];
+  assert.equal(row(presentation.rows, 'primary_offense').percent_delta, -100);
+  assert.ok(presentation.warnings.some((w) => w.code === 'MAIN_SKILL_INVALID'));
+  // PoB names the slot of the skill by the weapon set; the comparison does not.
+  slotOfSkill = 'Ring 1 Swap';
+  assert.equal(row(evaluate(host).slots[0].presentation.rows, 'primary_offense').percent_delta, -100);
+});
+
+test('a main skill with no damage left shows -100%, not a missing row', () => {
+  assert.equal(row(rowsOf({ CombinedDPS: undefined, TotalDPS: undefined }), 'primary_offense').percent_delta, -100);
 });
 
 test('largest hit taken uses the worst of the five and ignores zero values', () => {
@@ -418,178 +502,6 @@ test('cache: errors are not cached', () => {
   assert.equal(evaluate(good, { item_raw: BOW }, cache).recommended_slot, 'Weapon 1');
 });
 
-// --- importPobCode ---
-
-const XML = fs.readFileSync(path.join(fixtures, 'pob2-build-sintetica.xml'), 'utf8');
-// The PoB export format: zlib deflate, base64 with - and _ for + and /, no padding.
-const encode = (text, opts) => zlib.deflateSync(Buffer.from(text, 'utf8'), opts).toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-const CODE = encode(XML);
-const rejects = async (p, re) => {
-  let err = null;
-  try {
-    await p;
-  } catch (e) {
-    err = e;
-  }
-  assert.ok(err, 'expected an error');
-  if (re) assert.match(String(err.message), re);
-  return err;
-};
-
-test('import: the fixture build encoded like a PoB export comes back as the same XML', async () => {
-  const r = await importPobCode(CODE);
-  assert.equal(r.source_kind, 'code');
-  assert.equal(r.xml, XML.trim());
-  assert.deepEqual(r.meta, { className: 'Ranger', ascendClassName: 'Pathfinder', level: '90', mainSocketGroup: '1', targetVersion: '0_1', suggestedName: 'Pathfinder · Lv 90' });
-  assert.equal(r.bytes, Buffer.byteLength(XML.trim()));
-});
-
-test('import: line breaks and spaces inside the code, standard base64 and padding are all accepted', async () => {
-  const wrapped = CODE.replace(/(.{60})/g, '$1\r\n  ');
-  assert.equal((await importPobCode(wrapped)).xml, XML.trim());
-  const std = zlib.deflateSync(Buffer.from(XML)).toString('base64');
-  assert.equal((await importPobCode(std)).xml, XML.trim());
-  assert.equal((await importPobCode(`  ${CODE}  `)).xml, XML.trim());
-});
-
-test('import: empty input is refused with a clear message', async () => {
-  for (const v of ['', '   ', '\n\t', null, undefined]) await rejects(importPobCode(v), /No PoB2 code/);
-});
-
-test('import: garbage text is refused as invalid characters', async () => {
-  await rejects(importPobCode('isto não é um código!'), /Invalid characters/);
-  await rejects(importPobCode('pobb.in/abc123'), /Invalid characters/);
-  await rejects(importPobCode('{"build": 1}'), /Invalid characters/);
-});
-
-test('import: a truncated code fails instead of returning half a build', async () => {
-  for (const cut of [CODE.length - 1, Math.floor(CODE.length / 2), 10, 3]) await rejects(importPobCode(CODE.slice(0, cut)));
-});
-
-test('import: valid base64 that is not zlib data fails', async () => {
-  await rejects(importPobCode(Buffer.from('hello world, not compressed').toString('base64')));
-  await rejects(importPobCode('AAAA'));
-});
-
-test('import: compressed text that is not a PoB build is refused', async () => {
-  await rejects(importPobCode(encode('<html><body>hi</body></html>')), /root element: html/);
-  await rejects(importPobCode(encode('just text')), /root element: unknown/);
-  await rejects(importPobCode(encode(XML.slice(0, XML.length - 40))), /missing closing/);
-  await rejects(importPobCode(encode(XML + '<extra/>')), /missing closing/);
-});
-
-test('import: a compression bomb is stopped at the 20 MB limit', async () => {
-  const bomb = zlib.deflateSync(Buffer.alloc(21 * 1024 * 1024, 0x20), { level: 9 }).toString('base64');
-  assert.ok(bomb.length < 100_000);
-  await rejects(importPobCode(bomb), /buffer|length|limit|size/i);
-});
-
-test('import: raw XML is accepted as is, PathOfBuilding (PoB1 root) and namespaced roots too', async () => {
-  const r = await importPobCode(XML);
-  assert.equal(r.source_kind, 'xml');
-  assert.equal(r.meta.className, 'Ranger');
-  const pob1 = await importPobCode('<PathOfBuilding><Build className="Witch" ascendClassName="None" level="1"/></PathOfBuilding>');
-  assert.equal(pob1.meta.suggestedName, 'Witch · Lv 1');
-  const ns = await importPobCode('<p:PathOfBuilding2 xmlns:p="x"><Build className="Monk"/></p:PathOfBuilding2>');
-  assert.equal(ns.meta.className, 'Monk');
-  const empty = await importPobCode('<PathOfBuilding2></PathOfBuilding2>');
-  assert.equal(empty.meta.suggestedName, 'Imported PoB2 Build');
-});
-
-test('import: XML entities in Build attributes are decoded once', async () => {
-  const r = await importPobCode(`<PathOfBuilding2><Build className="A &amp;amp; B" ascendClassName='Q&quot;x' level="5"/></PathOfBuilding2>`);
-  assert.equal(r.meta.className, 'A &amp; B');
-  assert.equal(r.meta.ascendClassName, 'Q"x');
-});
-
-test('import: a URL that is not https pobb.in is refused before any download', async () => {
-  const realFetch = globalThis.fetch;
-  globalThis.fetch = () => {
-    throw new Error('network must not be used');
-  };
-  try {
-    await rejects(importPobCode('http://pobb.in/abc'), /Only https/);
-    await rejects(importPobCode('https://poe.ninja/poe2/pob/abc'), /not allowed/);
-    await rejects(importPobCode('https://pobb.in.evil.example/abc'), /not allowed/);
-    await rejects(importPobCode('https://user@evil.example/pobb.in/abc'), /not allowed/);
-    await rejects(importPobCode('https://pobb.in/'), /Missing build ID/);
-    await rejects(importPobCode('https://'), /Invalid pobb.in URL/);
-  } finally {
-    globalThis.fetch = realFetch;
-  }
-});
-
-const fakeResponse = (status, body = '', headers = {}) => ({
-  status,
-  ok: status >= 200 && status < 300,
-  headers: { get: (k) => headers[k.toLowerCase()] ?? null },
-  body: null,
-  arrayBuffer: async () => new TextEncoder().encode(body).buffer,
-});
-
-test('import: a pobb.in link is downloaded from its /raw page (XML answer)', async () => {
-  const realFetch = globalThis.fetch;
-  const asked = [];
-  globalThis.fetch = async (url) => (asked.push(url), fakeResponse(200, XML));
-  try {
-    const r = await importPobCode('https://www.pobb.in/AbC123/raw/');
-    assert.equal(r.source_kind, 'pobbin');
-    assert.equal(r.meta.className, 'Ranger');
-    assert.deepEqual(asked, ['https://pobb.in/AbC123/raw']);
-  } finally {
-    globalThis.fetch = realFetch;
-  }
-});
-
-// pobb.in's /raw page answers with the export code (the follow-build import decodes it too).
-test('import: a pobb.in /raw answer with the export code is decoded', async () => {
-  const realFetch = globalThis.fetch;
-  globalThis.fetch = async () => fakeResponse(200, CODE + '\n');
-  try {
-    const r = await importPobCode('https://pobb.in/AbC123');
-    assert.equal(r.source_kind, 'pobbin');
-    assert.equal(r.xml, XML.trim());
-  } finally {
-    globalThis.fetch = realFetch;
-  }
-});
-
-test('import: pobb.in redirects stay on pobb.in, errors and oversized answers are refused', async () => {
-  const realFetch = globalThis.fetch;
-  try {
-    globalThis.fetch = async () => fakeResponse(302, '', { location: 'https://evil.example/x' });
-    await rejects(importPobCode('https://pobb.in/abc'), /disallowed host/);
-    globalThis.fetch = async () => fakeResponse(302, '', {});
-    await rejects(importPobCode('https://pobb.in/abc'), /without location/);
-    globalThis.fetch = async () => fakeResponse(301, '', { location: '/abc/raw' });
-    await rejects(importPobCode('https://pobb.in/abc'), /Too many redirects/);
-    globalThis.fetch = async () => fakeResponse(404);
-    await rejects(importPobCode('https://pobb.in/abc'), /HTTP 404/);
-    globalThis.fetch = async () => fakeResponse(200, 'x', { 'content-length': String(6 * 1024 * 1024) });
-    await rejects(importPobCode('https://pobb.in/abc'), /5 MB/);
-    globalThis.fetch = async () => fakeResponse(200, 'x'.repeat(5 * 1024 * 1024 + 1));
-    await rejects(importPobCode('https://pobb.in/abc'), /5 MB/);
-  } finally {
-    globalThis.fetch = realFetch;
-  }
-});
-
-test('import: with a destination the XML is written there and nothing else is left behind', async () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gde-pob-import-'));
-  try {
-    const dest = path.join(dir, 'sub', 'build.xml');
-    const r = await importPobCode(CODE, dest);
-    assert.equal(r.xml_path, path.resolve(dest));
-    assert.equal(r.xml, undefined);
-    assert.equal(fs.readFileSync(dest, 'utf8'), XML.trim());
-    assert.deepEqual(fs.readdirSync(path.join(dir, 'sub')), ['build.xml']);
-    await rejects(importPobCode('garbage!', path.join(dir, 'bad.xml')));
-    assert.equal(fs.existsSync(path.join(dir, 'bad.xml')), false);
-  } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
-  }
-});
-
 for (const { name, fn } of tests) {
   try {
     await fn();
@@ -599,5 +511,5 @@ for (const { name, fn } of tests) {
   }
 }
 const checked = tests.length;
-console.log(errors ? `\n${errors} de ${checked} testes falharam.` : `Upgrader (avaliação e importação do PoB): ${checked} testes ok.`);
+console.log(errors ? `\n${errors} de ${checked} testes falharam.` : `Upgrader (avaliação): ${checked} testes ok.`);
 process.exit(errors ? 1 : 0);

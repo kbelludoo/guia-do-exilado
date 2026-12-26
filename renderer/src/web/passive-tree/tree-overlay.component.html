@@ -3,41 +3,60 @@
   <!-- Always present: OBS replays a changed src reliably, an added node not always. -->
   <img class="tree-canvas obs-frame" [attr.src]="obsFrame() || null" [style.opacity]="opacity()" alt="" aria-hidden="true" />
 
-  <div #tb class="tb card" [class.dragging]="dragging()">
-    <div class="head">
-      <button
-        class="grip"
-        [title]="'treeov.drag' | t"
-        [attr.aria-label]="'treeov.drag' | t"
-        (pointerdown)="dragStart($event)"
-        (pointermove)="dragMove($event)"
-        (pointerup)="dragEnd($event)"
-        (pointercancel)="dragEnd($event)"
-      >
-        <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
-          @for (p of dots; track $index) {
-            <circle [attr.cx]="p[0]" [attr.cy]="p[1]" r="1.1" />
-          }
-        </svg>
-      </button>
-      <button class="close nav" [disabled]="index() === 0" [title]="'treeov.prev' | t: { key: keys().prev }" [attr.aria-label]="'treeov.prev' | t: { key: keys().prev }" (click)="step(-1)">‹</button>
-      <span class="title">{{ title() }}</span>
-      <button class="close nav" [disabled]="index() >= specs().length - 1" [title]="'treeov.next' | t: { key: keys().next }" [attr.aria-label]="'treeov.next' | t: { key: keys().next }" (click)="step(1)">›</button>
-      @if (ascLabel()) {
-        <button
-          class="asc"
-          [class.on]="ascView()"
-          [attr.aria-pressed]="ascView()"
-          [title]="ascView() ? ('treeov.ascHide' | t) : ('treeov.ascShow' | t: { name: ascLabel() })"
-          (click)="toggleAsc()"
-        >
-          {{ ascLabel() }}
-        </button>
+  <div
+    #tb
+    class="tb"
+    [class.dragging]="dragging()"
+    (pointerdown)="dragStart($event)"
+    (pointermove)="dragMove($event)"
+    (pointerup)="dragEnd($event)"
+    (pointercancel)="dragEnd($event)"
+  >
+    <div #medal class="medal">
+      <span class="art">
+        @if (art(); as a) {
+          <img [src]="a.src" [style.top.%]="a.top" alt="" draggable="false" />
+        } @else {
+          <app-icon name="branch" [size]="32" />
+        }
+      </span>
+      @if (specs().length) {
+        <span class="plate">{{ 'treeov.nOf' | t: { n: index() + 1, m: specs().length } }}</span>
       }
-      <span class="sep" aria-hidden="true"></span>
-      <button class="close" [title]="'treeov.zoomOut' | t: { key: keys().zoomOut }" [attr.aria-label]="'treeov.zoomOut' | t: { key: keys().zoomOut }" (click)="zoom(-1)">−</button>
+    </div>
+    <div class="win">
+      <button class="flat pin" [class.on]="pinned()" [attr.aria-pressed]="pinned()" [title]="(pinned() ? 'ov.unpin' : 'ov.pin') | t" [attr.aria-label]="'ov.pin' | t" (click)="togglePin()">
+        <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true"><path d="M9.5 1.5l5 5-1.4 1.4-1-.3-2.6 2.6.3 2.2-1.2 1.2-2.7-2.7L2 14.2 1.8 14l3.3-3.4L2.4 7.9l1.2-1.2 2.2.3 2.6-2.6-.3-1z" fill="currentColor" /></svg>
+      </button>
+      <button class="flat x" [title]="'widget.close' | t" [attr.aria-label]="'widget.close' | t" (click)="close()">×</button>
+    </div>
+
+    <div class="kicker">{{ ascView() ? ascLabel() : ('treeov.main' | t) }}</div>
+    <div class="spec">
+      <button class="flat nav" [disabled]="index() === 0" [title]="'treeov.prev' | t: { key: keys().prev }" [attr.aria-label]="'treeov.prev' | t: { key: keys().prev }" (click)="step(-1)">
+        <app-icon name="chevronLeft" [size]="16" [stroke]="2.4" />
+      </button>
+      <span class="title" [title]="title()">{{ title() }}</span>
+      <button class="flat nav" [disabled]="index() >= specs().length - 1" [title]="'treeov.next' | t: { key: keys().next }" [attr.aria-label]="'treeov.next' | t: { key: keys().next }" (click)="step(1)">
+        <app-icon name="chevronRight" [size]="16" [stroke]="2.4" />
+      </button>
+    </div>
+    <div class="legend">
+      <span class="key added"><b>{{ counts().added }}</b>{{ (counts().added === 1 ? 'treeov.new' : 'treeov.new.pl') | t }}</span>
+      <span class="key kept"><b>{{ counts().kept }}</b>{{ (counts().kept === 1 ? 'treeov.kept' : 'treeov.kept.pl') | t }}</span>
+      <span class="key removed"><b>{{ counts().removed }}</b>{{ (counts().removed === 1 ? 'treeov.removed' : 'treeov.removed.pl') | t }}</span>
+      @if (counts().set1) {
+        <span class="key set1" [title]="'treeov.set1' | t"><b>{{ counts().set1 }}</b>{{ 'treeov.set1.short' | t }}</span>
+      }
+      @if (counts().set2) {
+        <span class="key set2" [title]="'treeov.set2' | t"><b>{{ counts().set2 }}</b>{{ 'treeov.set2.short' | t }}</span>
+      }
+    </div>
+
+    <div class="tools">
+      <button class="tool" [title]="'treeov.zoomOut' | t: { key: keys().zoomOut }" [attr.aria-label]="'treeov.zoomOut' | t: { key: keys().zoomOut }" (click)="zoom(-1)">−</button>
       <span class="val">{{ scalePct() }}%</span>
-      <button class="close" [title]="'treeov.zoomIn' | t: { key: keys().zoomIn }" [attr.aria-label]="'treeov.zoomIn' | t: { key: keys().zoomIn }" (click)="zoom(1)">+</button>
+      <button class="tool" [title]="'treeov.zoomIn' | t: { key: keys().zoomIn }" [attr.aria-label]="'treeov.zoomIn' | t: { key: keys().zoomIn }" (click)="zoom(1)">+</button>
       <input
         class="op"
         type="range"
@@ -45,19 +64,13 @@
         max="1"
         step="0.05"
         [value]="opacity()"
+        [style.--fill.%]="((opacity() - opacityMin) / (1 - opacityMin)) * 100"
         [title]="'treeov.opacity' | t"
         [attr.aria-label]="'treeov.opacity' | t"
         (input)="setOpacity($any($event.target).value, false)"
         (change)="setOpacity($any($event.target).value, true)"
       />
-      <button
-        class="close lock"
-        [class.on]="follow()"
-        [attr.aria-pressed]="follow()"
-        [title]="(follow() ? 'treeov.followOn' : 'treeov.followOff') | t"
-        [attr.aria-label]="'treeov.follow' | t"
-        (click)="toggleFollow()"
-      >
+      <button class="tool lock" [class.on]="follow()" [attr.aria-pressed]="follow()" [title]="(follow() ? 'treeov.followOn' : 'treeov.followOff') | t" [attr.aria-label]="'treeov.follow' | t" (click)="toggleFollow()">
         <svg width="12" height="14" viewBox="0 0 12 14" aria-hidden="true">
           <rect x="1.5" y="6" width="9" height="7" rx="1.2" />
           @if (follow()) {
@@ -67,33 +80,24 @@
           }
         </svg>
       </button>
-      <button class="close help" [class.on]="help()" [attr.aria-pressed]="help()" [title]="'treeov.help' | t" [attr.aria-label]="'treeov.help' | t" (click)="toggleHelp()">?</button>
-      <button class="close pin" [class.on]="pinned()" [attr.aria-pressed]="pinned()" [title]="(pinned() ? 'ov.unpin' : 'ov.pin') | t" [attr.aria-label]="'ov.pin' | t" (click)="togglePin()">
-        <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true"><path d="M9.5 1.5l5 5-1.4 1.4-1-.3-2.6 2.6.3 2.2-1.2 1.2-2.7-2.7L2 14.2 1.8 14l3.3-3.4L2.4 7.9l1.2-1.2 2.2.3 2.6-2.6-.3-1z" fill="currentColor" /></svg>
-      </button>
-      <button class="x close" [title]="'widget.close' | t" [attr.aria-label]="'widget.close' | t" (click)="close()">×</button>
-    </div>
-    <div class="legend">
-      <span class="key added">{{ 'treeov.new' | t }}<span class="n">{{ counts().added }}</span></span>
-      <span class="key kept">{{ 'treeov.kept' | t }}<span class="n">{{ counts().kept }}</span></span>
-      <span class="key removed">{{ 'treeov.removed' | t }}<span class="n">{{ counts().removed }}</span></span>
-      @if (counts().set1) {
-        <span class="key set1">{{ 'treeov.set1' | t }}<span class="n">{{ counts().set1 }}</span></span>
-      }
-      @if (counts().set2) {
-        <span class="key set2">{{ 'treeov.set2' | t }}<span class="n">{{ counts().set2 }}</span></span>
-      }
-      @for (a of ATTRS; track a) {
-        @if (counts()[a]) {
-          <span class="key attr"><i class="badge {{ a }}" aria-hidden="true">{{ attr().letters[a] }}</i>{{ attr().names[a] }}<span class="n">{{ counts()[a] }}</span></span>
-        }
-      }
-      @if (help()) {
-        <span class="hint">{{ 'treeov.hint' | t: keys() }}</span>
+      <button class="tool" [class.on]="help()" [attr.aria-pressed]="help()" [title]="'treeov.help' | t" [attr.aria-label]="'treeov.help' | t" (click)="toggleHelp()">?</button>
+      @if (ascLabel()) {
+        <button class="swap" [title]="ascView() ? ('treeov.ascHide' | t) : ('treeov.ascShow' | t: { name: ascLabel() })" (click)="toggleAsc()">
+          <app-icon [name]="ascView() ? 'branch' : 'star'" [size]="15" [stroke]="2" />{{ (ascView() ? 'treeov.toMain' : 'treeov.toAsc') | t }}
+        </button>
       }
     </div>
+
     @if (message()) {
       <p class="msg">{{ message() }}</p>
+    }
+    @if (help()) {
+      <div class="hint">
+        <p>{{ 'treeov.hint.drag' | t }}</p>
+        <p>{{ 'treeov.hint.lock' | t }}</p>
+        <p>{{ 'treeov.hint.zoom' | t }}</p>
+        <p>{{ 'treeov.hint.keys' | t: { keys: keys().arrows } }}</p>
+      </div>
     }
   </div>
 </div>

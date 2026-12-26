@@ -1,0 +1,133 @@
+:host {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+header {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.pic {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 66px;
+  height: 82px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: #0f0d0b;
+  color: var(--copper-2);
+
+  img {
+    max-width: 56px;
+    max-height: 74px;
+    object-fit: contain;
+    filter: brightness(1.35) drop-shadow(0 2px 4px #000);
+  }
+}
+
+.who {
+  min-width: 0;
+
+  small {
+    display: block;
+    color: var(--muted);
+    font-size: var(--fs-sm);
+  }
+
+  b {
+    display: block;
+    color: var(--text);
+    font-family: var(--font-title);
+    font-size: var(--fs-lg);
+    font-weight: 600;
+    line-height: 1.15;
+    overflow-wrap: anywhere;
+  }
+}
+
+.r-unique {
+  color: #ff9a3c !important;
+}
+
+.r-rare {
+  color: #f1c453 !important;
+}
+
+.r-magic {
+  color: #8fb6ff !important;
+}
+
+dl {
+  margin: 0;
+
+  div {
+    display: flex;
+    justify-content: space-between;
+    gap: var(--space-md);
+    font-size: var(--fs-sm);
+  }
+
+  dt {
+    color: var(--muted);
+  }
+
+  dd {
+    margin: 0;
+    color: var(--text);
+    font-weight: 600;
+    text-align: right;
+  }
+}
+
+ul {
+  margin: 0;
+  padding: 9px 0 0;
+  border-top: 1px solid var(--line);
+  list-style: none;
+  color: #a9b6e8;
+  font-size: var(--fs-sm);
+  line-height: 1.5;
+}
+
+.k-implicit,
+.k-enchant {
+  color: var(--text-2);
+}
+
+.k-rune {
+  color: #c9a06a;
+}
+
+.k-fractured {
+  color: #a29162;
+}
+
+.k-desecrated {
+  color: #c98bd8;
+}
+
+.k-crafted {
+  color: #b4b4ff;
+}
+
+// Same tags as the price check item box (P pink, S blue).
+.tier {
+  margin-left: 4px;
+  color: #ff9a9a;
+  font-size: var(--fs-xs);
+
+  &.s {
+    color: #8fc4ff;
+  }
+}
+
+.flags {
+  margin: 0;
+  color: var(--danger);
+  font-size: var(--fs-sm);
+}

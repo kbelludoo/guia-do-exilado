@@ -1,0 +1,48 @@
+<div class="doors">
+  <button type="button" class="card door" (click)="nav.list('app')">
+    <span class="art">
+      <span class="tile gem"><app-icon name="gem" [size]="24" /></span>
+      <span class="tile map"><app-icon name="compass" [size]="24" /></span>
+      <span class="tile coin"><app-icon name="coins" [size]="24" /></span>
+    </span>
+    <b>{{ 'help.app' | t }}</b>
+    <small>{{ 'help.app.d' | t }}</small>
+  </button>
+  <button type="button" class="card door" (click)="nav.keys()">
+    <span class="art">
+      @for (k of priceKey(); track $index) {
+        <kbd>{{ k }}</kbd>
+      } @empty {
+        <span class="tile gem"><app-icon name="keyboard" [size]="24" /></span>
+      }
+    </span>
+    <b>{{ 'help.keys' | t }}</b>
+    <small>{{ 'help.keys.d' | t }}</small>
+  </button>
+  <button type="button" class="card door" (click)="nav.list('game')">
+    <span class="art">
+      <img src="icons/quest/Uncut_Skill_Gem.webp" alt="" />
+      <img src="icons/ninja/currency-divine.png" alt="" />
+      <img src="icons/bases/FlaskLife01.webp" alt="" />
+    </span>
+    <b>{{ 'help.game' | t }}</b>
+    <small>{{ 'help.game.d' | t }}</small>
+  </button>
+  <button type="button" class="card door" (click)="nav.fix()">
+    <span class="art">
+      <span class="tile bad"><app-icon name="keyboard" [size]="24" /></span>
+      <span class="tile bad"><app-icon name="hammer" [size]="24" /></span>
+      <span class="tile bad"><app-icon name="shield" [size]="24" /></span>
+    </span>
+    <b>{{ 'help.fix' | t }}</b>
+    <small>{{ 'help.fix.d' | t }}</small>
+  </button>
+</div>
+
+<section class="card panel">
+  <header>
+    <h3>{{ 'help.home.keys' | t }}</h3>
+    <small>{{ 'help.keys.hint' | t }}</small>
+  </header>
+  <app-help-top-keys [rows]="true" />
+</section>

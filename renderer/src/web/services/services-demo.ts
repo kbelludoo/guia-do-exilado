@@ -1,4 +1,4 @@
-import type { ServiceItem, ServiceKind, ServiceRequest, ServiceSchedule, ServicesMe } from '../background/bridge';
+import type { ServiceItem, ServiceKind, ServiceRequest, ServiceSchedule, ServicesMe, VouchReminder } from '../background/bridge';
 
 // Sample data for the browser test (#/servicos?demo=1); never used in the app.
 export const DEMO_LEAGUE = 'Conquerors of Wraeclast';
@@ -96,6 +96,15 @@ export function demoMe(): ServicesMe {
     rep: { count: 6, average: 4.7, tier: 'bronze' },
     verifyUrl: 'https://discord.com/channels/0/0',
   };
+}
+
+export function demoReminders(): VouchReminder[] {
+  const now = Date.now();
+  return [
+    { id: 1, character: 'BrasaViva', title: '4ª Ascensão', type: 'ascendancy', askedAt: now - HOUR, until: now + DAY },
+    { id: 4, character: 'MarteloDeCobre', title: 'Arbiter of Ash', type: 'boss', askedAt: now - 3 * HOUR, until: now + DAY },
+    { id: 5, character: 'GuiaNoturno', title: 'Mapa T16 com chefe', type: '', askedAt: now - DAY, until: now + DAY },
+  ];
 }
 
 export function demoRequests(): ServiceRequest[] {

@@ -10,16 +10,14 @@ export type HelpBlock =
   | { t: 'list'; items: string[] }
   | { t: 'tip'; text: string; kind?: 'info' | 'warn' }
   | { t: 'keys'; rows: { hk?: HotkeyId; key?: string; text: string }[] }
-  | { t: 'faq'; items: { q: string; a: string }[] }
   | { t: 'demo'; demo: HelpDemo; caption: string }
-  | { t: 'goto'; label: string; route: string }
-  | { t: 'support' };
+  | { t: 'goto'; label: string; route: string };
 
 export interface HelpSection {
   id: string;
   icon: string;
   title: string;
-  // One line on the screen card.
+  // One line, shown when the mouse rests on its tile.
   short: string;
   intro: string;
   blocks: HelpBlock[];

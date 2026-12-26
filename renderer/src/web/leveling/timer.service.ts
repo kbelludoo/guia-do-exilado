@@ -6,7 +6,7 @@ import { I18n } from '../i18n/i18n';
 import { LogWatcherService } from '../background/log-watcher.service';
 import { PersistedStateService } from './persisted-state.service';
 import { restartDecision, seedSeconds } from './timer-reset';
-import type { TimerRun } from '../background/models';
+import type { LogLevelEvent, TimerProgress, TimerRun } from '../background/models';
 
 import { CAMPAIGN_ACTS, ENDGAME_ACT } from './campaign-acts';
 
@@ -24,6 +24,10 @@ function migrateRun(r: TimerRun, currentAct = 1): { run: TimerRun; currentAct: n
   return { run: { ...r, acts, lastAct: LEGACY_LAST_ACT, finished: r.finished || pastLast }, currentAct: Math.min(currentAct, LEGACY_LAST_ACT) };
 }
 
+function addTo(r: TimerRun, act: number, secs: number, deaths: number): TimerRun {
+  return { ...r, acts: r.acts.map((s, i) => (i === act - 1 ? s + secs : s)), ...(deaths && { deaths: (r.deaths ?? 0) + deaths }) };
+}
+
 export function formatSeconds(total: number): string {
   const s = Math.max(0, Math.floor(total));
   const h = Math.floor(s / 3600);
@@ -35,6 +39,11 @@ export function formatSeconds(total: number): string {
 }
 
 export type TimerReason = '' | 'off' | 'manual' | 'nogame' | 'afk';
+
+export interface PlayTime {
+  secs: number;
+  deaths: number;
+}
 
 // No input for this long counts as AFK.
 const AFK_SECONDS = 10;
@@ -57,6 +66,13 @@ export class TimerService {
   readonly csvFailed = signal(false);
 
   private lastTick = Date.now();
+  private owner = '';
+  // The level-up that brought this character in: its run is already set.
+  private broughtBy: LogLevelEvent | null = null;
+  // Played since the last login, whoever it is and whatever the run on screen does.
+  private session = { secs: 0, deaths: 0, runId: '', paused: false };
+  // The run on screen is not the one being played.
+  frozen = false;
   // So the first minutes of a new character are not lost.
   private firstAreaAt = 0;
   private lastArea = '';
@@ -108,7 +124,7 @@ export class TimerService {
     if (cur.run !== st.run) this.persist(true);
 
     this.log.areaEntered$.subscribe((ev) => this.onArea(ev.areaId));
-    this.log.levelUp$.subscribe((ev) => this.onLevel(ev.character, ev.level));
+    this.log.levelUp$.subscribe((ev) => this.onLevel(ev));
     this.log.death$.subscribe(() => this.onDeath());
     this.lastTick = Date.now();
     setInterval(() => this.tick(), 1000);
@@ -117,11 +133,14 @@ export class TimerService {
   start(): void {
     if (this.run() && !this.run()!.finished) {
       this.manualPause.set(false);
+      if (!this.frozen) this.session.paused = false;
       this.persist();
       return;
     }
     const act = Math.min(this.lastAct(), Math.max(1, this.data.actOf(this.log.areaId()) ?? 1));
-    this.run.set({ id: crypto.randomUUID(), startedAt: new Date().toISOString(), acts: Array(TIMER_ACTS).fill(0), finished: false, character: this.log.character() || undefined });
+    const run = { ...this.newRun(), character: this.owner || this.log.character() || undefined };
+    this.run.set(run);
+    if (!this.frozen) this.session = { ...this.session, runId: run.id, paused: false };
     this.currentAct.set(act);
     this.manualPause.set(false);
     this.persist(true);
@@ -130,6 +149,7 @@ export class TimerService {
   togglePause(): void {
     if (!this.run()) return this.start();
     this.manualPause.update((v) => !v);
+    if (!this.frozen) this.session.paused = this.manualPause();
     this.persist(true);
   }
 
@@ -140,13 +160,72 @@ export class TimerService {
     this.persist(true);
   }
 
+  snapshot(): TimerProgress {
+    return { run: this.run(), currentAct: this.currentAct(), manualPause: this.manualPause() };
+  }
+
+  beginSession(): void {
+    this.session = { secs: 0, deaths: 0, runId: '', paused: false };
+  }
+
+  sessionTime(): PlayTime {
+    return { secs: this.session.secs, deaths: this.session.deaths };
+  }
+
+  // Time played while the run was not on screen; a finished or paused run stays as it is.
+  plus(p: TimerProgress, time: PlayTime | null): TimerProgress {
+    return time && p.run && !p.run.finished && !p.manualPause ? { ...p, run: addTo(p.run, p.currentAct, time.secs, time.deaths) } : p;
+  }
+
+  // Another character took over: its own run goes on, or it starts one if the timer was in use.
+  takeOver(character: string, saved: TimerProgress | null, played: PlayTime | null, ev: LogLevelEvent | null): void {
+    this.owner = character;
+    this.broughtBy = ev;
+    const live = this.run();
+    // A run started in this session is already this character's.
+    const own = !!played && !!live && live.id === this.session.runId;
+    if (own && (!saved?.run || saved.run.finished)) {
+      this.setRun(live, this.currentAct(), character);
+    } else if (saved) {
+      const cur = saved.run ? migrateRun(saved.run, saved.currentAct || 1) : { run: null, currentAct: saved.currentAct || 1 };
+      const { run } = this.plus({ ...cur, manualPause: !!saved.manualPause }, played);
+      this.setRun(run, cur.currentAct, character);
+      this.manualPause.set(!!saved.manualPause);
+    } else {
+      const act = this.data.actOf(this.log.areaId());
+      const inUse = !!live && !live.finished && !!act && act <= this.lastAct();
+      this.setRun(inUse ? addTo(this.newRun(), act, played?.secs ?? 0, played?.deaths ?? 0) : null, inUse ? act : 1, character);
+      this.manualPause.set(false);
+    }
+    this.persist(true);
+  }
+
+  // The character was made anew: its old run goes to the records.
+  archive(run: TimerRun | null): void {
+    if (!run || run.finished || !run.acts.some((s) => s > 0)) return;
+    this.history.update((h) => [run, ...h.filter((x) => x.id !== run.id)].slice(0, 50));
+    this.persist(true);
+  }
+
+  private setRun(run: TimerRun | null, act: number, character: string): void {
+    this.run.set(run && { ...run, character });
+    this.currentAct.set(act);
+  }
+
+  private newRun(): TimerRun {
+    return { id: crypto.randomUUID(), startedAt: new Date().toISOString(), acts: Array(TIMER_ACTS).fill(0), finished: false };
+  }
+
   private tick(): void {
     const now = Date.now();
     // Caps the increment so time the PC was asleep/frozen is not added, and a clock set back adds nothing.
     const delta = Math.max(0, Math.min(2, (now - this.lastTick) / 1000));
     this.lastTick = now;
+    const env = this.log.env();
+    const away = !this.cfg.config().timer.enabled || (env.focusDetection && env.gameMissing) || env.idleSec >= AFK_SECONDS;
+    if (!away && !this.session.paused) this.session.secs += delta;
     const r = this.run();
-    if (!r || r.finished || this.pauseReason()) return;
+    if (!r || r.finished || this.frozen || this.pauseReason()) return;
     const acts = [...r.acts];
     acts[this.currentAct() - 1] += delta;
     this.run.set({ ...r, acts });
@@ -154,10 +233,11 @@ export class TimerService {
   }
 
   // New character (level ≤ 2, another name, or the same name made anew): the old run no longer counts; a just-started run only swaps the owner.
-  private onLevel(character: string, level: number): void {
+  private onLevel(ev: LogLevelEvent): void {
+    const { character, level } = ev;
     const r = this.run();
     if (!r || r.finished || !character) return;
-    const decision = restartDecision({
+    const decision = ev === this.broughtBy ? 'keep' : restartDecision({
       owner: r.character,
       character,
       level,
@@ -189,7 +269,7 @@ export class TimerService {
     }
     const acts: number[] = Array(TIMER_ACTS).fill(0);
     acts[0] = seedSeconds(this.firstAreaAt, new Date(r.startedAt).getTime(), Date.now());
-    this.run.set({ id: crypto.randomUUID(), startedAt: new Date().toISOString(), acts, finished: false, character });
+    this.run.set({ ...this.newRun(), acts, character });
     this.currentAct.set(1);
     this.manualPause.set(false);
     this.persist(true);
@@ -199,6 +279,7 @@ export class TimerService {
     // Coming back from Act 1 (town, death) is the same character; arriving from elsewhere is a fresh start.
     if (areaId === 'g1_1' && this.data.actOf(this.lastArea) !== 1 && !/hideout/i.test(this.lastArea)) this.firstAreaAt = Date.now();
     this.lastArea = areaId;
+    if (this.frozen) return;
     const t = this.cfg.config().timer;
     if (t.enabled && t.autoStart && areaId === 'g1_1' && (!this.run() || this.run()!.finished)) {
       this.start();
@@ -218,6 +299,8 @@ export class TimerService {
   }
 
   private onDeath(): void {
+    this.session.deaths++;
+    if (this.frozen) return;
     const r = this.run();
     if (!r || r.finished) return;
     this.run.set({ ...r, deaths: (r.deaths ?? 0) + 1 });
@@ -243,7 +326,7 @@ export class TimerService {
 
   private persist(immediate = false): void {
     this.state.update((s) => {
-      s.timer = { run: this.run(), currentAct: this.currentAct(), manualPause: this.manualPause() };
+      s.timer = this.snapshot();
       s.history = this.history();
     }, immediate);
   }

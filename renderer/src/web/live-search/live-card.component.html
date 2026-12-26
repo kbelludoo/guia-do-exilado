@@ -1,158 +1,186 @@
-<div class="lc card" [class.pinned]="pinned()">
-  <app-overlay-topbar
-    icon="bell"
-    [title]="'live.title' | t"
-    [pinned]="pinned()"
-    (pinChange)="setPinned($event)"
-    (closed)="close()"
-    (dragStart)="dragStart()"
-    (dragEnd)="dragEnd()"
-  />
-
+<div class="lc" [class.with-medal]="hero()">
   @if (state(); as s) {
-    <div class="lc-body">
-      @for (w of s.warnings; track w.id) {
-        <div class="warn">
-          <app-icon name="hourglass" [size]="14" />
-          <span class="grow">{{
-            'live.card.warn' | t: { name: w.name, t: clock(left(w.expiresAt)) }
-          }}</span>
-          <button class="btn small primary" [disabled]="busy() === w.id" (click)="renew(w.id)">
-            {{ 'live.renew' | t }}
-          </button>
-        </div>
-        @if (note()?.key === w.id) {
-          <p class="note">{{ note()!.text }}</p>
-        }
-      }
-
-      @if (s.rows.length) {
-        <div class="box">
-          @for (r of s.rows; track r.key) {
-            <div class="row">
-              <div class="top" (mouseenter)="hover(r, $event)" (mouseleave)="hover(null)">
-                <span class="thumb" [attr.data-rarity]="r.rarity">
-                  @if (r.icon) {
-                    <img [src]="r.icon" alt="" />
-                  } @else {
-                    <app-icon name="gem" [size]="16" />
-                  }
-                </span>
-                <div class="main">
-                  <b class="item" [attr.data-rarity]="r.rarity">{{
-                    r.name ? r.name + ' ' + r.typeLine : r.typeLine
-                  }}</b>
-                  <span class="muted">
-                    {{ r.searchName }} ·
-                    @if (r.canTravel) {
-                      <span class="instant">{{ 'live.instant' | t }}</span>
-                    } @else {
-                      {{ (r.online ? 'live.online' : 'live.offline') | t }}
-                    }
-                  </span>
-                </div>
-                @if (r.price) {
-                  <span class="price" [title]="r.price.text">
-                    <b>{{ r.price.amount }}</b>
-                    @if (r.price.image) {
-                      <img class="cur" [src]="r.price.image" [alt]="r.price.text" />
-                    } @else {
-                      <small>{{ r.price.currency }}</small>
-                    }
-                  </span>
+    <app-overlay-hero [pinned]="pinned()" (pinChange)="setPinned($event)" (closed)="close()" (dragStart)="dragStart()" (dragEnd)="dragEnd()">
+      @if (hero(); as r) {
+        <div class="head" [attr.data-rarity]="r.rarity" (mouseenter)="hover(r, $event)" (mouseleave)="hover(null)">
+          <div class="medal">
+            <app-progress-ring [value]="timeLeft(r)" [stroke]="6" [tip]="r.canTravel" />
+            <span class="art">
+              @if (r.icon) {
+                <img [src]="r.icon" alt="" draggable="false" [class.tall]="tall() === r.icon" (load)="shape(r.icon, $event)" />
+              } @else {
+                <app-icon name="gem" [size]="34" />
+              }
+            </span>
+            @if (r.price) {
+              <span class="plate" [title]="r.price.text">
+                {{ amount(r.price.amount) }}
+                @if (r.price.image) {
+                  <img [src]="r.price.image" [alt]="r.price.text" draggable="false" />
+                } @else {
+                  {{ r.price.currency }}
                 }
-                <button
-                  class="x"
-                  (click)="dismiss(r.key)"
-                  [title]="'live.card.dismiss' | t"
-                  [attr.aria-label]="'live.card.dismiss' | t"
-                >
-                  ×
-                </button>
-              </div>
-              <div class="acts">
-                @if (r.canTravel) {
-                  <button
-                    class="btn small primary"
-                    [disabled]="busy() === r.key || left(r.tokenExp) === 0"
-                    (click)="travel(r)"
-                    [title]="'live.travelHint' | t"
-                  >
-                    <app-icon name="house" [size]="13" /> {{ 'live.travel' | t }}
-                    <span class="timer">{{ clock(left(r.tokenExp)) }}</span>
-                  </button>
-                }
-                @if (r.canWhisper) {
-                  <button
-                    class="btn small"
-                    [disabled]="busy() === r.key"
-                    (click)="whisper(r)"
-                    [title]="'live.whisperHint' | t"
-                  >
-                    <app-icon name="chat" [size]="13" /> {{ 'live.whisper' | t }}
-                  </button>
-                }
-                @if (note()?.key === r.key) {
-                  <span class="note">{{ note()!.text }}</span>
-                }
-              </div>
-            </div>
-          }
-        </div>
-      }
-
-      @if (s.more) {
-        <button class="more" (click)="openTab()">{{ 'live.card.more' | t: { n: s.more } }}</button>
-      }
-
-      @if (s.panel) {
-        <p class="lbl">{{ 'live.card.list' | t: { n: s.searches.length } }}</p>
-        <div class="box">
-          @for (x of s.searches; track x.id) {
-            <div class="srow" [attr.data-status]="x.status">
-              <span class="dot"></span>
-              <div class="main">
-                <b>{{ x.name || x.league }}</b>
-                <span class="muted">
-                  {{ statusKey(x) | t }}
-                  @if (x.status !== 'paused' && x.expiresAt) {
-                    · {{ clock(left(x.expiresAt)) }}
-                  }
-                  @if (x.found) {
-                    · {{ 'live.foundN' | t: { n: x.found } }}
-                  }
-                </span>
-              </div>
-              <button
-                class="ic"
-                [disabled]="busy() === x.id"
-                (click)="renew(x.id)"
-                [title]="'live.renew' | t"
-                [attr.aria-label]="'live.renew' | t"
-              >
-                <app-icon name="reset" [size]="14" />
-              </button>
-              <button
-                class="ic"
-                [disabled]="busy() === x.id"
-                (click)="remove(x.id)"
-                [title]="'live.remove' | t"
-                [attr.aria-label]="'live.remove' | t"
-              >
-                <app-icon name="trash" [size]="14" />
-              </button>
-            </div>
-            @if (note()?.key === x.id) {
-              <p class="note">{{ note()!.text }}</p>
+              </span>
             }
-          } @empty {
-            <p class="empty srow">{{ 'live.card.empty' | t }}</p>
+          </div>
+          <div class="kicker">{{ r.searchName }}</div>
+          <div class="title">{{ r.name || r.typeLine }}</div>
+          <div class="base">
+            @if (r.name) {
+              {{ r.typeLine }} ·
+            }
+            <ng-container [ngTemplateOutlet]="seller" [ngTemplateOutletContext]="{ $implicit: r }" />
+          </div>
+        </div>
+      } @else {
+        <div class="kicker">{{ 'live.title' | t }}</div>
+      }
+    </app-overlay-hero>
+
+    @if (hero(); as r) {
+      <div class="hero-acts">
+        @if (r.canTravel) {
+          <button class="go" [disabled]="busy() === r.key || left(r.tokenExp) === 0" [appBusy]="busy() === r.key" (click)="travel(r, $event)" [title]="'live.travelHint' | t">
+            <app-icon name="house" [size]="16" [stroke]="2" />{{ 'live.travel' | t }}
+          </button>
+          <span class="time">{{ clock(left(r.tokenExp)) }}</span>
+        }
+        @if (r.canWhisper) {
+          <button class="go buy" [class.ic]="r.canTravel" [disabled]="busy() === r.key" [appBusy]="busy() === r.key" (click)="whisper(r, $event)" [title]="'live.whisperHint' | t" [attr.aria-label]="'live.whisper' | t">
+            <app-icon name="chat" [size]="15" [stroke]="2" />
+            @if (!r.canTravel) {
+              {{ 'live.whisper' | t }}
+            }
+          </button>
+        }
+        <button class="x" (click)="dismiss(r.key)" [title]="'live.card.dismiss' | t" [attr.aria-label]="'live.card.dismiss' | t">×</button>
+      </div>
+      <ng-container [ngTemplateOutlet]="noteOf" [ngTemplateOutletContext]="{ $implicit: r.key }" />
+    }
+
+    @for (r of others(); track r.key) {
+      <div class="row">
+        <div class="what" [attr.data-rarity]="r.rarity" (mouseenter)="hover(r, $event)" (mouseleave)="hover(null)">
+          <span class="pic">
+            @if (r.icon) {
+              <img [src]="r.icon" alt="" />
+            } @else {
+              <app-icon name="gem" [size]="17" />
+            }
+          </span>
+          <div class="tx">
+            <b class="nm">{{ r.name || r.typeLine }}</b>
+            <span class="sub"><ng-container [ngTemplateOutlet]="seller" [ngTemplateOutletContext]="{ $implicit: r }" /></span>
+          </div>
+          @if (r.price) {
+            <span class="pr" [title]="r.price.text">
+              {{ amount(r.price.amount) }}
+              @if (r.price.image) {
+                <img [src]="r.price.image" [alt]="r.price.text" />
+              } @else {
+                <small>{{ r.price.currency }}</small>
+              }
+            </span>
           }
         </div>
-        <button class="more" (click)="openTab()">{{ 'live.card.openTab' | t }}</button>
-      } @else if (!s.rows.length && !s.warnings.length) {
-        <p class="empty">{{ 'live.card.nothing' | t: { key: key() } }}</p>
+        @if (r.canTravel) {
+          <button class="go" [disabled]="busy() === r.key || left(r.tokenExp) === 0" [appBusy]="busy() === r.key" (click)="travel(r, $event)" [title]="'live.travelHint' | t" [attr.aria-label]="'live.travel' | t">
+            <app-icon name="house" [size]="14" [stroke]="2" />{{ 'live.go' | t }}<span class="t">{{ clock(left(r.tokenExp)) }}</span>
+          </button>
+        }
+        @if (r.canWhisper) {
+          <button class="go buy" [class.ic]="r.canTravel" [disabled]="busy() === r.key" [appBusy]="busy() === r.key" (click)="whisper(r, $event)" [title]="'live.whisperHint' | t" [attr.aria-label]="'live.whisper' | t">
+            <app-icon name="chat" [size]="14" [stroke]="2" />
+            @if (!r.canTravel) {
+              {{ 'live.whisper' | t }}
+            }
+          </button>
+        }
+        <button class="x" (click)="dismiss(r.key)" [title]="'live.card.dismiss' | t" [attr.aria-label]="'live.card.dismiss' | t">×</button>
+      </div>
+      <ng-container [ngTemplateOutlet]="noteOf" [ngTemplateOutletContext]="{ $implicit: r.key }" />
+    }
+
+    @if (s.more) {
+      <button class="link" (click)="openTab()">{{ 'live.card.more' | t: { n: s.more } }}</button>
+    }
+
+    @for (w of s.warnings; track w.id) {
+      <div class="row warn">
+        <app-icon name="hourglass" [size]="15" [stroke]="2" />
+        <span class="grow">{{ 'live.card.warn' | t: { name: w.name, t: clock(left(w.expiresAt)) } }}</span>
+        <button class="renew" [disabled]="busy() === w.id" [appBusy]="busy() === w.id" (click)="renew(w.id, $event)"><app-icon name="reset" [size]="14" [stroke]="2" />{{ 'live.renew' | t }}</button>
+      </div>
+      <!-- With the list open the same search is there too, and says it. -->
+      @if (!s.panel) {
+        <ng-container [ngTemplateOutlet]="noteOf" [ngTemplateOutletContext]="{ $implicit: w.id }" />
       }
-    </div>
+    }
+
+    @if (s.panel) {
+      <div class="list-head">
+        <span class="kicker">{{ 'live.mine' | t }}</span>
+        <span class="muted">{{ 'live.activeN' | t: { n: running() } }}</span>
+      </div>
+      <div class="list">
+        @for (x of s.searches; track x.id) {
+          <div class="row">
+            <span class="hour"><app-progress-ring [value]="hourLeft(x)" [stroke]="12" [tip]="false" /></span>
+            <div class="tx" [class.off]="x.status === 'paused'">
+              <b class="nm">{{ x.name || x.league }}</b>
+              <span class="sub">
+                @if (x.status === 'live') {
+                  {{ clock(left(x.expiresAt)) }}
+                } @else {
+                  {{ statusKey(x) | t }}
+                }
+                @if (x.found) {
+                  · {{ 'live.foundN' | t: { n: x.found } }}
+                }
+              </span>
+            </div>
+            @if (x.maxPrice; as m) {
+              <span class="pr" [title]="m.text ?? ''">
+                <small class="up">{{ 'live.upTo' | t }}</small>
+                {{ amount(m.amount) }}
+                @if (m.image) {
+                  <img [src]="m.image" [alt]="m.text ?? ''" />
+                } @else {
+                  <small>{{ m.currency }}</small>
+                }
+              </span>
+            }
+            <button class="ic renew" [disabled]="busy() === x.id" [appBusy]="busy() === x.id" (click)="renew(x.id, $event)" [title]="'live.renew' | t" [attr.aria-label]="'live.renew' | t">
+              <app-icon name="reset" [size]="14" [stroke]="2" />
+            </button>
+            <button class="ic" [disabled]="busy() === x.id" [appBusy]="busy() === x.id" (click)="remove(x.id, $event)" [title]="'live.remove' | t" [attr.aria-label]="'live.remove' | t">
+              <app-icon name="trash" [size]="14" [stroke]="2" />
+            </button>
+          </div>
+          <ng-container [ngTemplateOutlet]="noteOf" [ngTemplateOutletContext]="{ $implicit: x.id }" />
+        } @empty {
+          <p class="empty">{{ 'live.card.empty' | t }}</p>
+        }
+      </div>
+      <button class="link" (click)="openTab()">{{ 'live.card.openTab' | t }}</button>
+    } @else if (!s.rows.length && !s.warnings.length) {
+      <p class="empty">{{ 'live.card.nothing' | t: { key: key() } }}</p>
+    }
   }
 </div>
+
+<ng-template #seller let-r>
+  @if (r.canTravel) {
+    <span class="instant">{{ 'live.instant' | t }}</span>
+  } @else {
+    {{ (r.online ? 'live.online' : 'live.offline') | t }}
+  }
+</ng-template>
+
+<ng-template #noteOf let-k>
+  @if (note(); as n) {
+    @if (n.key === k) {
+      <p class="note">{{ n.text }}</p>
+    }
+  }
+</ng-template>

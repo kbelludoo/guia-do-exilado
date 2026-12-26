@@ -5,7 +5,7 @@
         <img [src]="convIcons().from" alt="" />
       }
       <app-select [options]="convChoices()" [value]="state.convFrom()" (valueChange)="state.convFrom.set($any($event))" />
-      <input type="number" min="0" step="any" [ngModel]="state.convAmount()" (ngModelChange)="state.convAmount.set(+$event || 0)" (change)="fixAmount($any($event.target))" />
+      <input type="number" [attr.aria-label]="'eco.amount' | t" min="0" [max]="maxAmount" step="any" [ngModel]="state.convAmount()" (ngModelChange)="setAmount($event)" (change)="fixAmount($any($event.target))" />
     </div>
     <button class="swap" (click)="swapConv()" [title]="'eco.swap' | t"><app-icon name="swap" [size]="22" /></button>
     <div class="side">

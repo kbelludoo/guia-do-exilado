@@ -124,6 +124,9 @@ function ownWindow(a, hwnd) {
 // Browser and chat windows whose title may name the game.
 const BROWSER_TITLE = /(google chrome|microsoft.{0,2}edge|mozilla firefox|brave|opera|vivaldi|chromium|\barc\b|youtube|twitch|discord|reddit|\bpáginas?\b|\bpages?\b)/i;
 
+// Editors and note apps showing a file named after the game ("Path of Exile 2 build.md - Visual Studio Code").
+const DOCUMENT_TITLE = /\.[a-z0-9]{1,5}\b|\s[-–—]\s*(visual studio|code|word|excel|powerpoint|obsidian|notion|onenote|notepad|sublime|libreoffice|google docs)\b/i;
+
 // Explorer opened on the game folder (also named "Path of Exile 2") and text editors are never the game.
 const NOT_GAME_CLASS = /^(CabinetWClass|ExploreWClass|Notepad|Notepad\+\+|#32770)$/;
 
@@ -134,7 +137,7 @@ function matchGame(className, title, isOwn = () => false) {
   if (NOT_GAME_CLASS.test(String(className || ''))) return '';
   if (extraTitle && t.toLowerCase().includes(extraTitle) && !BROWSER_TITLE.test(t) && !isOwn()) return 'título do jogador';
   // A browser tab with the game name in its title is not the game (the real title is short, no browser brand).
-  if (/^path of exile 2\b/i.test(t.trim()) && t.length <= 60 && !BROWSER_TITLE.test(t)) return 'só título';
+  if (/^path of exile 2\b/i.test(t.trim()) && t.length <= 60 && !BROWSER_TITLE.test(t) && !DOCUMENT_TITLE.test(t)) return 'só título';
   // PoE class with an unexpected title (e.g. translated or empty). PoE1 is called just "Path of Exile".
   if (isPoeClass && !/^path of exile\s*$/i.test(t.trim())) return 'só classe';
   return '';

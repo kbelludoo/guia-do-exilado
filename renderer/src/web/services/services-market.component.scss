@@ -1,72 +1,32 @@
 :host {
   // Fixed width for the button column, so the header lines up with the rows.
-  --svc-go: 8.5rem;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
+  --svc-go: 7.1rem;
+  display: block;
+  height: 100%;
 }
 
-// Item, person, quantity, minimum, per unit, whole lot, button; narrow windows drop the minimum, the lot, then the person.
+// Item, seller, hours, stock, each, whole lot, button; narrow windows drop the lot.
 .tr {
-  grid-template-columns: minmax(0, 2fr) minmax(0, 1.5fr) minmax(0, 0.7fr) minmax(0, 0.6fr) minmax(0, 0.9fr) minmax(0, 1fr) var(--svc-go);
+  grid-template-columns: minmax(0, 1.85fr) minmax(0, 1.4fr) minmax(0, 1.2fr) minmax(0, 0.62fr) minmax(0, 0.55fr) minmax(5.2rem, 0.68fr) var(--svc-go);
 }
 
-@container (max-width: 1000px) {
+@container (max-width: 920px) {
   .tr {
-    grid-template-columns: minmax(0, 2fr) minmax(0, 1.5fr) minmax(0, 0.7fr) minmax(0, 0.9fr) minmax(0, 1fr) var(--svc-go);
+    --svc-go: 6.5rem;
   }
-  .c-min {
-    display: none !important;
+  .go .btn {
+    gap: 5px;
+    padding-inline: 8px;
   }
 }
 
 @container (max-width: 800px) {
   .tr {
-    grid-template-columns: minmax(0, 2fr) minmax(0, 1.4fr) minmax(0, 0.7fr) minmax(0, 0.9fr) var(--svc-go);
+    grid-template-columns: minmax(0, 1.8fr) minmax(0, 1.4fr) minmax(0, 1.2fr) minmax(0, 0.6fr) minmax(4.6rem, 0.6fr) var(--svc-go);
   }
   .c-lot {
     display: none !important;
   }
-}
-
-@container (max-width: 600px) {
-  .tr {
-    grid-template-columns: minmax(0, 1.6fr) minmax(0, 0.7fr) minmax(0, 0.9fr) var(--svc-go);
-  }
-  .c-who {
-    display: none !important;
-  }
-}
-
-.person {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 4px;
-}
-
-.go {
-  display: flex;
-  justify-content: flex-end;
-}
-
-.msg {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 12px;
-  padding: 16px;
-}
-
-.skel {
-  display: block;
-  height: 64px;
-  background: linear-gradient(90deg, rgba(255, 255, 255, 0.02), rgba(255, 255, 255, 0.05), rgba(255, 255, 255, 0.02));
-}
-
-.row-note {
-  padding: 6px 16px;
-  justify-content: flex-end;
 }
 
 .neg {

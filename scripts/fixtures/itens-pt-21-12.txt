@@ -1,0 +1,474 @@
+Classe do Item: Arcos
+Raridade: Raro
+Brisa Mágoa
+Arco Obliterador
+--------
+Dano Físico: 49-91
+Dano de Fogo: 53-83 (fire)
+Chance de Golpe Crítico: 5.00%
+Ataques por Segundo: 1.15
+--------
+Requer: Nível 78, 163 Des
+--------
+Nível do Item: 80
+--------
+{ Modificador Implícito }
+Habilidades de chuva de arco disparam uma quantidade de projéteis aumentada em 50%
+--------
+{ Modificador de Prefixo "Estourador"(Nível: 3) — Dano, Elemental, Fogo, Ataque }
+Adiciona de 53(47-59) a 83(74-97) de dano de fogo
+{ Modificador de Prefixo "Subjugante"(Nível: 2) — Dano, Elemental, Fogo, Frio, Eletricidade }
+Dano elemental com ataques aumentado em 80(73-86)%
+{ Modificador de Sufixo "do Leopardo"(Nível: 3) — Atributo }
++25(25-27) à Destreza
+{ Modificador de Sufixo "da Glória"(Nível: 2) — Vida }
+Ganha 68(54-68) de vida por inimigo morto
+{ Modificador de Sufixo "do Ocultamento" }
+Sufixo Profanado
+=====
+Classe do Item: Arcos
+Raridade: Raro
+Penacho Infestação
+Arco Belicista
+--------
+Qualidade: +20% (augmented)
+Dano Físico: 282-437 (augmented)
+Dano de Fogo: 64-113 (fire)
+Chance de Golpe Crítico: 5.00%
+Ataques por Segundo: 1.37 (augmented)
+--------
+Requer: Nível 77, 163 Des
+--------
+Encaixes: S S
+--------
+Nível do Item: 81
+--------
+Dano físico aumentado em 40% (rune)
+--------
+{ Modificador de Prefixo "Cremador"(Nível: 2) — Dano, Elemental, Fogo, Ataque }
+Adiciona de 64(62-85) a 113(101-129) de dano de fogo
+{ Modificador de Prefixo "Afiado"(Nível: 3) — Dano, Físico, Ataque }
+Adiciona de 24(16-24) a 40(28-42) de dano físico
+{ Modificador de Prefixo "Cruel"(Nível: 3) — Dano, Físico, Ataque }
+Dano físico aumentado em 154(135-154)%
+{ Modificador de Sufixo "da Glória"(Nível: 2) — Vida }
+Ganha 67(54-68) de vida por inimigo morto
+{ Profanado: Modificador de Sufixo "de Amanamu"(Nível: 1) }
+Velocidade de ataque aumentada em 14(12-18)%
+Companheiros têm a velocidade de ataque aumentada em 18(12-18)%
+{ Criou Modificador de Sufixo "da Essência"(Nível: 1) — Ataque }
++2 ao nível de todas as habilidades de ataque
+=====
+Classe do Item: Pedras-guia
+Raridade: Raro
+Expedição Pesadelo
+Pedra-guia (Nível 15)
+--------
+Nível dos Monstros: 79
+Renascimentos Disponíveis: 0 (augmented)
+Raridade de Itens: +37% (augmented)
+Raridade de Monstros: +85% (augmented)
+Efetividade dos Monstros: +13% (augmented)
+Chance de obtenção de Pedra-guia: +110% (augmented)
+--------
+Nível do Item: 82
+--------
+{ Modificador de Prefixo "da Dureza"(Nível: 1) }
+ㅤ+21(20-25)% de vida de monstro
+{ Modificador de Prefixo "Geladura"(Nível: 1) }
+Monstros causam 19(15-19)% do dano como dano de frio adicional
+{ Modificador de Prefixo "Devastadora"(Nível: 1) }
+Monstros quebram a armadura equivalente a 26(25-30)% do dano físico causado
+{ Modificador de Prefixo "Lancinante"(Nível: 1) }
+Dano de monstro aumentado em 17(15-19)%
+{ Modificador de Sufixo "do Inabalável"(Nível: 1) }
+Monstros têm a resistência-limite a afecções aumentada em 72(70-79)%
+Monstros têm a resistência-limite a atordoamento aumentada em 66(60-69)%
+{ Modificador de Sufixo "da Obstrução"(Nível: 1) }
+Monstros sofrem dano adicional de golpes críticos reduzido em 28(26-30)
+{ Modificador de Sufixo "de Granizo"(Nível: 1) }
+Área tem trechos de chão congelado
+{ Modificador de Sufixo "do Esmagamento"(Nível: 1) }
+Monstros têm a aplicação de afecção elemental aumentada em 115(100-119)%
+--------
+Pode ser usada em um Dispositivo de Mapas para acessar um mapa. Pedras-guia só podem ser usadas uma vez.
+--------
+Corrompido
+=====
+Classe do Item: Maças de Duas Mãos
+Raridade: Único
+Caçada ao Javali
+Clava Grande Abatedora
+--------
+Dano Físico: 27-40 (augmented)
+Chance de Golpe Crítico: 20.00% (augmented)
+Ataques por Segundo: 1.08 (augmented)
+--------
+Nível do Item: 51
+--------
+{ Modificador Único — Dano, Físico, Ataque }
+Adiciona de 16(16-20) a 25(23-27) de dano físico
+{ Modificador Único — Ataque, Crítico }
++15% à chance de golpe crítico
+{ Modificador Único — Ataque, Velocidade }
+Velocidade de ataque reduzida em 10%
+{ Modificador Único — Atributo }
++10 à Força
+{ Modificador Único }
+Mutila ao causar golpe crítico — Valor não escalável
+--------
+Havia uma razão muito clara e deliciosa
+pela qual os ezomytas escolheram
+parar de fugir e se estabelecer em Phaaryl.
+--------
+Nota: ~b/o 1 regal
+
+=====
+Classe do Item: Pedras-guia
+Raridade: Raro
+Pedra  Desolada
+Pedra-guia (Nível 15)
+--------
+Nível dos Monstros: 79
+Renascimentos Disponíveis: 0 (augmented)
+Raridade de Itens: +25% (augmented)
+Tamanho de Grupos de Monstros: +16% (augmented)
+Raridade de Monstros: +18% (augmented)
+Efetividade dos Monstros: +13% (augmented)
+Chance de obtenção de Pedra-guia: +90% (augmented)
+--------
+Nível do Item: 81
+--------
+{ Modificador de Prefixo "Impactante"(Nível: 1) }
+Monstros têm o acúmulo de atordoamento aumentado em 90(90-100)%
+{ Modificador de Prefixo "Venenosa"(Nível: 1) }
+Monsters have 28(27-33)% chance to Poison on Hit
+{ Modificador de Prefixo "Fuga"(Nível: 1) }
+Monstros têm a velocidade de ataque, de conjuração e de movimento aumentada em 12(10-15)%
+{ Modificador de Sufixo "da Obstrução"(Nível: 1) }
+Monstros sofrem dano adicional de golpes críticos reduzido em 29(26-30)
+{ Modificador de Sufixo "de Granizo"(Nível: 1) }
+Área tem trechos de chão congelado
+{ Modificador de Sufixo "da Energização"(Nível: 1) }
+Monstros ganham 16(12-25)% de vida máxima como escudo de energia máximo adicional
+--------
+Pode ser usada em um Dispositivo de Mapas para acessar um mapa. Pedras-guia só podem ser usadas uma vez.
+--------
+Corrompido
+=====
+Classe do Item: Tábua
+Raridade: Raro
+Julgamento Celestial
+Tábua de Ritual
+--------
+Nível do Item: 80
+--------
+{ Modificador Implícito }
+Adiciona Altares Ritualísticos a um mapa
+Restam 10 utilizações
+--------
+{ Modificador de Prefixo "Abastado"(Nível: 1) }
+Ouro encontrado no mapa aumentado em 32(25-35)%
+{ Modificador de Prefixo "(Desafiador)"(Nível: 1) }
+Monstros têm a efetividade aumentada em 10(10-15)%
+{ Modificador de Sufixo "do Sacrifício"(Nível: 1) }
+Monstros sacrificados em Altares Ritualísticos no mapa concedem 30(18-30)% a mais de tributo
+{ Modificador de Sufixo "do Dogma"(Nível: 1) }
+Favores recriados em Altares Ritualísticos no mapa têm o custo de tributo reduzido em 27(30-20)%
+--------
+Pode ser usada em um Dispositivo de Mapas pessoal para adicionar modificadores em um mapa.
+=====
+Classe do Item: Tábua
+Raridade: Único
+Liberdade da Fé
+Tábua de Ritual
+--------
+Nível do Item: 80
+--------
+{ Modificador Implícito }
+Adiciona Altares Ritualísticos a um mapa
+Restam 5 utilizações
+--------
+{ Modificador Único }
+Favores em Altares Ritualísticos na área têm um custo de tributo aumentado em 14(10-15)%
+{ Modificador Único }
+Pode recriar favores em Altares Ritualísticos em seus mapas o dobro de vezes — Valor não escalável
+--------
+Quando a escuridão chega, rogamos pela luz.
+Quando a escuridão é tudo que existe,
+rogamos pela morte.
+--------
+Pode ser usada em um Dispositivo de Mapas pessoal para adicionar modificadores em um mapa.
+=====
+Classe do Item: Pedras-guia
+Raridade: Raro
+Bússola Tétrica
+Pedra-guia (Nível 15)
+--------
+Nível dos Monstros: 79
+Renascimentos Disponíveis: 0 (augmented)
+Raridade de Itens: +24% (augmented)
+Tamanho de Grupos de Monstros: +37% (augmented)
+Efetividade dos Monstros: +13% (augmented)
+Chance de obtenção de Pedra-guia: +100% (augmented)
+--------
+Nível do Item: 81
+--------
+{ Modificador de Prefixo "Venenosa"(Nível: 1) }
+Monsters have 28(27-33)% chance to Poison on Hit
+{ Modificador de Prefixo "Trovejante"(Nível: 1) }
+Monstros causam 15(15-19)% do dano como dano elétrico adicional
+{ Modificador de Prefixo "Punção"(Nível: 1) }
+Monstros têm 17(15-20)% de chance de infligir sangramento ao atingir
+{ Modificador de Prefixo "Destrutiva"(Nível: 1) }
+Monstros têm uma chance de golpe crítico aumentada em 219(200-240)%
++22(21-25)% ao bônus de dano crítico de monstros
+{ Modificador de Sufixo "da Evasão"(Nível: 1) }
+Monstros são evasivos
+{ Modificador de Sufixo "do Prisma"(Nível: 1) }
+ㅤ+31(30-34)% de resistências elementais para monstros
+{ Modificador de Sufixo "do Corpo Fechado"(Nível: 1) }
+ㅤ-47(50-40)% de efeito de maldições em monstros
+{ Modificador de Sufixo "da Eletrificação"(Nível: 1) }
+Área tem trechos de chão eletrificado — Valor não escalável
+--------
+Pode ser usada em um Dispositivo de Mapas para acessar um mapa. Pedras-guia só podem ser usadas uma vez.
+--------
+Corrompido
+=====
+Classe do Item: Arcos
+Raridade: Único
+Você não pode usar este item. Os efeitos serão ignorados.
+--------
+A Chama da Esperança
+Arco Tribal
+--------
+Qualidade: +20% (augmented)
+Dano Físico: 44-66 (augmented)
+Dano de Fogo: 160-515 (fire)
+Chance de Golpe Crítico: 5.00%
+Ataques por Segundo: 1.41 (augmented)
+--------
+Requer: Nível 50, 89 Des
+--------
+Encaixes: S S 
+--------
+Nível do Item: 82
+--------
+Velocidade de ataque aumentada em 5% (rune)
+Ataques com arco disparam 1 flecha adicional (rune)
+--------
+{ Modificador Implícito }
+Alvos podem ser afetados por até +1 dos seus venenos simultaneamente
+--------
+Concede Habilidade: Vórtice Flamejante nível 20
+--------
+{ Modificador Único — Dano, Elemental, Fogo, Ataque }
+Adiciona de 160(152-195) a 515(449-517) de dano de fogo
+{ Modificador Único — Ataque, Velocidade }
+Velocidade de ataque aumentada em 18(13-18)%
+{ Modificador Único — Elemental, Fogo, Afecção }
+Incêndios infligidos com esta arma se alastram para outros
+inimigos que permaneçam a até 2 m por 0,5 s
+{ Modificador Único }
+Modificadores que fazem com que o incêndio cause dano mais rapidamente também afetam sua velocidade de alastramento — Valor não escalável
+{ Modificador Único — Dano, Elemental, Fogo, Afecção }
+Incêndios infligidos por você causam dano 88(50-100)% mais rápido
+{ Modificador Único — Dano, Elemental, Fogo }
+Avatar do Fogo — Valor não escalável
+--------
+"Enquanto houver uma única chama acesa, nossa akhara viverá.
+E, quando não houver mais nada para alimentar
+o fogo, queimaremos o inimigo para nos aquecermos!"
+- Varashta, a Sekhema do Inverno
+=====
+Classe do Item: Peitorais
+Raridade: Único
+Pragmatismo
+Armadura de Placas Maji
+--------
+Qualidade: +20% (augmented)
+Armadura: 1200 (augmented)
+Evasão: 1093 (augmented)
+--------
+Requer: Nível 65, 67 For, 67 Des
+--------
+Encaixes: S S 
+--------
+Nível do Item: 80
+--------
++18% à resistência a dano de frio (rune)
++18% à resistência a dano elétrico (rune)
+--------
+{ Modificador Único — Armadura, Evasão }
+Armadura e evasão aumentadas em 230(200-260)%
+{ Modificador Único — Elemental, Fogo, Frio, Eletricidade, Resistência }
++14(10-20)% a todas as resistências elementais
+{ Modificador Único — Caos, Resistência }
++17% à resistência a dano de caos
+{ Modificador Único — Patuá }
++3(1-3) espaços de patuá
+{ Modificador Único — Patuá }
+Patuás não podem ser utilizados — Valor não escalável
+{ Modificador Único — Patuá }
+Concede bônus de Fortalecimento da Selva com base em seus patuás — Valor não escalável
+--------
+A Selva não foi o único presente de Viridi.
+Com o tempo, ela concedeu outro aos maji:
+uma luz cintilante que, segundo dizem, protegia
+seu portador dos perigos existentes entre este reino e a Escuridão.
+--------
+Corrompido
+=====
+Classe do Item: Espadas de Duas Mãos
+Raridade: Mágico
+Espada Longa Ornada Subjugante do Sustento
+--------
+Dano Físico: 64-133
+Chance de Golpe Crítico: 5.00%
+Ataques por Segundo: 1.25
+--------
+Requer: Nível 74, 93 (unmet) For, 66 Des
+--------
+Encaixes: J 
+--------
+Nível do Item: 80
+--------
+{ Modificador Implícito }
+Cravejado de Joias
+--------
+{ Modificador de Prefixo "Subjugante"(Nível: 2) — Dano, Elemental, Fogo, Frio, Eletricidade }
+Dano elemental com ataques aumentado em 102(100-119)%
+{ Modificador de Sufixo "do Sustento"(Nível: 1) — Vida, Ataque }
+Concede 5 de vida por inimigo atingido
+=====
+Classe do Item: Moeda
+Raridade: Mágico
+Moeda de Prospero  - Lidere a Cruzada
+--------
+Nível do Item: 81
+--------
+{ Modificador de Prefixo ""(Nível: 2) — Crítico }
+Chance de golpe crítico aumentada em 11(6-12)%
+{ Modificador de Sufixo "- Lidere a Cruzada"(Nível: 1) }
+Habilidades que requerem glória geram 3 de glória a cada 2 segundos
+--------
+Corrompido
+=====
+Classe do Item: Pedras-guia
+Raridade: Mágico
+Pedra-guia (Nível 15) Destrutiva
+--------
+Nível dos Monstros: 79
+Renascimentos Disponíveis: 5
+Tamanho de Grupos de Monstros: +9% (augmented)
+Chance de obtenção de Pedra-guia: +15% (augmented)
+--------
+Nível do Item: 81
+--------
+{ Modificador de Prefixo "Destrutiva"(Nível: 1) }
+Monstros têm uma chance de golpe crítico aumentada em 219(200-240)%
++25(21-25)% ao bônus de dano crítico de monstros
+--------
+Pode ser usada em um Dispositivo de Mapas para acessar um mapa. Pedras-guia só podem ser usadas uma vez.
+=====
+Classe do Item: Moedas Empilháveis
+Raridade: Moeda
+Orbe Real
+--------
+Tamanho da Pilha: 5/20
+--------
+Atualiza um item mágico para um item raro, adicionando um modificador
+--------
+Clique com o botão direito neste item, depois com o esquerdo em um item mágico para aplicar. Os modificadores atuais são mantidos e um novo é adicionado.
+Shift + clique para desempilhar.
+=====
+Classe do Item: Elmos
+Raridade: Raro
+Fronte Vingança
+Tiara Ancestral
+--------
+Qualidade: +20% (augmented)
+Escudo de Energia: 497 (augmented)
+--------
+Requer: Nível 80, 115 Int
+--------
+Encaixes: S 
+--------
+Nível do Item: 81
+--------
+Armadura, evasão e escudo de energia aumentados em 18% (rune)
+--------
+{ Modificador de Prefixo "Ofuscante"(Nível: 1) — Escudo de Energia }
++71(61-73) de escudo de energia máximo
+{ Profanado: Modificador de Prefixo "Divinal"(Nível: 2) — Mana, Escudo de Energia }
+Escudo de energia aumentado em 35(33-38)%
++28(27-32) de mana máximo
+{ Criou Modificador de Prefixo "Intrépida"(Nível: 3) — Escudo de Energia }
+Escudo de energia aumentado em 77(68-79)%
+{ Modificador de Sufixo "do Gênio"(Nível: 1) — Atributo }
++36(34-36) à Inteligência
+{ Modificador de Sufixo "de Convalescença"(Nível: 2) — Vida }
+15.6(13.1-18) de regeneração de vida por segundo
+{ Modificador de Sufixo "do Vórtice"(Nível: 3) — Elemental, Eletricidade, Resistência }
++32(31-35)% à resistência a dano elétrico
+=====
+Classe do Item: Joias
+Raridade: Raro
+Estrela  Hipnótica
+Esmeralda
+--------
+Nível do Item: 79
+--------
+{ Modificador de Prefixo "do Arqueiro"(Nível: 1) — Dano }
+Dano de projétil aumentado em 12(8-12)%
+{ Modificador de Prefixo "Parentesco"(Nível: 1) — Dano, Lacaio }
+Companheiros causam dano aumentado em 18(12-18)%
+{ Modificador de Sufixo "do Arremesso"(Nível: 1) — Físico }
+Distância de deslocamento do Disco de Areia aumentado em 5(4-6)%
+{ Modificador de Sufixo "da Diligência"(Nível: 1) — Ataque, Velocidade }
+Velocidade de ataque aumentada em 4(2-4)%
+--------
+Insira-a em um encaixe de joias atribuída à árvore de habilidades passivas. Clique com o botão direito para removê-la do encaixe.
+=====
+Classe do Item: Patuás
+Raridade: Mágico
+Patuá do Descongelamento Germinante da Amplitude
+--------
+Dura 3 Segundos
+Consome 40 de 51 (augmented) Cargas ao usar
+51 Carga(s) no Momento
+Concede imunidade a congelamento, se usado enquanto congelado
+--------
+Requer: Nível 28
+--------
+Nível do Item: 37
+--------
+{ Modificador Implícito }
+Usado quando você é congelado
+--------
+{ Modificador de Prefixo "Germinante"(Nível: 5) — Patuá, Vida }
+Recupera 124(96-130) de vida quando usado
+{ Modificador de Sufixo "da Amplitude"(Nível: 6) }
+Cargas máximas aumentadas em 28(23-30)%
+--------
+Usado automaticamente quando a condição é atendida. Só pode armazenar cargas enquanto estiver no cinto. Recarrega em poços ou ao matar monstros.
+=====
+Classe do Item: Frascos de Vida
+Raridade: Mágico
+Frasco de Vida Supremo Encorpado do Médico
+--------
+Recupera 1398 (augmented) de Vida em 3 Segundos
+Consome 10 de 75 Cargas ao usar
+75 Carga(s) no Momento
+--------
+Requer: Nível 60
+--------
+Nível do Item: 65
+--------
+{ Modificador de Prefixo "Encorpado"(Nível: 6) }
+Quantidade recuperada aumentada em 52(51-55)%
+{ Modificador de Sufixo "do Médico"(Nível: 3) }
+24(21-25)% de chance de ganhar 1 carga ao matar um inimigo
+--------
+Clique com o botão direito para beber. Só pode armazenar cargas enquanto estiver no cinto. Recarrega em poços ou ao matar monstros.

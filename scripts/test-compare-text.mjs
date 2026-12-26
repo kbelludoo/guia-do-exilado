@@ -9,13 +9,15 @@ registerHooks({
   resolve: (spec, ctx, next) => (spec.startsWith('./') || spec.startsWith('../')) && !path.extname(spec) && ctx.parentURL?.endsWith('.ts') ? next(spec + '.ts', ctx) : next(spec, ctx),
 });
 const ct = await import('../renderer/src/web/compare/compare-text.ts');
+const view = await import('../renderer/src/web/compare/compare-view.ts');
+const model = await import('../renderer/src/web/compare/compare-model.ts');
 const { readItemText, slotIcon } = await import('../renderer/src/web/compare/item-text.ts');
 const sheet = await import('../renderer/src/web/upgrader/pob-sheet.ts');
 const { EN } = await import('../renderer/src/web/i18n/en.ts');
 const { PT_BR } = await import('../renderer/src/web/i18n/pt-BR.ts');
 
 const require = createRequire(import.meta.url);
-const { looksLikeItem, isPtItem } = require('../main/src/app/item-text.cjs');
+const { looksLikeItem, isPtItem, withoutWarning } = require('../main/src/app/item-text.cjs');
 const { normalizeMetrics, evaluateItem } = require('../main/src/pob/pob-evaluator.cjs');
 
 let errors = 0;
@@ -186,6 +188,53 @@ test('Portuguese rarities become the English words the card uses', () => {
   assert.equal(readItemText(ptItem('Caça-cabeças')).rarity, 'unique');
 });
 
+test('an item with the "cannot use" warning shows its own name and base, in both languages', () => {
+  const trap = readItemText(EN_ITEMS['snare-trap-cannot-use']);
+  assert.deepEqual([trap.name, trap.base, trap.rarity], ['Dread Tool', 'Snare Trap', 'rare']);
+  const helm = ptItem('Chama Sagrada').replace(/^(Raridade: .*)$/m, '$1\nVocê não pode usar este item. Os efeitos serão ignorados\n--------');
+  assert.deepEqual(readItemText(helm), readItemText(ptItem('Chama Sagrada')));
+});
+
+test('PoB2 gets the item without the "cannot use" warning, which it takes for the name', () => {
+  const trap = EN_ITEMS['snare-trap-cannot-use'];
+  assert.match(withoutWarning(trap), /^Item Class: Traps\r?\nRarity: Rare\r?\nDread Tool\r?\nSnare Trap\r?\n-{8}/);
+  assert.match(withoutWarning('Rarity: Rare\nVocê não pode usar este item. Os efeitos serão ignorados\n--------\nDread Tool\nSapphire Ring'), /^Rarity: Rare\nDread Tool\nSapphire Ring$/);
+  assert.equal(withoutWarning(EN_ITEMS['breach-ring']), EN_ITEMS['breach-ring']);
+});
+
+test('PoB2 text (an item for sale) shows its mods, properties and flags', () => {
+  const sold = readItemText(`Rarity: RARE
+Test Thing
+Grand Regalia
+Armour: 218
+Energy Shield: 90
+Item Level: 82
+Quality: 20
+Sockets: S S
+Rune: None
+LevelReq: 65
+Implicits: 2
+{enchant}{rune}+12% to Cold Resistance
++10% to all Elemental Resistances
+{fractured}+100 to maximum Life
+{desecrated}+30% to Fire Resistance
+{crafted}Has 1 Charm Slot
+50% increased Energy Shield
+Corrupted`);
+  assert.deepEqual([sold.name, sold.base, sold.rarity, sold.flags], ['Test Thing', 'Grand Regalia', 'rare', ['Corrupted']]);
+  assert.deepEqual(sold.props.map((p) => `${p.label} ${p.value}`), ['Armour 218', 'Energy Shield 90', 'Item Level 82', 'Quality +20%']);
+  assert.deepEqual(sold.mods, [
+    { text: '+12% to Cold Resistance', kind: 'rune' },
+    { text: '+10% to all Elemental Resistances', kind: 'implicit' },
+    { text: '+100 to maximum Life', kind: 'fractured' },
+    { text: '+30% to Fire Resistance', kind: 'desecrated' },
+    { text: 'Has 1 Charm Slot', kind: 'crafted' },
+    { text: '50% increased Energy Shield', kind: 'explicit' },
+  ]);
+  const magic = readItemText('Rarity: MAGIC\nHealthy Rawhide Belt\nItem Level: 40\nImplicits: 0\n+20 to maximum Life');
+  assert.deepEqual([magic.name, magic.base, magic.mods.length], ['Healthy Rawhide Belt', '', 1]);
+});
+
 test('Windows line endings and extra blank lines read the same', () => {
   for (const t of [...Object.values(EN_ITEMS), ...PT_ITEMS]) {
     const a = readItemText(t);
@@ -289,10 +338,13 @@ test('warnings: every code is a full sentence in both languages', () => {
     { code: 'RES_CAP_LOST', metric: 'fire_res', values: { cur: 75, cand: 70, cap: 75 } },
     { code: 'RES_DEFICIT_WORSENED', metric: 'chaos_res', values: { cur: -10, cand: -30, cap: 75 } },
     { code: 'RESOURCE_FAILURE', metric: 'mana', values: { cand: 30.4, cap: 20.6 } },
+    { code: 'RESOURCE_SHORT', metric: 'mana', values: { cand: 60.14, cap: 60 } },
     { code: 'MAIN_SKILL_INVALID', metric: 'primary_offense' },
     { code: 'ATTRIBUTE_REQUIREMENT_LOST', metric: 'strength', values: { cand: 60, cap: 90 } },
     { code: 'EQUIP_REQUIREMENT_NOT_MET', metric: 'intelligence', values: { cand: 10, cap: 114 } },
     { code: 'EQUIP_REQUIREMENT_NOT_MET', metric: 'level', values: { cand: 40, cap: 65 } },
+    { code: 'SPIRIT_SHORTAGE', metric: 'spirit', values: { cand: 15 } },
+    { code: 'SPIRIT_SHORTAGE_UNVERIFIED', metric: 'spirit', values: { cand: 23 } },
   ];
   for (const i18n of I18N) {
     for (const w of warnings) {
@@ -303,7 +355,9 @@ test('warnings: every code is a full sentence in both languages', () => {
   }
   assert.equal(ct.warningText(en, warnings[0]), '{g:res.fire} drops below the cap: 75% → 70% (cap 75%)');
   assert.equal(ct.warningText(en, warnings[2]), 'Mana spent goes over regeneration: 30/s vs 21/s');
-  assert.equal(ct.warningText(en, warnings[6]), "You can't use this item: it needs level 65 and you are 40");
+  assert.equal(ct.warningText(en, warnings[3]), 'Mana spent goes a little over regeneration: 60.1/s vs 60.0/s');
+  assert.match(ct.warningText(I18N.find((i) => i.locale() === 'pt-BR'), warnings[3]), /60,1\/s .*60,0\/s/);
+  assert.equal(ct.warningText(en, warnings[7]), "You can't use this item: it needs level 65 and you are 40");
 });
 
 test('warnings: unknown codes fall back to their text, then detail, then nothing', () => {
@@ -384,6 +438,11 @@ test('main damage: CombinedDPS, then TotalDPS, then FullDPS', () => {
   assert.equal(sheet.barStats(loaded({ FullDPS: 900 }), en)[0].value, '900');
 });
 
+test('no damage: only a loaded build whose damage and Full DPS both show as 0', () => {
+  for (const b of [null, {}, { build: {} }, loaded({ CombinedDPS: 1 }), loaded({ CombinedDPS: 0, FullDPS: 900 })]) assert.equal(sheet.dealsNoDamage(b), false);
+  for (const b of [loaded({ CombinedDPS: 0 }), loaded({ CombinedDPS: 0.3, FullDPS: 0 }), loaded({ Life: 1000 })]) assert.equal(sheet.dealsNoDamage(b), true);
+});
+
 test('sheet: zero and unknown stats are left out; the largest hit is the worst of the five', () => {
   const s = sheet.sheetStats(loaded(base({ CritChance: 12.345, Speed: 1.456, Armour: 0, Evasion: 3273 })), en);
   assert.deepEqual(s.off.map((x) => [x.key, x.value]), [['dps', '1,000'], ['crit', '12.3%'], ['speed', '1.46'], ['mana', '400']]);
@@ -398,6 +457,45 @@ test('resistances: rounded, low below the cap, chaos only when negative', () => 
   const chaosZero = sheet.sheetResists(loaded({ ChaosResist: 0 }), en);
   assert.deepEqual([chaosZero[3].value, chaosZero[3].low], ['0%', false]);
   for (const i18n of I18N) for (const x of sheet.sheetResists(null, i18n)) assert.ok(!x.label.startsWith('compare.'));
+});
+
+// --- compare-view.ts / compare-model.ts: the overlay card ---
+
+const row = (key, cur, cand, extra = {}) => ({ key, label: key, cur, cand, absolute_delta: cand - cur, percent_delta: cur ? ((cand - cur) / cur) * 100 : null, direction: cand >= cur ? 'positive' : 'negative', ...extra });
+
+test('short rows: damage and effective life always, then what changed, never the resistances', () => {
+  const rows = [row('primary_offense', 100, 100), row('ehp', 50, 60), row('worst_max_hit', 9, 8), row('life', 10, 12), row('mana', 5, 5), row('fire_res', 7, 52), row('movement_speed', 10, 30)];
+  assert.deepEqual(view.compactRows(rows, 'Helmet').map((r) => r.key), ['primary_offense', 'ehp', 'life']);
+  assert.deepEqual(view.compactRows(rows, 'Boots').map((r) => r.key), ['primary_offense', 'ehp', 'movement_speed', 'life']);
+});
+
+test('short rows stop at five', () => {
+  const rows = ['primary_offense', 'ehp', 'speed', 'crit_chance', 'life', 'spirit', 'mana'].map((k) => row(k, 10, 20));
+  assert.equal(view.compactRows(rows, 'Weapon 1').length, 5);
+});
+
+test('damage in full on the card, short in the Upgrader panel', () => {
+  const dps = row('primary_offense', 112358.6, 92838);
+  assert.equal(model.rowView(pt, dps, 10_000_000).cur, '112.359');
+  assert.notEqual(model.rowView(pt, dps).cur, '112.359');
+});
+
+test('a percentage that says nothing becomes the plain difference', () => {
+  assert.equal(ct.rowDelta(row('spirit', -59, -233), 'pt-BR'), '−174');
+  assert.equal(ct.rowDelta(row('life', 5000, 5001), 'pt-BR'), '+1');
+  assert.equal(ct.rowDelta(row('life', 100, 110), 'pt-BR'), '+10,0%');
+});
+
+test('slot, score and resistances of an answer', () => {
+  const pres = { verdict: 'MINOR_UPGRADE', score: 58.6, rows: [], resists: [{ key: 'fire', cur: 7, cand: 52, cap: 75 }, { key: 'cold', cur: 14.2, cand: 14, cap: 75 }] };
+  const data = { slots: [{ pob_slot: 'Ring 1', is_recommended: false }, { pob_slot: 'Ring 2', is_recommended: true }] };
+  assert.equal(model.pickSlot(data, '').pob_slot, 'Ring 2');
+  assert.equal(model.pickSlot(data, 'Ring 1').pob_slot, 'Ring 1');
+  assert.equal(model.pickSlot({}, ''), null);
+  assert.equal(model.verdictTone(pres), 'good');
+  assert.equal(model.scoreOf(pres), 59);
+  assert.equal(model.scoreOf({}), null);
+  assert.deepEqual(model.resistViews(pt, pres).map((r) => [r.cur, r.value, r.delta, r.tone]), [['7', '52%', '+45', 'pos'], ['14', '14%', '', 'neu']]);
 });
 
 console.log(errors ? `\n${errors} de ${checked} testes falharam.` : `Comparação (textos, item copiado e ficha): ${checked} testes ok.`);

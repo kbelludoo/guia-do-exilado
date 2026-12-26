@@ -1,0 +1,65 @@
+:host {
+  display: block;
+  min-width: 0;
+}
+h3 {
+  margin: 0;
+  font-family: var(--font-title);
+  font-size: var(--fs-md);
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  color: var(--copper-2);
+}
+.panel {
+  padding: 13px 15px;
+}
+.head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 24px;
+  margin-bottom: 9px;
+}
+.muted {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--fs-xs);
+}
+.label {
+  margin: 10px 0 5px;
+  color: var(--muted);
+  font-size: var(--fs-xs);
+}
+.rule {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  margin: 11px 0 0;
+  padding: 7px 10px;
+  border: 1px solid rgba(201, 138, 82, 0.25);
+  border-radius: 9px;
+  background: rgba(201, 138, 82, 0.08);
+  color: var(--text-2);
+  font-size: var(--fs-xs);
+  app-icon {
+    flex: none;
+    margin-top: 2px;
+    color: var(--copper-2);
+  }
+}
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+kbd {
+  padding: 3px 10px;
+  border: 1px solid var(--copper-dim);
+  border-radius: 7px;
+  background: #33241a;
+  color: #ffd9ae;
+  font: 700 var(--fs-sm) var(--font-body);
+}

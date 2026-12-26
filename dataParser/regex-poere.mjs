@@ -69,10 +69,12 @@ export async function supplement(id, mods) {
   }
 }
 
-export const POERE_CLASSES = { jewels: 'Jewels', lflasks: 'Life Flasks', mflasks: 'Mana Flasks', charms: 'Charms' };
+export const POERE_CLASSES = { lflasks: 'Life Flasks', mflasks: 'Mana Flasks', charms: 'Charms' };
+
+// poe.re leaves "maximum" out; PoE2DB and real items have it.
+const WORDING = { '#% increased Charges': { en: '#% increased maximum Charges', pt: 'Cargas máximas aumentadas em #%' } };
 
 const EXTRA = {
-  jewels: { en: ['place into an allocated jewel socket on the passive skill tree. right click to remove from the socket.'], pt: ['coloque em um encaixe de joia alocado na árvore de habilidades passivas. clique com o botão direito para remover do encaixe.'] },
   flasks: { en: ['recovers # life over # seconds', 'recovers # mana over # seconds', 'consumes # of # charges on use', 'currently has # charges'], pt: ['recupera # de vida em # segundos', 'recupera # de mana em # segundos', 'consome # de # cargas quando usado', 'possui # cargas'] },
   charms: { en: ['lasts # seconds', 'consumes # of # charges on use', 'currently has # charges'], pt: ['dura # segundos', 'consome # de # cargas quando usado', 'possui # cargas'] },
 };
@@ -91,10 +93,11 @@ export async function classData(id) {
     of(items.en).forEach((m, i) => {
       const p = pt[i];
       if (!p || p.stats.map((s) => s.id).join() !== m.stats.map((s) => s.id).join()) throw new Error(`${name}: rows out of order`);
-      const en = m.desc.split('|').map(template);
+      const read = m.desc.split('|').map(template);
+      const en = read.map((l) => WORDING[l]?.en ?? l);
       const key = `${gen}|${en.join('|')}`;
       const max = Math.max(0, m.stats[0]?.max ?? 0);
-      const cur = mods.get(key) ?? { gen, en, pt: p.desc.split('|').map(template), max: 0, subs: [] };
+      const cur = mods.get(key) ?? { gen, en, pt: p.desc.split('|').map((l, n) => WORDING[read[n]]?.pt ?? template(l)), max: 0, subs: [] };
       cur.max = Math.max(cur.max, max);
       const dec = m.desc.split('|').flatMap((l, n) => (/\d\.\d/.test(l) ? [n] : []));
       if (dec.length) cur.dec = [...new Set([...(cur.dec ?? []), ...dec])];

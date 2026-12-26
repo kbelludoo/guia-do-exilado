@@ -1,0 +1,97 @@
+// Round picture with a ring around it and a name plate (HUD and stage notice).
+@mixin frame {
+  position: relative;
+  display: block;
+  width: var(--medal, 100px);
+  height: var(--medal, 100px);
+  border-radius: 50%;
+  background: #120e0b;
+  // Drawn inside the window: a wider shadow would be cut by its edge.
+  box-shadow:
+    0 0 0 1px #000,
+    0 0 0 2px #6b4c30,
+    0 0 0 3px #000;
+}
+
+@mixin art {
+  position: absolute;
+  inset: 10%;
+  border-radius: 50%;
+  overflow: hidden;
+  box-shadow: 0 0 0 1px #000;
+  img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+  &::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: 50%;
+    box-shadow:
+      inset 0 0 0 1px rgba(224, 160, 100, 0.35),
+      inset 0 -14px 18px rgba(0, 0, 0, 0.55),
+      inset 0 6px 12px rgba(0, 0, 0, 0.4);
+  }
+}
+
+@mixin plate {
+  position: absolute;
+  left: 50%;
+  bottom: -9px;
+  transform: translateX(-50%);
+  height: 21px;
+  padding: 0 10px;
+  border: 1px solid #8a6340;
+  border-radius: 6px;
+  background: linear-gradient(#2c2018, #17110d);
+  box-shadow: 0 0 0 1px #000;
+  color: #f0c89a;
+  font: 600 13px/19px var(--font-title);
+  white-space: nowrap;
+}
+
+// Medal with no ring around it: the picture fills it.
+@mixin solid {
+  @include frame;
+  box-shadow:
+    0 0 0 2px #8a6340,
+    0 0 0 3.5px #000;
+}
+
+@mixin solid-art {
+  @include art;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: radial-gradient(circle, rgba(var(--glow, 201, 120, 55), 0.3), transparent 75%), #120e0b;
+  color: #8a6a4c;
+  &::after {
+    box-shadow: inset 0 -14px 18px rgba(0, 0, 0, 0.4);
+  }
+}
+
+@mixin solid-plate {
+  @include plate;
+  height: 23px;
+  color: #fff1de;
+  font: 600 15px/20px var(--font-body);
+}
+
+// Item picture inside the medal; long items (staves, bows) come closer, tilted and cut by the edge.
+@mixin item-picture($size, $long) {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: $size;
+  height: $size;
+  transform: translate(-50%, -50%);
+  object-fit: contain;
+  &.tall {
+    width: auto;
+    height: $long;
+    transform: translate(-50%, -29%) rotate(14deg);
+  }
+}

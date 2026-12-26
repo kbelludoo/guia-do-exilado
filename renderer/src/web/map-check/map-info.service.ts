@@ -3,19 +3,12 @@ import { ConfigService } from '../background/config.service';
 import { DataService } from '../background/data.service';
 import { I18n } from '../i18n/i18n';
 import type { ParsedItem } from '../../parser/item-parser';
-import { MapInfo, parseMap } from '../../parser/map-parser';
-import { MAP_MOD_DEFAULT_RANKS, MAP_MOD_LABELS, MAP_PROP_MODS } from './map-mods-pt';
-import { MAP_PROPS, MapSearch, atLeastNum, buildMapSearch, buildMapTokens } from './map-regex';
+import type { MapInfo } from '../../parser/map-parser';
+import { MAP_MOD_DEFAULT_RANKS, MAP_MOD_LABELS } from './map-mods-pt';
+import { MAP_PROPS, MapSearch, buildMapTokens } from './map-regex';
+import { AVOID_RANK, DEFAULT_SEARCH_PREFS, MapMark, MapProfile, MapSearchPrefs, WANT_STARS, inSearch, markOf, rateMap, searchFor } from './map-verdict';
 
 const RANK_COUNT = 5;
-
-// 0 = none, 1 = caution (rating 2), 2 = dangerous (3), 3 = avoid (4); rating 1 (easy) counts as none.
-export function skullsOf(rank: number): number {
-  return rank >= 2 ? Math.min(3, rank - 1) : 0;
-}
-export function rankOfSkulls(skulls: number): number {
-  return skulls > 0 ? skulls + 1 : 0;
-}
 
 const DEFAULT_RISK_PROFILE = 'Padrão';
 
@@ -36,6 +29,8 @@ export class MapInfoService {
   }
 
   rank(id: string): number {
+    // A danger rating on a property (left by old versions) has no meaning.
+    if (id.startsWith('p-')) return 0;
     const custom = this.cfg.config().mapInfo.ranks[id];
     return custom ?? MAP_MOD_DEFAULT_RANKS[id] ?? 0;
   }
@@ -44,12 +39,32 @@ export class MapInfoService {
     return !!this.cfg.config().mapInfo.hidden[id];
   }
 
-  setRank(id: string, rank: number): void {
-    this.cfg.update((c) => ({ ...c, mapInfo: { ...c.mapInfo, ranks: { ...c.mapInfo.ranks, [id]: rank } } }));
+  markOf(id: string): MapMark {
+    return markOf(this, id);
   }
 
-  cycleRank(id: string): void {
-    this.setRank(id, (this.rank(id) + 1) % RANK_COUNT);
+  setMark(id: string, mark: MapMark): void {
+    const prop = id.startsWith('p-') ? id.slice(2) : '';
+    this.cfg.update((c) => {
+      const mi = c.mapInfo;
+      const ranks = prop ? mi.ranks : { ...mi.ranks, [id]: mark === 'avoid' ? AVOID_RANK : this.unmarkedRank(id) };
+      const interest = { ...mi.interest, [id]: mark === 'want' ? WANT_STARS : 0 };
+      const mins = prop && mark !== 'want' ? { ...mi.mins, [prop]: 0 } : mi.mins;
+      return { ...c, mapInfo: { ...mi, ranks, interest, mins } };
+    });
+  }
+
+  // "Easy" on the Waystone card is not a mark, so it stays.
+  private unmarkedRank(id: string): number {
+    return this.rank(id) === 1 ? 1 : 0;
+  }
+
+  // Only what the search uses: ratings of unknown and old mods belong to the Waystone card.
+  clearMarks(): void {
+    const ids = this.data.mapMods().filter(inSearch).map((m) => m.id);
+    const none = Object.fromEntries(ids.map((id) => [id, 0]));
+    const ranks = Object.fromEntries(ids.filter((id) => !id.startsWith('p-')).map((id) => [id, this.unmarkedRank(id)]));
+    this.cfg.update((c) => ({ ...c, mapInfo: { ...c.mapInfo, ranks: { ...c.mapInfo.ranks, ...ranks }, interest: { ...c.mapInfo.interest, ...none }, mins: {} } }));
   }
 
   setHidden(id: string, hidden: boolean): void {
@@ -182,40 +197,33 @@ export class MapInfoService {
   // Client language: the search compares with the text the game shows.
   private readonly tokens = computed(() => buildMapTokens(this.data.mapMods(), this.data.namesMode()));
 
-  searchBy(o: { avoid: boolean; avoidSkulls: number; find: boolean; minStars: number; all: boolean; round?: boolean }): MapSearch {
-    const mods = this.data.mapMods().filter((m) => m.id !== '000' && !m.legacy);
-    const avoidMin = rankOfSkulls(Math.max(1, o.avoidSkulls));
-    const avoid = mods
-      .filter((m) => !m.prop && this.rank(m.id) >= avoidMin)
-      .sort((a, b) => this.rank(b.id) - this.rank(a.id))
-      .map((m) => m.id);
-    const want = mods
-      .filter((m) => this.interest(m.id) >= Math.max(1, o.minStars))
-      .sort((a, b) => this.interest(b.id) - this.interest(a.id))
-      .map((m) => m.id);
-    return buildMapSearch(
-      { avoid, want, findMode: o.all ? 'all' : 'any', mins: {}, useAvoid: o.avoid, useFind: o.find },
-      this.searchTokens(!!o.round),
-    );
+  profileNow(): MapProfile {
+    return {
+      rank: (id) => this.rank(id),
+      hidden: (id) => this.isHidden(id),
+      interest: (id) => this.interest(id),
+      label: (id) => this.label(id),
+      mins: this.cfg.config().mapInfo.mins ?? {},
+    };
   }
 
-  // Starred properties become "value >= minimum" (any positive value without one).
-  private searchTokens(round: boolean): Map<string, string> {
-    const map = new Map(this.tokens());
-    const mins = this.cfg.config().mapInfo.mins ?? {};
-    for (const p of MAP_PROP_MODS) {
-      const prop = MAP_PROPS.find((x) => x.key === p.key);
-      if (prop) map.set(p.id, (this.data.namesMode() === 'pt' ? prop.ptPrefix : prop.prefix) + atLeastNum(Math.max(1, mins[p.key] ?? 0), round) + '%');
-    }
-    return map;
+  searchBy(o: MapSearchPrefs): MapSearch {
+    return searchFor(this.data.mapMods(), this.profileNow(), o, this.tokens(), this.data.namesMode());
+  }
+
+  // Kept in the config because the Waystone card is another window and must judge the same way.
+  readonly searchPrefs = computed<MapSearchPrefs>(() => {
+    const s = this.cfg.config().mapInfo.search;
+    return { all: s?.all ?? DEFAULT_SEARCH_PREFS.all, round: s?.round ?? DEFAULT_SEARCH_PREFS.round };
+  });
+
+  setSearchPrefs(p: Partial<MapSearchPrefs>): void {
+    const search = { ...this.searchPrefs(), ...p };
+    this.cfg.update((c) => ({ ...c, mapInfo: { ...c.mapInfo, search } }));
   }
 
   interest(id: string): number {
     return this.cfg.config().mapInfo.interest?.[id] ?? 0;
-  }
-
-  setInterest(id: string, v: number): void {
-    this.cfg.update((c) => ({ ...c, mapInfo: { ...c.mapInfo, interest: { ...c.mapInfo.interest, [id]: v } } }));
   }
 
   setMin(key: string, v: number): void {
@@ -301,31 +309,8 @@ export class MapInfoService {
     return !!item && (/waystone/i.test(item.itemClass) || /waystone/i.test(item.base));
   }
 
-  parse(item: ParsedItem): MapInfo {
-    const info = parseMap(
-      item,
-      this.data.mapMods(),
-      (id) => this.rank(id),
-      (id) => this.isHidden(id),
-      (id) => this.label(id),
-    );
-    for (const m of info.mods) m.interest = this.interest(m.id);
-    // Starred properties that reach the minimum count as desired mods in the overlay.
-    const mins = this.cfg.config().mapInfo.mins ?? {};
-    for (const sm of info.summary) {
-      // The current client writes "Pack Size"; older and Portuguese copies give "Monster Pack Size".
-      const label = sm.prop === 'Pack Size' ? 'Monster Pack Size' : sm.prop;
-      const key = MAP_PROPS.find((p) => p.label === label)?.key;
-      if (!key) continue;
-      const id = 'p-' + key;
-      const star = this.interest(id);
-      const min = mins[key] ?? 0;
-      if (!star && !min) continue;
-      const val = parseInt(sm.value.replace(/[^\d-]/g, ''), 10) || 0;
-      sm.ok = val >= Math.max(1, min);
-      if (star && sm.ok) info.mods.push({ id, type: 'props', label: this.label(id), value: sm.value, rank: 0, interest: star });
-    }
-    return info;
+  parse(item: ParsedItem, round = false): MapInfo {
+    return rateMap(item, this.data.mapMods(), this.profileNow(), round);
   }
 }
 

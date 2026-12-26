@@ -19,6 +19,25 @@
   --blue-2: #6f9ad6;
   --ok: #7fd18b;
   --edge: #e8d36a;
+  // Going to a hideout: always green, always with the house icon.
+  --visit: #7fd18b;
+  --visit-line: #4f9a5e;
+  --visit-bg: #24502e;
+  --visit-bg-2: #2f683c;
+  --visit-text: #e8ffea;
+  // Buying: the trade site, a whisper to a seller, or Services. Always yellow, the cart when it opens the site.
+  --buy: #f1c453;
+  --buy-line: rgba(241, 196, 83, 0.65);
+  --buy-bg: #1d1712;
+  --buy-bg-2: #2c2415;
+  --buy-hi: #ffe39a;
+  // Every other row of a list.
+  --zebra: rgba(255, 240, 220, 0.045);
+  // Refreshing anything: always light blue, always with the refresh icon.
+  --renew: #7cc7ff;
+  --renew-line: rgba(124, 199, 255, 0.6);
+  --renew-bg: #16202a;
+  --renew-text: #e2f3ff;
   --warn: #f0a04b;
   // Attribute badges on the passive trees (ATTR_COLOR in passive-tree/tree-attr.ts).
   --attr-str: #ff8a78;
@@ -187,6 +206,64 @@ textarea {
   }
 }
 
+// Something is being searched: a ring takes the place of the button's icon, or comes before its text.
+@mixin busy-ring {
+  content: '';
+  box-sizing: border-box;
+  width: 1em;
+  height: 1em;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: busy-ring 0.8s linear infinite;
+  animation-play-state: var(--loop-play, running);
+}
+
+@keyframes busy-ring {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+button[aria-busy='true'] {
+  // The ring must be seen on a disabled button.
+  opacity: 0.85 !important;
+  cursor: progress !important;
+  > app-icon {
+    position: relative;
+    svg {
+      visibility: hidden;
+    }
+    &::after {
+      @include busy-ring;
+      position: absolute;
+      inset: 0;
+      width: auto;
+      height: auto;
+    }
+  }
+  &:not(:has(> app-icon))::before {
+    @include busy-ring;
+    display: inline-block;
+    flex: none;
+    margin-right: 0.45em;
+    vertical-align: -0.12em;
+  }
+}
+
+.wait-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--fs-sm);
+  &::before {
+    @include busy-ring;
+    flex: none;
+  }
+}
+
 .card {
   background: linear-gradient(180deg, rgba(27, 23, 19, 0.92), rgba(18, 15, 13, 0.92));
   border: 1px solid var(--line);
@@ -238,7 +315,8 @@ textarea {
 
 .toast {
   position: fixed;
-  bottom: 28px;
+  // Above the 44px status bar, which covers the page.
+  bottom: 56px;
   left: 50%;
   transform: translateX(-50%);
   background: #221811;
@@ -322,6 +400,11 @@ input[type='range'] {
   cursor: pointer;
 }
 
+input[type='range']:focus-visible {
+  outline: 2px solid var(--copper);
+  outline-offset: 4px;
+}
+
 .sr-hide,
 [data-sr-content] .set-head {
   display: none !important;
@@ -335,7 +418,10 @@ input[type='range'] {
     display: flex;
     align-items: center;
     gap: 10px;
+    font-family: var(--font-title);
     font-size: var(--fs-xl);
+    font-weight: 600;
+    letter-spacing: 0.02em;
     color: var(--title);
     app-icon {
       color: var(--copper-2);
@@ -349,12 +435,11 @@ input[type='range'] {
 }
 
 .set-group {
-  margin: 26px 0 0;
+  margin: 24px 0 2px;
   font-family: var(--font-title);
-  font-size: var(--fs-xs);
+  font-size: var(--fs-md);
   font-weight: 600;
-  letter-spacing: 0.16em;
-  text-transform: uppercase;
+  letter-spacing: 0.04em;
   color: var(--copper-2);
   &:first-child {
     margin-top: 0;
@@ -366,7 +451,8 @@ input[type='range'] {
   align-items: center;
   justify-content: space-between;
   gap: var(--space-lg);
-  padding: var(--space-md) 0;
+  min-height: 2.5rem;
+  padding: 9px 0;
   border-bottom: 1px solid var(--line);
   &:last-child {
     border-bottom: none;
@@ -510,13 +596,6 @@ code {
   min-height: 0;
   height: 100%;
   overflow-y: auto;
-}
-
-.head-search {
-  width: clamp(12rem, 24vw, 22rem);
-  padding: var(--space-sm) var(--space-lg);
-  border-radius: 999px;
-  font-size: var(--fs-md);
 }
 
 .tabs-line {

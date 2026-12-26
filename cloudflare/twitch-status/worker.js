@@ -1,6 +1,7 @@
 // Every 15 min (cron) asks Twitch if the channel is live and writes twitch.json to a separate status repo.
+// Once an hour it also starts the economy Action of that repo: GitHub skips most of its own scheduled runs.
 // The app reads that file from GitHub only, so app users never hit this Worker (the free plan's 100k/day is account-wide).
-// Dashboard secrets: TWITCH_CLIENT_ID, TWITCH_CLIENT_SECRET, GITHUB_TOKEN (fine-grained, Contents read/write on the status repo only).
+// Dashboard secrets: TWITCH_CLIENT_ID, TWITCH_CLIENT_SECRET, GITHUB_TOKEN (fine-grained, status repo only: Contents and Actions read/write).
 // Optional vars: STATUS_REPO, STATUS_BRANCH, TWITCH_CHANNEL.
 
 const DEFAULT_CHANNEL = 'zahduk';
@@ -8,6 +9,10 @@ const DEFAULT_CHANNEL = 'zahduk';
 const DEFAULT_REPO = 'zahduk/guia-do-exilado-status';
 const DEFAULT_BRANCH = 'main';
 const STATUS_FILE = 'twitch.json';
+const ECONOMY_WORKFLOW = 'economy.yml';
+const ECONOMY_BRANCH = 'actions';
+// The cron runs at 0, 15, 30 and 45; at 15 the exchange has already closed the last hour.
+const ECONOMY_MINUTE = 15;
 const REPO_RE = /^[A-Za-z0-9_.-]{1,100}\/[A-Za-z0-9_.-]{1,100}$/;
 const BRANCH_RE = /^[A-Za-z0-9_./-]{1,100}$/;
 
@@ -78,7 +83,7 @@ async function github(env, repo, method, path, body) {
     body: JSON.stringify(body),
   });
   if (!res.ok) throw new GitHubError(res.status);
-  return res.json();
+  return res.status === 204 ? null : res.json();
 }
 
 // One parentless commit, force-pushed: the branch never grows a history.
@@ -91,6 +96,37 @@ async function publish(env, status) {
   await github(env, repo, 'PATCH', `/git/refs/heads/${branch}`, { sha: commit.sha, force: true });
 }
 
+// Starting it twice in one hour is harmless: a run only reads the hours it still misses.
+async function startEconomy(env) {
+  await github(env, target(env).repo, 'POST', `/actions/workflows/${ECONOMY_WORKFLOW}/dispatches`, { ref: ECONOMY_BRANCH });
+}
+
+const isEconomyTime = (scheduledTime) => new Date(scheduledTime).getUTCMinutes() === ECONOMY_MINUTE;
+
+const reasonOf = (err) => (err instanceof GitHubError ? err.status : 'network');
+
+async function updateTwitch(env) {
+  if (!env.TWITCH_CLIENT_ID || !env.TWITCH_CLIENT_SECRET) throw new Error('segredos nao configurados');
+  const status = await queryStatus(env);
+  try {
+    await publish(env, status);
+  } catch (err) {
+    // Shows in the Worker's logs; 401/403 usually means the token expired or lost access to the repo.
+    console.error(`twitch status: GitHub write failed (${reasonOf(err)})`);
+    throw err;
+  }
+}
+
+async function updateEconomy(env) {
+  try {
+    await startEconomy(env);
+  } catch (err) {
+    // 403 = the token has no Actions permission; 404/422 = the workflow is missing or switched off.
+    console.error(`economy: could not start the Action (${reasonOf(err)})`);
+    throw err;
+  }
+}
+
 export default {
   // The public URL is switched off; answer nothing so re-enabling it can't become a per-user poll again.
   async fetch() {
@@ -98,16 +134,13 @@ export default {
   },
 
   async scheduled(event, env) {
-    if (!env.TWITCH_CLIENT_ID || !env.TWITCH_CLIENT_SECRET || !env.GITHUB_TOKEN) throw new Error('segredos nao configurados');
-    const status = await queryStatus(env);
-    try {
-      await publish(env, status);
-    } catch (err) {
-      // Shows in the Worker's logs; 401/403 usually means the token expired or lost access to the repo.
-      console.error(`twitch status: GitHub write failed (${err instanceof GitHubError ? err.status : 'network'})`);
-      throw err;
-    }
+    if (!env.GITHUB_TOKEN) throw new Error('segredos nao configurados');
+    // Apart from each other: Twitch being down must not hold the economy, nor the other way around.
+    const jobs = [updateTwitch(env)];
+    if (isEconomyTime(event.scheduledTime)) jobs.push(updateEconomy(env));
+    const failed = (await Promise.allSettled(jobs)).find((r) => r.status === 'rejected');
+    if (failed) throw failed.reason;
   },
 };
 
-export { queryStatus, publish };
+export { queryStatus, publish, startEconomy };

@@ -9,7 +9,9 @@ export interface TradeItem {
   w?: number;
   h?: number;
   corrupted?: boolean;
-  mirrored?: boolean;
+  doubleCorrupted?: boolean;
+  /** Mirrored, as the site calls it. */
+  duplicated?: boolean;
   sanctified?: boolean;
   identified?: boolean;
   stackSize?: number;
@@ -26,6 +28,8 @@ export interface TradeItem {
   explicitMods?: TradeMod[];
   craftedMods?: TradeMod[];
   mutatedMods?: TradeMod[];
+  veiledMods?: unknown[];
+  grantedSkills?: TradeProp[];
   descrText?: string;
   secDescrText?: string;
   flavourText?: string[];
@@ -33,8 +37,9 @@ export interface TradeItem {
   extended?: { dps?: number; pdps?: number; edps?: number };
 }
 
-/** The site returns the modifier as text (old format) or as an object { description, mods: [{ tier }] }. */
-type TradeMod = string | { description?: string; text?: string; mods?: { tier?: string }[] };
+/** The site returns the modifier as text (old format) or as an object { description, mods: [{ tier }], flags }; the flags say which explicit ones are special. */
+type TradeMod = string | { description?: string; text?: string; mods?: { tier?: string }[]; flags?: Partial<Record<ModFlag, boolean>> };
+type ModFlag = 'fractured' | 'desecrated' | 'mutated' | 'crafted';
 
 interface TradeProp {
   name: string;
@@ -100,6 +105,13 @@ function propLine(p: TradeProp, kind: 'prop' | 'req'): TipLine | null {
   return { kind, label: name + ': ', text: vals.join(', '), tone };
 }
 
+const FLAG_KIND: [ModFlag, TipKind][] = [
+  ['fractured', 'fractured'],
+  ['desecrated', 'desecrated'],
+  ['mutated', 'desecrated'],
+  ['crafted', 'crafted'],
+];
+
 export function toTip(it: TradeItem | undefined | null): TipItem | null {
   if (!it) return null;
   const rarity = rarityOf(it);
@@ -129,18 +141,28 @@ export function toTip(it: TradeItem | undefined | null): TipItem | null {
     (list ?? []).map((m) => {
       if (typeof m === 'string') return { kind, text: cleanMarkup(m) };
       const tier = (m.mods ?? []).map((x) => x.tier).filter(Boolean).join(' + ');
-      return { kind, text: cleanMarkup(String(m.description ?? m.text ?? '')), ...(tier ? { tier } : {}) };
+      const special = FLAG_KIND.find(([flag]) => m.flags?.[flag])?.[1];
+      return { kind: special ?? kind, text: cleanMarkup(String(m.description ?? m.text ?? '')), ...(tier ? { tier } : {}) };
     });
   push(mods(it.enchantMods, 'enchant'));
   push(mods(it.runeMods, 'rune'));
+  push((it.grantedSkills ?? []).map((p) => propLine(p, 'prop')));
   push(mods(it.implicitMods, 'implicit'));
-  push([...mods(it.fracturedMods, 'fractured'), ...mods(it.desecratedMods, 'desecrated'), ...mods(it.mutatedMods, 'desecrated'), ...mods(it.explicitMods, 'explicit'), ...mods(it.craftedMods, 'crafted')]);
+  push([
+    ...mods(it.fracturedMods, 'fractured'),
+    ...mods(it.desecratedMods, 'desecrated'),
+    ...mods(it.mutatedMods, 'desecrated'),
+    ...mods(it.explicitMods, 'explicit'),
+    ...mods(it.craftedMods, 'crafted'),
+    it.veiledMods?.length ? { kind: 'desecrated', text: `${it.veiledMods.length} Unrevealed Modifiers` } : null,
+  ]);
   push([it.descrText ? { kind: 'desc', text: cleanMarkup(it.descrText) } : null, it.secDescrText ? { kind: 'desc', text: cleanMarkup(it.secDescrText) } : null]);
   push((it.flavourText ?? []).map((f) => ({ kind: 'flavour' as const, text: cleanMarkup(f) })));
   const states: TipLine[] = [];
-  if (it.corrupted) states.push({ kind: 'state', text: 'Corrupted', tone: 9 });
+  if (it.doubleCorrupted) states.push({ kind: 'state', text: 'Twice Corrupted', tone: 9 });
+  else if (it.corrupted) states.push({ kind: 'state', text: 'Corrupted', tone: 9 });
   if (it.sanctified) states.push({ kind: 'state', text: 'Sanctified', tone: 9 });
-  if (it.mirrored) states.push({ kind: 'state', text: 'Mirrored', tone: 1 });
+  if (it.duplicated) states.push({ kind: 'state', text: 'Mirrored', tone: 1 });
   if (it.identified === false) states.push({ kind: 'state', text: 'Unidentified', tone: 9 });
   push(states);
 

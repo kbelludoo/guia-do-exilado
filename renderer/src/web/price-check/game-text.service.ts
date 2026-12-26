@@ -8,7 +8,7 @@ import type { TipItem, TipLine } from './trade/price-tip';
 
 const MAX_CACHED = 2000;
 
-const TIP_STATES: Record<string, string> = { Corrupted: 'corrupted', Sanctified: 'sanctified', Mirrored: 'mirrored', Unidentified: 'unidentified' };
+const TIP_STATES: Record<string, string> = { Corrupted: 'corrupted', 'Twice Corrupted': 'twiceCorrupted', Sanctified: 'sanctified', Mirrored: 'mirrored', Unidentified: 'unidentified' };
 const TIP_MODS = new Set(['enchant', 'rune', 'implicit', 'fractured', 'desecrated', 'explicit', 'crafted']);
 // The Portuguese client writes For/Des/Int.
 const REQ_WORDS: Record<string, string> = { Level: 'Nível', Str: 'For', Dex: 'Des', Int: 'Int' };
@@ -44,7 +44,8 @@ export class GameTextService {
     let done = this.cache.get(key);
     if (done === undefined) {
       if (this.cache.size > MAX_CACHED) this.cache.clear();
-      done = gameStat(text, tradeId, g);
+      // Some Portuguese texts of the trade site start with an invisible filler letter.
+      done = gameStat(text, tradeId, g).replace(/\u3164/g, '');
       this.cache.set(key, done);
     }
     return done;

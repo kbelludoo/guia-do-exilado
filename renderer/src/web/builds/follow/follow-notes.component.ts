@@ -1,8 +1,11 @@
 import { ChangeDetectionStrategy, Component, computed, input } from '@angular/core';
+import { TPipe } from '../../i18n/i18n';
+import { notesCut } from './follow-stage';
 
 // Plain text only (never HTML): blank lines split the notes into blocks, single line breaks stay.
 @Component({
   selector: 'app-follow-notes',
+  imports: [TPipe],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="bx-h">
@@ -13,6 +16,9 @@ import { ChangeDetectionStrategy, Component, computed, input } from '@angular/co
     </div>
     @for (p of blocks(); track $index) {
       <p class="note">{{ p }}</p>
+    }
+    @if (cut()) {
+      <p class="cut">{{ 'follow.notes.cut' | t }}</p>
     }
   `,
   styleUrls: ['./follow-box.scss'],
@@ -32,12 +38,18 @@ import { ChangeDetectionStrategy, Component, computed, input } from '@angular/co
         margin-top: var(--space-sm);
       }
     }
+    .cut {
+      margin: var(--space-sm) 0 0;
+      color: var(--muted);
+      font-size: var(--fs-sm);
+    }
   `,
 })
 export class FollowNotesComponent {
   readonly text = input.required<string>();
   readonly heading = input('');
   readonly source = input('');
+  protected readonly cut = computed(() => notesCut(this.text()));
   protected readonly blocks = computed(() =>
     this.text()
       .replace(/\r\n?/g, '\n')

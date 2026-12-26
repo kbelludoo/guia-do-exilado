@@ -1,10 +1,11 @@
 'use strict';
 // Live search wiring: the searches, the recent listings (memory only), the card over the game and the Windows notification.
 // Listing tokens never leave this process; every action on a listing is one player click.
-const { app, ipcMain, Notification } = require('electron');
+const { app, ipcMain } = require('electron');
 const shared = require('../app/shared.cjs');
 const { dlog } = require('../app/debug-log.cjs');
-const { tr } = require('../app/lang.cjs');
+const { tr, getLang } = require('../app/lang.cjs');
+const { notify } = require('../app/notify.cjs');
 const { foregroundInfo } = require('../app/win32.cjs');
 const mainWindow = require('../windowing/main-window.cjs');
 const liveWindow = require('../windowing/live-window.cjs');
@@ -13,11 +14,12 @@ const { assertLiveSocketUrl, liveCookieHeader } = require('../app/security.cjs')
 const { sendWhisper } = require('./trade-ipc.cjs');
 const { JsonStore } = require('../host-files/store.cjs');
 const { LIVE_WAIT_MS } = require('./trade.cjs');
+const { pickItem } = require('./request-item.cjs');
 const { LiveSearches, LiveError, parseLink, readSaved, validPrice, LEAGUE_RE, WARN_MS, MAX_SEARCHES, MAX_SAVED, RUN_MS } = require('./trade-live.cjs');
 
 const { SITE } = require('./trade-site.cjs');
 const MAX_FOUND = 30;
-const CARD_ROWS = 3;
+const CARD_ROWS = 4;
 // A listing with no hideout token stays on the card this long.
 const CARD_ROW_MS = 2 * 60 * 1000;
 const CARD_TICK_MS = 5000;
@@ -122,14 +124,8 @@ function tokenExp(token) {
   }
 }
 
-// Only what the hover tooltip draws (same fields the price check tooltip reads).
-const TIP_FIELDS = ['name', 'typeLine', 'baseType', 'rarity', 'frameType', 'ilvl', 'icon', 'corrupted', 'mirrored', 'sanctified', 'identified',
-  'stackSize', 'maxStackSize', 'properties', 'requirements', 'sockets', 'socketedItems', 'enchantMods', 'runeMods', 'implicitMods',
-  'fracturedMods', 'desecratedMods', 'explicitMods', 'craftedMods', 'mutatedMods', 'descrText', 'secDescrText', 'flavourText'];
-
 function tipItem(it) {
-  const out = {};
-  for (const k of TIP_FIELDS) if (it[k] !== undefined) out[k] = it[k];
+  const out = pickItem(it);
   if (out.icon && !/^https:\/\/web\.poecdn\.com\//.test(out.icon)) delete out.icon;
   return out;
 }
@@ -240,7 +236,8 @@ function cardWanted() {
 function describe(row) {
   const item = [row.name, row.typeLine].filter(Boolean).join(' ');
   const price = priceOf(row.price);
-  return price ? `${item} · ${price.amount} ${price.text}` : item;
+  const amount = price?.amount.toLocaleString(getLang(), { useGrouping: false, maximumFractionDigits: 6 });
+  return price ? `${item} · ${amount} ${price.text}` : item;
 }
 
 function onFound(searchId, listings) {
@@ -254,7 +251,7 @@ function onFound(searchId, listings) {
   push();
   if (cardWanted() && cardRows(at).length) return refreshCard({ show: true, ding: true });
   const title = rows.length > 1 ? tr(`${rows.length} anúncios novos`, `${rows.length} new listings`) : tr('Anúncio novo', 'New listing');
-  notify(`${title} · ${s.name || s.league}`, describe(rows[0]));
+  notify({ title: `${title} · ${s.name || s.league}`, body: describe(rows[0]) }, openTab);
 }
 
 function onWarn(searchId) {
@@ -264,14 +261,7 @@ function onWarn(searchId) {
   if (cardWanted()) return refreshCard({ show: true, ding: false });
   refreshCard();
   const name = s.name || s.league;
-  notify(tr('Busca ao vivo pausa em 2 min', 'Live search pauses in 2 min'), tr(`${name}: renove na aba Busca ao vivo.`, `${name}: renew it in the Live search tab.`));
-}
-
-function notify(title, body) {
-  if (!Notification.isSupported()) return;
-  const n = new Notification({ title, body });
-  n.on('click', openTab);
-  n.show();
+  notify({ title: tr('Busca ao vivo pausa em 2 min', 'Live search pauses in 2 min'), body: tr(`${name}: renove na aba Busca ao vivo.`, `${name}: renew it in the Live search tab.`) }, openTab);
 }
 
 function openTab() {
@@ -410,6 +400,13 @@ function registerTradeLiveIpc() {
     }),
   );
   ipcMain.handle(
+    'live:stop',
+    call((id) => {
+      getLive().stop(String(id ?? ''));
+      return state();
+    }),
+  );
+  ipcMain.handle(
     'live:remove',
     call((id) => {
       getLive().remove(String(id ?? ''));
@@ -447,6 +444,7 @@ function registerTradeLiveIpc() {
       if (!foregroundInfo().poeFocused) throw new Error(tr('Abra o jogo para sussurrar.', 'Open the game to whisper.'));
       checkClick(row);
       const sent = await sendWhisper(row.whisper);
+      if (sent === 'invalid') throw new Error(tr('Este anúncio não tem um sussurro que caiba no chat.', 'This listing has no whisper that fits the chat.'));
       if (sent === 'busy') throw new Error(tr('Aguarde um instante.', 'Wait a moment.'));
       if (sent === 'failed') throw new Error(tr('O jogo saiu da frente antes do sussurro. Clique de novo.', 'The game lost focus before the whisper. Click again.'));
       dismissed.add(row.key);
@@ -461,6 +459,11 @@ function registerTradeLiveIpc() {
   });
   ipcMain.on('live:open-tab', () => openTab());
   liveWindow.registerLiveWindowIpc({
+    // The saved searches are only read on first use.
+    payload: () => {
+      getLive();
+      return cardPayload();
+    },
     // Closing the card drops what it showed; the listings stay in the tab.
     onClose: () => {
       const now = Date.now();

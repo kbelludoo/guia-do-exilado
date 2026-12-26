@@ -7,6 +7,9 @@ const { app, BrowserWindow } = require('electron');
 
 const ROOT = path.resolve(__dirname, '..', '..');
 const OUT_DIR = path.join(ROOT, 'renderer', 'public', 'layouts');
+// Same drive as OUT_DIR (the swap is a rename) but outside the app files; a run that throws leaves the old layouts in place.
+const NEW_DIR = path.join(__dirname, '.layouts-new');
+const OLD_DIR = path.join(__dirname, '.layouts-old');
 const INDEX_FILE = path.join(ROOT, 'renderer', 'public', 'data', 'zone-layouts.json');
 const REPORT_DIR = path.join(ROOT, 'docs', 'wireframes', 'layouts', 'relatorio');
 // Interludes (p1_*, p2_*, p3_*) left the game.
@@ -111,6 +114,18 @@ function writeReport(rows) {
   fs.writeFileSync(path.join(REPORT_DIR, 'report.json'), JSON.stringify(rows, null, 1));
 }
 
+function swapInto(from, to, old) {
+  fs.rmSync(old, { recursive: true, force: true });
+  if (fs.existsSync(to)) fs.renameSync(to, old);
+  try {
+    fs.renameSync(from, to);
+  } catch (err) {
+    if (fs.existsSync(old)) fs.renameSync(old, to);
+    throw err;
+  }
+  fs.rmSync(old, { recursive: true, force: true });
+}
+
 async function main() {
   const srcDir = process.argv.slice(2).find(a => !a.startsWith('-') && fs.existsSync(a));
   if (!srcDir) throw new Error('pass the folder with the Exile-UI "zones 2" images');
@@ -125,7 +140,7 @@ async function main() {
   }
   const labels = readLabels();
 
-  fs.rmSync(OUT_DIR, { recursive: true, force: true });
+  fs.rmSync(NEW_DIR, { recursive: true, force: true });
   // Empties the subfolders only: a shell or the preview server may be using the folder.
   for (const sub of ['ov', 'ref']) fs.rmSync(path.join(REPORT_DIR, sub), { recursive: true, force: true });
   fs.mkdirSync(path.join(REPORT_DIR, 'ov'), { recursive: true });
@@ -137,8 +152,8 @@ async function main() {
     const extra = labels[key] || { labels: [], hide: [], icons: [] };
     const r = await win.webContents.executeJavaScript(`TraceRunner.run(${JSON.stringify(dataUrl)}, { overlay: 'webp', ...${JSON.stringify(extra)} })`);
     const own = r.labels;
-    fs.mkdirSync(path.join(OUT_DIR, s.area), { recursive: true });
-    fs.writeFileSync(path.join(OUT_DIR, s.area, `${s.variant}.svg`), r.svg);
+    fs.mkdirSync(path.join(NEW_DIR, s.area), { recursive: true });
+    fs.writeFileSync(path.join(NEW_DIR, s.area, `${s.variant}.svg`), r.svg);
     fs.copyFileSync(s.file, path.join(REPORT_DIR, 'ref', `${key}.jpg`));
     fs.writeFileSync(path.join(REPORT_DIR, 'ov', `${key}.webp`), Buffer.from(r.overlay.split(',')[1], 'base64'));
     const area = index[s.area] = index[s.area] || { variants: [] };
@@ -148,6 +163,7 @@ async function main() {
     rows.push({ area: s.area, variant: s.variant, ...stats });
     if ((n + 1) % 25 === 0) console.log(`  ${n + 1}/${sources.length}`);
   }
+  swapInto(NEW_DIR, OUT_DIR, OLD_DIR);
   fs.writeFileSync(INDEX_FILE, JSON.stringify({ _source: 'drawn by dataParser/zone-layouts from the Exile-UI layouts (MIT)', areas: index }) + '\n');
   rows.sort((a, b) => (a.recall - b.recall) || (b.unknownPx - a.unknownPx));
   writeReport(rows);

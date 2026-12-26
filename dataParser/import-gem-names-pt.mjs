@@ -60,7 +60,9 @@ for (const name of PAGES) {
   console.log(name, n, 'gemas');
 }
 
-const sorted = Object.fromEntries(Object.entries(gems).sort(([a], [b]) => a.localeCompare(b)));
+// Gems that left the pages (renamed or removed from the game) keep their old name: imported builds still use them.
+const old = fs.existsSync(OUT) ? JSON.parse(fs.readFileSync(OUT, 'utf8')).gems || {} : {};
+const sorted = Object.fromEntries(Object.entries({ ...old, ...gems }).sort(([a], [b]) => a.localeCompare(b)));
 const out = {
   _source: 'Nomes das gemas em português extraídos de poe2db.tw (/us/ e /pt/), que por sua vez vêm dos dados do jogo.',
   gems: sorted,

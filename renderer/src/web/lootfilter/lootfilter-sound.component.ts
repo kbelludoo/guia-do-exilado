@@ -18,7 +18,6 @@ const customValue = (file: string) => `c${file}`;
   styleUrls: ['./shared.scss'],
   template: `
     <div class="sound">
-      <span class="label"><app-icon name="volume" [size]="16" />{{ 'lf.snd.title' | t }}</span>
       <app-select
         class="pick"
         [options]="options()"
@@ -30,16 +29,18 @@ const customValue = (file: string) => `c${file}`;
         (valueChange)="choose($event)"
       />
       @if (current()) {
+        <button class="btn small" (click)="listen()" [disabled]="!canListen()" [title]="(canListen() ? 'lf.snd.listen' : 'lf.snd.noListen') | t">
+          <app-icon name="play" [size]="14" /> {{ 'lf.snd.listen' | t }}
+        </button>
+        <span class="gap"></span>
+        <span class="muted">{{ 'lf.snd.volume' | t }}</span>
         <span class="seg" role="group" [attr.aria-label]="'lf.snd.volume' | t">
           @for (v of volumes; track v) {
-            <button [class.on]="volume() === v" [disabled]="state.busy()" (click)="setVolume(v)" [title]="'lf.snd.volumeTip' | t: { n: v }">
+            <button type="button" [class.on]="volume() === v" [attr.aria-pressed]="volume() === v" [disabled]="state.busy()" (click)="setVolume(v)" [title]="'lf.snd.volumeTip' | t: { n: v }">
               {{ 'lf.snd.vol' + v | t }}
             </button>
           }
         </span>
-        <button class="btn small" (click)="listen()" [disabled]="!canListen()" [title]="(canListen() ? 'lf.snd.listen' : 'lf.snd.noListen') | t">
-          <app-icon name="play" [size]="14" /> {{ 'lf.snd.listen' | t }}
-        </button>
       }
     </div>
     <button class="how" (click)="help.set(!help())" [attr.aria-expanded]="help()">
@@ -61,19 +62,15 @@ const customValue = (file: string) => `c${file}`;
       align-items: center;
       gap: var(--space-sm);
     }
-    .label {
-      display: inline-flex;
-      align-items: center;
-      gap: var(--space-xs);
-      color: var(--title);
-      font-family: var(--font-title);
-      font-size: var(--fs-sm);
-      letter-spacing: 0.06em;
-      text-transform: uppercase;
-    }
     .pick {
-      flex: 1;
+      flex: 0 1 20rem;
       min-width: 200px;
+    }
+    .gap {
+      flex: 1;
+    }
+    .seg {
+      align-self: center;
     }
     .how {
       display: inline-flex;

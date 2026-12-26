@@ -1,0 +1,258 @@
+:host {
+  display: block;
+}
+.wrap {
+  position: relative;
+}
+svg {
+  display: block;
+  width: 100%;
+  max-height: clamp(300px, calc(100vh - 24rem), 980px);
+  user-select: none;
+  &.mini {
+    max-height: none;
+    .cell {
+      cursor: default;
+      pointer-events: none;
+    }
+  }
+}
+// Tones of the tiles: centre, edge and outline. s1 to s3 are the snakes, biggest first.
+@mixin tone($in, $out, $line) {
+  --t-in: #{$in};
+  --t-out: #{$out};
+  --t-line: #{$line};
+}
+.s1 {
+  @include tone(#734a2a, #33210f, #d9965a);
+}
+.s2 {
+  @include tone(#66396f, #2f1a35, #b07abd);
+}
+.s3 {
+  @include tone(#3f7799, #1b3648, #93cff2);
+}
+.stone {
+  @include tone(#3b3025, #221b15, #a37a4e);
+}
+.loose {
+  @include tone(#3b1d19, #241210, #a2493d);
+}
+.gold {
+  @include tone(#77551f, #38280f, #f0b04f);
+}
+.g stop {
+  stop-color: var(--t-in);
+  &:last-child {
+    stop-color: var(--t-out);
+  }
+}
+.floor stop {
+  stop-color: #2a2119;
+  &:nth-child(2) {
+    stop-color: #1a1613;
+  }
+  &:last-child {
+    stop-color: #181613;
+    stop-opacity: 0;
+  }
+}
+.glow stop {
+  stop-color: var(--ember);
+  stop-opacity: 0.5;
+  &:last-child {
+    stop-opacity: 0;
+  }
+}
+.still,
+.slab,
+.shine,
+.halo,
+.link,
+.arm,
+.art,
+.cross,
+.tier,
+.axis,
+.throne,
+.gate {
+  pointer-events: none;
+}
+.dim {
+  opacity: 0.3;
+}
+g {
+  transition: opacity 0.15s;
+}
+.slab {
+  fill: #0b0908;
+}
+.shine {
+  fill: none;
+  stroke: rgba(255, 240, 220, 0.13);
+}
+.halo {
+  fill: none;
+  stroke: rgba(255, 155, 74, 0.4);
+  stroke-width: 6;
+}
+.cell {
+  stroke: var(--t-line);
+  stroke-width: 1.6;
+  cursor: pointer;
+  outline: none;
+  &:hover {
+    filter: brightness(1.25);
+  }
+  &:not(.path, .room, .special) {
+    fill: #1d1a17;
+    stroke: #574b3e;
+    stroke-width: 1.2;
+    stroke-dasharray: 4 4;
+  }
+  &.special {
+    stroke: #f0b04f;
+  }
+  &.loose {
+    stroke-dasharray: 4 4;
+  }
+  &.open {
+    fill: rgba(255, 155, 74, 0.17);
+    stroke: #ffab63;
+    stroke-width: 2;
+    stroke-dasharray: 5 4;
+    &:hover {
+      fill: rgba(255, 155, 74, 0.36);
+    }
+  }
+  &.route {
+    stroke: #8fe39c;
+    stroke-width: 2.6;
+  }
+  &.mark {
+    stroke: #ffe0b8;
+    stroke-width: 3;
+  }
+  &.lost {
+    stroke: #e06a58;
+    stroke-width: 2.6;
+    stroke-dasharray: none;
+  }
+  &.sel {
+    stroke: #fff0d8;
+    stroke-width: 3.2;
+    stroke-dasharray: none;
+  }
+  &:focus-visible {
+    stroke: #fff3e2;
+    stroke-width: 3.6;
+  }
+}
+.throne {
+  stroke: #f0b04f;
+  stroke-width: 2.4;
+}
+.gate {
+  fill: var(--ember);
+  stroke: #5c3517;
+  stroke-width: 3;
+}
+.arm {
+  stroke: var(--t-line);
+  stroke-width: 8;
+  stroke-linecap: round;
+  opacity: 0.8;
+}
+.link {
+  line {
+    stroke: #b9ab97;
+    stroke-width: 2.6;
+  }
+  circle {
+    fill: #d9ccb7;
+  }
+  &.off {
+    line {
+      stroke: #a2493d;
+    }
+    circle {
+      fill: #d4604f;
+    }
+  }
+}
+.art.off {
+  opacity: 0.45;
+  filter: grayscale(0.8);
+}
+.cross {
+  fill: none;
+  stroke: #ff8f7d;
+  stroke-width: 4;
+  stroke-linecap: round;
+}
+.tier {
+  font: 700 12px var(--font-title);
+  fill: #f0d9b8;
+  text-anchor: middle;
+  paint-order: stroke;
+  stroke: #100c09;
+  stroke-width: 2.4px;
+  &.t3 {
+    fill: #ffc58c;
+  }
+  &.t4 {
+    font-size: 11px;
+    fill: #ff9b4a;
+  }
+}
+.axis {
+  font: 600 13px var(--font-body);
+  fill: #a3988a;
+  text-anchor: middle;
+}
+.entry-text {
+  font-size: 12px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  fill: #ffc58c;
+}
+.num {
+  pointer-events: none;
+  circle {
+    fill: #f0b878;
+    stroke: #2a1a10;
+    stroke-width: 2;
+  }
+  text {
+    font: 700 12px var(--font-body);
+    fill: #25170c;
+    text-anchor: middle;
+  }
+}
+.tip {
+  position: absolute;
+  z-index: 5;
+  width: max-content;
+  max-width: 250px;
+  padding: 8px 11px;
+  border: 1px solid var(--line-2);
+  border-radius: 10px;
+  background: #14110f;
+  box-shadow: var(--shadow);
+  pointer-events: none;
+  b {
+    display: block;
+    color: var(--title);
+    font-size: var(--fs-sm);
+  }
+  small {
+    color: var(--text-2);
+    font-size: var(--fs-xs);
+  }
+  &.no b {
+    color: #ff9d8f;
+  }
+  &.yes b {
+    color: #ffc58c;
+  }
+}

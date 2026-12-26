@@ -2,8 +2,9 @@ import { ChangeDetectionStrategy, Component, computed, effect, inject, signal } 
 import { FormsModule } from '@angular/forms';
 import { bridge, type ServiceItem, type ServiceKind } from '../background/bridge';
 import { I18n, TPipe } from '../i18n/i18n';
+import { BusyDirective } from '../ui/busy.directive';
 import { IconComponent } from '../ui/icon.component';
-import { SvcHoursComponent, SvcPriceComponent } from './services-bits.component';
+import { SvcHoursComponent, SvcPicComponent, SvcPriceComponent } from './services-bits.component';
 import { ServicesState } from './services.state';
 import { MAX_ACTIVE, span, typeKey } from './services-view';
 
@@ -12,7 +13,7 @@ const MAX_LINKS = 3;
 // Meus anúncios: sign-in, characters and their verification on top, then the player's listings and requests.
 @Component({
   selector: 'app-services-mine',
-  imports: [FormsModule, TPipe, IconComponent, SvcHoursComponent, SvcPriceComponent],
+  imports: [BusyDirective, FormsModule, TPipe, IconComponent, SvcHoursComponent, SvcPicComponent, SvcPriceComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './services-mine.component.html',
   styleUrls: ['./services-shared.scss', './services-mine.component.scss'],

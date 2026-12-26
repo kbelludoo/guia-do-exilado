@@ -1,7 +1,7 @@
 'use strict';
 // Nothing is read from the screen; the toolbar keys are only read, never taken from the game (a skill on Q still fires).
 // The game's mouse-wheel zoom cannot be followed (no wheel hook).
-const { BrowserWindow, screen, ipcMain } = require('electron');
+const { app, BrowserWindow, screen, ipcMain } = require('electron');
 const { foregroundInfo, isKeyDown } = require('../app/win32.cjs');
 const shared = require('../app/shared.cjs');
 const { dlog } = require('../app/debug-log.cjs');
@@ -308,7 +308,15 @@ function scheduleSave() {
   }, SAVE_MS);
 }
 
+function flushSave() {
+  if (!treeState.saveTimer) return;
+  clearTimeout(treeState.saveTimer);
+  treeState.saveTimer = null;
+  shared.configStore.write(shared.config);
+}
+
 function registerTreeIpc() {
+  app.on('before-quit', flushSave);
   ipcMain.on('tree:close', () => closeTree());
   ipcMain.on('tree:rects', (_e, rects) => {
     treeState.rects = (Array.isArray(rects) ? rects : [])

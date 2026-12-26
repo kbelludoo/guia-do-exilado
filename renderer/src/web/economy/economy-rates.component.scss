@@ -1,0 +1,77 @@
+.split {
+  grid-template-columns: minmax(0, 1fr) 19rem;
+}
+
+.spark {
+  display: block;
+}
+
+.center {
+  text-align: center;
+  margin: var(--space-sm) 0;
+}
+
+.side {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+  padding: var(--space-md) var(--space-lg);
+}
+
+.d-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--title);
+}
+
+.d-head .push {
+  margin-left: auto;
+}
+
+.now {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.now b {
+  font-size: var(--fs-xl);
+  color: var(--title);
+}
+
+.stats {
+  display: grid;
+  gap: 4px;
+  color: var(--text-2);
+}
+
+// Above the list, the panel is a low strip: the list has to stay on screen.
+@container eco (max-width: 900px) {
+  // Flex, because a grid item cannot stick beyond its own row.
+  .split {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .split > .side {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    display: grid;
+    background: #1b1714;
+    grid-template-columns: 19rem minmax(0, 1fr);
+    gap: 6px var(--space-lg);
+  }
+
+  .chart {
+    grid-column: 2;
+    grid-row: 1 / span 3;
+    --chart-h: 7rem;
+  }
+
+  .vol {
+    display: none;
+  }
+}

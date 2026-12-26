@@ -16,4 +16,19 @@ const SITE_HOST_RE = /(^|\.)pathofexile2\.com$/i;
 const SEARCH_LINK_PREFIX = String.raw`https:\/\/(?:(?:www\.|br\.)?pathofexile\.com\/trade2|pathofexile2\.com(?:\/[a-z]{2})?\/trade)\/search\/`;
 const SEARCH_LINK_RE = new RegExp(`^${SEARCH_LINK_PREFIX}`, 'i');
 
-Object.assign(exports, { SITE, SITE_HOST, API, LIVE_ORIGIN, LIVE_PATH, LEGACY_SITE, LEGACY_HOST, EN_HEADERS, PT_HEADERS, SITE_HOST_RE, SEARCH_LINK_PREFIX, SEARCH_LINK_RE });
+// Lists saved before the fix may hold the other language (shared URL, shared HTTP cache): "+# to maximum Life" tells them apart.
+const LANG_PROBE_ID = 'explicit.stat_3299347043';
+function siteDataLang(data, lang) {
+  const groups = Array.isArray(data?.stats) ? data.stats : [];
+  if (!groups.length) return false;
+  const probe = groups.flatMap((g) => g?.entries ?? []).find((e) => e?.id === LANG_PROBE_ID);
+  if (!probe || !lang) return true;
+  return /maximum life/i.test(probe.text) === (lang === 'en');
+}
+
+// An outage can answer 200 with empty lists.
+function siteDataFull(data) {
+  return [data?.stats, data?.items, data?.static].every((list) => Array.isArray(list) && list.length > 0);
+}
+
+Object.assign(exports, { siteDataFull, siteDataLang, SITE, SITE_HOST, API, LIVE_ORIGIN, LIVE_PATH, LEGACY_SITE, LEGACY_HOST, EN_HEADERS, PT_HEADERS, SITE_HOST_RE, SEARCH_LINK_PREFIX, SEARCH_LINK_RE });

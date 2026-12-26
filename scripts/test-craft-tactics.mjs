@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import assert from 'node:assert/strict';
 import * as E from '../renderer/src/web/craft/craft-engine.ts';
+import { minLevelOk } from './fixtures/craft-min-level.mjs';
 
 const root = path.resolve(import.meta.dirname, '..');
 const cache = new Map();
@@ -209,16 +210,17 @@ test('Greater Exaltation com prefixos cheios põe os 2 no sufixo; Sinistral + Gr
   assert.equal(side(two, 1).length, 3);
 });
 
-test('Perfect Transmute → Perfect Aug → Perfect Regal → Perfect Exalt: mods com nível ≥ 70/70/50/50', () => {
+test('Perfect Transmute → Perfect Aug → Perfect Regal → Perfect Exalt: mods com nível ≥ 70/70/50/50, ou o melhor tier do tipo', () => {
   const S = 'Wands';
   for (let i = 0; i < RUNS; i++) {
     let it = ok(apply(fresh(S), S, cur('transmute:perfect')), 'perfect transmute');
-    assert.ok(it.mods[0].row.lvl >= 70);
+    const ok70 = (m) => minLevelOk(m.row, 70, load(S).mods, 82);
+    assert.ok(ok70(it.mods[0]));
     const a = apply(it, S, cur('augment:perfect'));
-    if (a.ok) assert.ok(a.added[0].row.lvl >= 70);
+    if (a.ok) assert.ok(ok70(a.added[0]));
     it = ok(apply(a.ok ? a.item : it, S, cur('regal:perfect')), 'perfect regal');
     const x = apply(it, S, cur('exalt:perfect'), om('om-gr-exal'));
-    if (x.ok) assert.ok(x.added.every((m) => m.row.lvl >= 50));
+    if (x.ok) assert.ok(x.added.every((m) => minLevelOk(m.row, 50, load(S).mods, 82)));
   }
   assert.equal(apply(fresh(S, 45), S, cur('transmute:perfect')).key, 'craft.err.noPool');
 });
@@ -315,7 +317,7 @@ test('Omen of Light: Annul tira só o profanado e dá para profanar de novo; sem
     assert.equal(apply(it, S, cur('annul'), om('om-light')).key, 'craft.err.noDesecrated');
     it = ok(apply(it, S, bone), 'osso');
     const opts = E.revealOptions(it, load(S), rnd);
-    assert.ok(opts.every((o) => o.lvl >= 40), 'Ancient com opção abaixo do nível 40');
+    assert.ok(opts.every((o) => minLevelOk(o, 40, [...load(S).mods, ...load(S).desecrated], 82)), 'Ancient com opção abaixo do nível 40');
     it = E.reveal(it, opts[0], rnd).item;
     const r = apply(it, S, cur('annul'), om('om-light'));
     assert.ok(ok(r, 'light') && r.removed[0].src === 'desecrated' && r.item.mods.length === 4);
@@ -331,6 +333,15 @@ test('Putrefaction: até 6 ocultos, corrompe e trava o item', () => {
     assert.equal(r.mods.length, Math.min(6, E.totalMax(r)), S);
     assert.equal(apply(r, S, cur('exalt')).key, 'craft.err.corrupted');
   }
+});
+
+test('Putrefaction: o mod fraturado fica e ocupa um dos 6 lugares', () => {
+  const S = 'Bows';
+  const it = ok(apply(fresh(S), S, cur('alchemy')), 'alchemy');
+  const locked = { ...it, mods: it.mods.map((m, i) => ({ ...m, fractured: i === 0 })) };
+  const r = ok(apply(locked, S, E.boneMaterials(load(S)).at(-1), om('om-putre')), 'putrefaction');
+  assert.equal(r.mods.length, 6);
+  assert.deepEqual(r.mods.filter((m) => !m.unrevealed).map((m) => m.row), [locked.mods[0].row]);
 });
 
 test('Altered Collarbone pode oferecer modificador Otherworldly no anel', () => {

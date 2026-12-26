@@ -1,10 +1,10 @@
-import { AfterViewInit, ChangeDetectionStrategy, Component, ElementRef, OnDestroy, computed, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, ElementRef, OnDestroy, computed, effect, inject, signal, viewChild } from '@angular/core';
 import { bridge, type CompareOverlayState } from '../background/bridge';
 import { I18n, TPipe } from '../i18n/i18n';
 import { ItemLangService } from '../item-check/item-lang.service';
 import { untranslatedMods } from '../../parser/item-lang';
-import { IconComponent } from '../ui/icon.component';
-import { CompareResultComponent } from './compare-result.component';
+import { holdDrag, startsDrag } from '../ui/hold-drag';
+import { CompareCardComponent } from './compare-card.component';
 
 const KNOWN_ERRORS = new Set([
   'UNSUPPORTED_GAME_LANGUAGE',
@@ -15,18 +15,19 @@ const KNOWN_ERRORS = new Set([
   'POB_BOOT_FAILED',
   'POB_FIRST_RUN',
   'BUILD_NOT_FOUND',
+  'LOADOUT_NOT_FOUND',
   'TRANSLATION_FAILED',
 ]);
 
 @Component({
   selector: 'app-compare-overlay',
-  imports: [TPipe, IconComponent, CompareResultComponent],
+  imports: [TPipe, CompareCardComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './compare-overlay.component.html',
   styleUrl: './compare-overlay.component.scss',
 })
-export class CompareOverlayComponent implements AfterViewInit, OnDestroy {
-  private host = inject(ElementRef<HTMLElement>);
+export class CompareOverlayComponent implements OnDestroy {
+  private readonly card = viewChild<ElementRef<HTMLElement>>('card');
   private i18n = inject(I18n);
   private lang = inject(ItemLangService);
   private unsub: (() => void) | null = null;
@@ -58,6 +59,14 @@ export class CompareOverlayComponent implements AfterViewInit, OnDestroy {
 
   constructor() {
     document.body.classList.add('hud-mode');
+    // The card itself is watched: the page stops growing at the window's height, the card does not.
+    effect(() => {
+      const el = this.card()?.nativeElement;
+      this.ro?.disconnect();
+      if (!el) return;
+      this.ro = new ResizeObserver(() => bridge.compare.size(Math.ceil(el.getBoundingClientRect().height) + 8));
+      this.ro.observe(el);
+    });
     this.unsub = bridge.compare.onState((next) => {
       if (next.seq !== undefined && next.seq !== this.lastSeq) {
         this.lastSeq = next.seq ?? -1;
@@ -92,16 +101,10 @@ export class CompareOverlayComponent implements AfterViewInit, OnDestroy {
     }
   }
 
-  ngAfterViewInit(): void {
-    const panel = this.host.nativeElement as HTMLElement;
-    this.ro = new ResizeObserver(() => {
-      const el = panel.querySelector('.card') as HTMLElement | null;
-      if (el) bridge.compare.size(Math.ceil(el.getBoundingClientRect().height) + 8);
-    });
-    this.ro.observe(panel);
-  }
-
   ngOnDestroy(): void {
+    this.stopListening?.();
+    // Closed mid-drag: the window must still hear that the drag ended.
+    if (this.dragging()) bridge.compare.dragEnd();
     this.unsub?.();
     this.ro?.disconnect();
   }
@@ -114,25 +117,17 @@ export class CompareOverlayComponent implements AfterViewInit, OnDestroy {
     bridge.compare.close();
   }
 
-  // A click without moving is still a click.
-  protected barDown(e: MouseEvent): void {
-    const t = e.target as HTMLElement | null;
-    if (e.button !== 0 || t?.closest('.tb-btn')) return;
+  private stopListening: (() => void) | null = null;
+
+  protected down(e: MouseEvent): void {
+    if (!startsDrag(e)) return;
     e.preventDefault();
-    const onUp = () => {
-      window.removeEventListener('mouseup', onUp, true);
-      window.removeEventListener('mousemove', onMove, true);
-      window.removeEventListener('blur', onUp);
+    this.stopListening?.();
+    this.stopListening = holdDrag(() => {
+      this.stopListening = null;
       this.dragging.set(false);
       bridge.compare.dragEnd();
-    };
-    // A release the card did not see also ends the drag.
-    const onMove = (m: MouseEvent) => {
-      if ((m.buttons & 1) === 0) onUp();
-    };
-    window.addEventListener('mouseup', onUp, true);
-    window.addEventListener('mousemove', onMove, true);
-    window.addEventListener('blur', onUp);
+    });
     this.dragging.set(true);
     bridge.compare.dragStart();
   }

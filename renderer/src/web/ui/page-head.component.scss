@@ -52,3 +52,16 @@
     padding-bottom: var(--space-xs);
   }
 }
+
+// Opt-in for long action rows: they get a row of their own before the tabs wrap.
+:host(.fold) {
+  container-type: inline-size;
+}
+
+@container (max-width: 1060px) {
+  :host(.fold) .head.flat {
+    grid-template-areas:
+      'actions actions'
+      'tabs tabs';
+  }
+}

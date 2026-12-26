@@ -289,3 +289,31 @@
   margin-bottom: 8px;
   font-size: var(--fs-sm);
 }
+
+// Interface at 150% in the default window: the goal stays above the buttons.
+@media (max-width: 1000px), (max-height: 620px) {
+  .detail .detail-in {
+    padding: 16px 22px 0;
+  }
+
+  .area-title {
+    margin: 4px 0;
+    font-size: var(--fs-2xl);
+  }
+
+  .goal {
+    margin: 8px 0 4px;
+    font-size: var(--fs-lg);
+  }
+
+  .detail .actions {
+    bottom: 8px;
+    margin: auto -12px 8px;
+    padding: 6px 8px;
+  }
+
+  .actions .btn {
+    padding: 6px 12px;
+    white-space: nowrap;
+  }
+}

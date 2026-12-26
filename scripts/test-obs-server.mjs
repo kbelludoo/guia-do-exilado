@@ -62,6 +62,11 @@ await test('página do OBS sai sem chave e só reproduz as janelas gravadas', as
   assert.doesNotMatch(r.body, /createElement\('iframe'\)|GDE_OBS_BUS|obs-api\/layer\//, 'sobrou a remontagem de telas');
 });
 
+await test('lousa: só o desenho vai para a live, a barra de ferramentas fica de fora', async () => {
+  const r = await get('/');
+  assert.match(r.body, /app-whiteboard \.wb-bar \{ display: none !important; \}/);
+});
+
 await test('link antigo de fonte individual (&only=) não desenha nada', async () => {
   const r = await get('/');
   assert.match(r.body, /if \(qs\.get\('only'\)\) return;[\s\S]*new EventSource/);
@@ -82,7 +87,7 @@ await test('fluxo manda a versão e cada janela com ordem, canto e fundo', async
   server.setLayer('w9', { x: 0, y: 0, w: 100, h: 50 }, 2, { round: 0, bg: '' });
   server.hideLayer('w9');
   const ev = events((await get(`/obs-api/events?key=${KEY}`, { waitMs: 300 })).body);
-  assert.deepEqual(ev[0], { event: 'ver', data: 13 });
+  assert.deepEqual(ev[0], { event: 'ver', data: 15 });
   const main = ev.find((e) => e.event === 'layer' && e.data.name === 'main').data;
   assert.deepEqual(main, { name: 'main', x: 10, y: 20, w: 1320, h: 822, z: 1, round: 8, bg: '#181613' });
   const item = ev.find((e) => e.event === 'layer' && e.data.name === 'w7').data;

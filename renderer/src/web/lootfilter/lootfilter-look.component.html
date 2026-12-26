@@ -1,176 +1,90 @@
 <div class="look">
-  <header class="bar">
-    <h4><app-icon name="palette" [size]="18" />{{ 'lf.look.title' | t: { tier: name() } }}</h4>
-    <span class="acts">
-      <button class="btn small ghost" (click)="state.copyLook(tier())"><app-icon name="copy" [size]="14" /> {{ 'lf.look.copy' | t }}</button>
-      <button class="btn small ghost" (click)="paste()" [disabled]="state.busy() || !canPaste()">
-        <app-icon name="paste" [size]="14" /> {{ 'lf.look.paste' | t }}
-      </button>
-      <button class="btn small ghost" (click)="state.resetLook(tier())" [disabled]="state.busy() || !changed()" [title]="'lf.look.resetTip' | t">
-        <app-icon name="reset" [size]="14" /> {{ 'lf.look.reset' | t }}
-      </button>
-    </span>
-  </header>
-
-  <!-- Stays on screen while the controls below are scrolled. -->
-  <div class="stage">
-    @if (draft().effect; as e) {
-      <span class="ray" [class.short]="e.temp" [style.color]="gameColor(e.color)"></span>
-    }
-    <span class="preview drop" [style]="look()" [style.transform]="'scale(' + scale() + ')'">
-      @if (draft().minimap; as m) {
-        <svg class="mark" viewBox="-1 -1 26 26" [attr.width]="iconPx(m.size)" [attr.height]="iconPx(m.size)" [style.color]="gameColor(m.color)" aria-hidden="true">
-          <path [attr.d]="shapePath(m.shape)" fill="currentColor" />
-        </svg>
+  <div class="sample">
+    <div class="stage">
+      @if (draft().effect; as e) {
+        <span class="ray" [class.short]="e.temp" [style.color]="gameColor(e.color)"></span>
       }
-      {{ label() }}
-    </span>
-    <span class="caption">{{ (draft().minimap ? 'lf.look.groundIcon' : 'lf.look.ground') | t }}</span>
+      <span class="preview drop" [style]="look()" [style.transform]="'scale(' + scale() + ')'">
+        @if (draft().minimap; as m) {
+          <svg class="mark" viewBox="-1 -1 26 26" [attr.width]="iconPx(m.size)" [attr.height]="iconPx(m.size)" [style.color]="gameColor(m.color)" aria-hidden="true">
+            <path [attr.d]="shapePath(m.shape)" fill="currentColor" />
+          </svg>
+        }
+        <span class="word">{{ label() }}</span>
+      </span>
+    </div>
+    <div class="acts">
+      <button class="btn small" (click)="state.copyLook(tier())"><app-icon name="copy" [size]="14" /> {{ 'lf.look.copy' | t }}</button>
+      <button class="btn small" (click)="paste()" [disabled]="state.busy() || !canPaste()"><app-icon name="paste" [size]="14" /> {{ 'lf.look.paste' | t }}</button>
+      <button class="btn small" (click)="state.resetLook(tier())" [disabled]="state.busy() || !changed()" [title]="'lf.look.resetTip' | t"><app-icon name="undo" [size]="14" /> {{ 'lf.look.reset' | t }}</button>
+    </div>
+    @if (tier().hasContinue) {
+      <p class="muted">{{ 'lf.look.continue' | t }}</p>
+    }
   </div>
 
-  @if (tier().hasContinue) {
-    <p class="muted">{{ 'lf.look.continue' | t }}</p>
-  }
-
   <!-- Locked while something else is running (Apply, fetching): a change would be lost. -->
-  <fieldset class="controls" [disabled]="state.busy() && !state.savingLook()">
-    <section class="box">
-      <h5><app-icon name="type" [size]="16" />{{ 'lf.look.colorsTitle' | t }}</h5>
-
-      <div class="parts" role="group" [attr.aria-label]="'lf.look.colors' | t">
+  <fieldset [disabled]="state.busy() && !state.savingLook()">
+    <section>
+      <h5>{{ 'lf.look.colors' | t }}</h5>
+      <div class="seg full" role="group" [attr.aria-label]="'lf.look.colors' | t">
         @for (p of parts; track p.part) {
-          <button [class.on]="part() === p.part" [attr.aria-pressed]="part() === p.part" (click)="part.set(p.part)">
-            <span class="chip" [class.empty]="!draft()[p.part]" [style.background]="chip(p.part)"></span>{{ p.labelKey | t }}
+          <button type="button" [class.on]="part() === p.part" [attr.aria-pressed]="part() === p.part" (click)="part.set(p.part)">
+            <span class="tint" [class.empty]="!draft()[p.part]" [style.background]="chip(p.part)"></span>{{ p.labelKey | t }}
           </button>
         }
       </div>
-
       <div class="dots" role="group" [attr.aria-label]="partLabel() | t">
-        <button
-          class="dot none"
-          [class.on]="!color()"
-          [attr.aria-pressed]="!color()"
-          (click)="clearColor()"
-          [attr.aria-label]="'lf.look.noColor' | t"
-          [title]="'lf.look.noColor' | t"
-        ></button>
+        <button type="button" class="dot none" [class.on]="!color()" [attr.aria-pressed]="!color()" (click)="clearColor()" [attr.aria-label]="'lf.look.noColor' | t" [title]="'lf.look.noColor' | t"></button>
         @for (s of swatches; track s) {
-          <button
-            class="dot"
-            [style.background]="s"
-            [class.on]="!!color() && hex() === s"
-            [attr.aria-pressed]="!!color() && hex() === s"
-            (click)="setColor(s)"
-            [attr.aria-label]="'lf.swatch.' + s.slice(1) | t"
-            [title]="'lf.swatch.' + s.slice(1) | t"
-          ></button>
+          <button type="button" class="dot" [style.background]="s" [class.on]="!!color() && hex() === s" [attr.aria-pressed]="!!color() && hex() === s" (click)="setColor(s)" [attr.aria-label]="'lf.swatch.' + s.slice(1) | t" [title]="'lf.swatch.' + s.slice(1) | t"></button>
         }
+        <label class="dot any" [class.on]="custom()" [title]="('lf.look.custom' | t) + (color() ? ' ' + hex().toUpperCase() : '')">
+          <input type="color" [value]="hex()" [attr.aria-label]="'lf.look.custom' | t" (input)="previewColor($any($event.target).value)" (change)="setColor($any($event.target).value)" (blur)="dragging.set(false)" />
+        </label>
       </div>
-
-      <label class="line custom">
-        <span>{{ 'lf.look.custom' | t }}</span>
-        <span class="picked">
-          <input type="color" [value]="hex()" (input)="previewColor($any($event.target).value)" (change)="setColor($any($event.target).value)" (blur)="dragging.set(false)" />
-          <span class="code">{{ color() ? hex().toUpperCase() : ('lf.look.noColor' | t) }}</span>
-        </span>
-      </label>
-
       <label class="slide">
-        <span class="line"><span>{{ 'lf.look.opacity' | t }}</span><span class="value">{{ opacity() }}%</span></span>
-        <input
-          type="range"
-          min="0"
-          max="100"
-          step="1"
-          [value]="opacity()"
-          [style.--fill]="opacity() + '%'"
-          [disabled]="!color()"
-          (input)="previewOpacity(+$any($event.target).value)"
-          (change)="setOpacity(+$any($event.target).value)"
-          (blur)="dragging.set(false)"
-        />
+        <span>{{ 'lf.look.opacity' | t }}</span>
+        <input type="range" min="0" max="100" step="1" [value]="opacity()" [style.--fill]="opacity() + '%'" [disabled]="!color()" (input)="previewOpacity(+$any($event.target).value)" (change)="setOpacity(+$any($event.target).value)" (blur)="dragging.set(false)" />
+        <b>{{ opacity() }}%</b>
       </label>
-
       <label class="slide">
-        <span class="line"><span>{{ 'lf.look.size' | t }}</span><span class="value">{{ fontSize() }}</span></span>
-        <input
-          type="range"
-          [min]="fontMin"
-          [max]="fontMax"
-          step="1"
-          [value]="fontSize()"
-          [style.--fill]="sizeFill()"
-          (input)="previewSize($any($event.target).value)"
-          (change)="setSize($any($event.target).value)"
-          (blur)="dragging.set(false)"
-        />
+        <span>{{ 'lf.look.size' | t }}</span>
+        <input type="range" [min]="fontMin" [max]="fontMax" step="1" [value]="fontSize()" [style.--fill]="sizeFill()" (input)="previewSize($any($event.target).value)" (change)="setSize($any($event.target).value)" (blur)="dragging.set(false)" />
+        <b>{{ fontSize() }}</b>
       </label>
     </section>
 
-    <section class="box">
-      <h5><app-icon name="pin" [size]="16" />{{ 'lf.minimap' | t }}</h5>
-
+    <section>
+      <h5>{{ 'lf.minimap' | t }}</h5>
       <div class="shapes" role="group" [attr.aria-label]="'lf.minimap' | t">
-        <button class="pill" [class.on]="!draft().minimap" [attr.aria-pressed]="!draft().minimap" (click)="setIcon(null)">{{ 'lf.look.noIcon' | t }}</button>
         @for (s of shapes; track s[0]) {
-          <button
-            class="shape"
-            [class.on]="draft().minimap?.shape === s[0]"
-            [attr.aria-pressed]="draft().minimap?.shape === s[0]"
-            (click)="setIcon({ shape: s[0] })"
-            [attr.aria-label]="'lf.shape.' + s[0] | t"
-            [title]="'lf.shape.' + s[0] | t"
-          >
-            <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path [attr.d]="s[1]" fill="currentColor" /></svg>
+          <button type="button" [class.on]="draft().minimap?.shape === s[0]" [attr.aria-pressed]="draft().minimap?.shape === s[0]" (click)="setIcon({ shape: s[0] })" [attr.aria-label]="'lf.shape.' + s[0] | t" [title]="'lf.shape.' + s[0] | t">
+            <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path [attr.d]="s[1]" fill="currentColor" /></svg>
           </button>
         }
       </div>
-
-      <span class="label">{{ 'lf.look.iconColor' | t }}</span>
       <div class="dots" role="group" [attr.aria-label]="'lf.look.iconColor' | t">
         @for (c of colors; track c[0]) {
-          <button
-            class="dot"
-            [style.background]="c[1]"
-            [class.on]="draft().minimap?.color === c[0]"
-            [attr.aria-pressed]="draft().minimap?.color === c[0]"
-            (click)="setIcon({ color: c[0] })"
-            [attr.aria-label]="'lf.color.' + c[0] | t"
-            [title]="'lf.color.' + c[0] | t"
-          ></button>
+          <button type="button" class="dot" [style.background]="c[1]" [class.on]="draft().minimap?.color === c[0]" [attr.aria-pressed]="draft().minimap?.color === c[0]" (click)="setIcon({ color: c[0] })" [attr.aria-label]="'lf.color.' + c[0] | t" [title]="'lf.color.' + c[0] | t"></button>
         }
       </div>
-
-      <span class="label">{{ 'lf.look.iconSize' | t }}</span>
-      <span class="seg" role="group" [attr.aria-label]="'lf.look.iconSize' | t">
+      <div class="seg full" role="group" [attr.aria-label]="'lf.look.iconSize' | t">
+        <button type="button" [class.on]="!draft().minimap" [attr.aria-pressed]="!draft().minimap" (click)="setIcon(null)">{{ 'lf.look.noIcon' | t }}</button>
         @for (s of sizes; track s) {
-          <button [class.on]="draft().minimap?.size === s" [attr.aria-pressed]="draft().minimap?.size === s" (click)="setIcon({ size: s })">
-            {{ 'lf.look.icon' + s | t }}
-          </button>
-        }
-      </span>
-
-      <h5 class="next"><app-icon name="bulb" [size]="16" />{{ 'lf.beam' | t }}</h5>
-      <div class="dots" role="group" [attr.aria-label]="'lf.beam' | t">
-        <button class="pill" [class.on]="!draft().effect" [attr.aria-pressed]="!draft().effect" (click)="setBeam(null)">{{ 'lf.look.noBeam' | t }}</button>
-        @for (c of colors; track c[0]) {
-          <button
-            class="dot"
-            [style.background]="c[1]"
-            [class.on]="draft().effect?.color === c[0]"
-            [attr.aria-pressed]="draft().effect?.color === c[0]"
-            (click)="setBeam(c[0])"
-            [attr.aria-label]="'lf.color.' + c[0] | t"
-            [title]="'lf.color.' + c[0] | t"
-          ></button>
+          <button type="button" [class.on]="draft().minimap?.size === s" [attr.aria-pressed]="draft().minimap?.size === s" (click)="setIcon({ size: s })">{{ 'lf.look.icon' + s | t }}</button>
         }
       </div>
-      <label class="temp">
-        <input type="checkbox" [checked]="!!draft().effect?.temp" [disabled]="!draft().effect" (change)="setBeamTemp($any($event.target).checked)" />
-        {{ 'lf.look.temp' | t }}
-      </label>
+      <div class="line">
+        <h5>{{ 'lf.beam' | t }}</h5>
+        <label class="temp"><input type="checkbox" [checked]="!!draft().effect?.temp" [disabled]="!draft().effect" (change)="setBeamTemp($any($event.target).checked)" /> {{ 'lf.look.temp' | t }}</label>
+      </div>
+      <div class="dots" role="group" [attr.aria-label]="'lf.beam' | t">
+        <button type="button" class="dot none" [class.on]="!draft().effect" [attr.aria-pressed]="!draft().effect" (click)="setBeam(null)" [attr.aria-label]="'lf.look.noBeam' | t" [title]="'lf.look.noBeam' | t"></button>
+        @for (c of colors; track c[0]) {
+          <button type="button" class="dot" [style.background]="c[1]" [class.on]="draft().effect?.color === c[0]" [attr.aria-pressed]="draft().effect?.color === c[0]" (click)="setBeam(c[0])" [attr.aria-label]="'lf.color.' + c[0] | t" [title]="'lf.color.' + c[0] | t"></button>
+        }
+      </div>
     </section>
   </fieldset>
-
-  <app-lootfilter-sound class="box" [tier]="tier()" />
 </div>

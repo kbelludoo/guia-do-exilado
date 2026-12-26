@@ -7,16 +7,14 @@
         </button>
       }
     </nav>
-    @if (category() !== 'maps') {
-      <div class="views" role="group">
-        <button [class.on]="state.view() === 'create'" [attr.aria-pressed]="state.view() === 'create'" (click)="setView('create')">
-          <app-icon name="plus" [size]="15" /> {{ 'rxl.view.create' | t }}
-        </button>
-        <button [class.on]="state.view() === 'lib'" [attr.aria-pressed]="state.view() === 'lib'" (click)="setView('lib')">
-          <app-icon name="bookmark" [size]="15" /> {{ 'rxl.view.lib' | t }} <span class="n">{{ savedCount() }}</span>
-        </button>
-      </div>
-    }
+    <div class="views" role="group">
+      <button [class.on]="state.view() === 'create'" [attr.aria-pressed]="state.view() === 'create'" (click)="setView('create')">
+        <app-icon name="plus" [size]="15" /> {{ 'rxl.view.create' | t }}
+      </button>
+      <button [class.on]="state.view() === 'lib'" [attr.aria-pressed]="state.view() === 'lib'" (click)="setView('lib')">
+        <app-icon name="bookmark" [size]="15" /> {{ 'rxl.view.lib' | t }} <span class="n">{{ savedCount() }}</span>
+      </button>
+    </div>
   </div>
 
   <div class="rx-body">

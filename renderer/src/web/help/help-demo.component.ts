@@ -1,6 +1,7 @@
 import { ChangeDetectionStrategy, Component, computed, inject, input } from '@angular/core';
 import { DataService } from '../background/data.service';
 import { I18n, TPipe } from '../i18n/i18n';
+import { HudMedalComponent } from '../leveling/hud-medal.component';
 import { IconComponent } from '../ui/icon.component';
 import type { HelpDemo } from './help-types';
 
@@ -10,6 +11,7 @@ const RUN = {
   className: 'Mercenary',
   level: 22,
   actSeconds: [3444, 3334],
+  done: 0.3,
   stepId: 'a2-22',
   area: 'g2_9_2',
   next: 'g2_town',
@@ -41,7 +43,7 @@ const clock = (s: number): string => {
 
 @Component({
   selector: 'app-help-demo',
-  imports: [TPipe, IconComponent],
+  imports: [TPipe, IconComponent, HudMedalComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './help-demo.component.html',
   styleUrl: './help-demo.component.scss',

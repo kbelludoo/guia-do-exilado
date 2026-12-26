@@ -96,6 +96,13 @@
   font-size: var(--fs-md);
 }
 
+.perf .go {
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+
 .perf td.good {
   color: #7bd88f;
 }

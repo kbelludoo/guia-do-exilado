@@ -1,0 +1,46 @@
+<div role="status">
+  @if (reminders.note(); as n) {
+    <p class="note" [class.bad]="n.bad">{{ n.text }}</p>
+  }
+</div>
+@for (r of reminders.shown(); track r.id) {
+  <article class="card" [attr.aria-labelledby]="'vouch-' + r.id">
+    <div class="head">
+      @if (image(r); as src) {
+        <img [src]="src" [class.round]="src.startsWith('builds/')" alt="" width="34" height="34" />
+      } @else {
+        <app-icon name="star" [size]="24" />
+      }
+      <div class="who">
+        <h3 [id]="'vouch-' + r.id">{{ 'svc.remind.q' | t: { who: r.character } }}</h3>
+        <small>{{ r.title }} · {{ 'svc.ago' | t: { t: ago(r) } }}</small>
+      </div>
+      <button type="button" class="x" [title]="'svc.remind.later' | t" [attr.aria-label]="'svc.remind.later' | t" (click)="reminders.later(r.id)">×</button>
+    </div>
+    <div class="line">
+      <span class="stars" role="radiogroup" [attr.aria-label]="'svc.vouch.stars' | t" (mouseleave)="over.set(null)">
+        @for (n of stars; track n) {
+          <button
+            type="button"
+            role="radio"
+            [class.on]="n <= lit(r.id)"
+            [attr.aria-checked]="picked()[r.id] === n"
+            [attr.aria-label]="'svc.vouch.n' | t: { n: n }"
+            (mouseenter)="over.set({ id: r.id, n: n })"
+            (click)="pick(r.id, n)"
+          >★</button>
+        }
+      </span>
+      <button type="button" class="never" [disabled]="reminders.sending() === r.id" (click)="reminders.dismiss(r.id)">{{ 'svc.remind.never' | t }}</button>
+    </div>
+    @if (picked()[r.id]) {
+      <form class="more" (ngSubmit)="send(r.id)">
+        <input type="text" name="text" maxlength="300" [placeholder]="'svc.remind.text' | t" [attr.aria-label]="'svc.remind.text' | t" [ngModel]="texts()[r.id] ?? ''" (ngModelChange)="setText(r.id, $event)" />
+        <button type="submit" class="btn buy small" [disabled]="!!reminders.sending()" [appBusy]="reminders.sending()">{{ 'svc.remind.send' | t }}</button>
+      </form>
+    }
+    @if (reminders.errors()[r.id]; as err) {
+      <p class="err" role="alert">{{ err }}</p>
+    }
+  </article>
+}

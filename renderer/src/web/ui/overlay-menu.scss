@@ -1,45 +1,23 @@
+@use './overlay-panel' as panel;
+
 .menu {
-  background: var(--overlay-bg);
-  border: 1px solid #5a4733;
-  border-radius: 14px;
-  padding: 10px 10px 8px;
-  color: #ead9c3;
+  @include panel.panel;
+  padding: 10px 8px 9px;
+  background: radial-gradient(200px 100px at 30px 0, rgba(201, 120, 55, 0.16), transparent), #1a1613;
 }
 
 .head {
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 4px 8px 10px;
-  margin-bottom: 6px;
-  border-bottom: 1px solid #3a2e22;
-  color: #c9a06a;
+  padding: 0 8px 8px;
   .t {
+    @include panel.kicker;
     flex: 1;
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    font-size: 0.98rem;
-    font-weight: 600;
-    letter-spacing: 0.1em;
-    text-transform: uppercase;
   }
   kbd {
-    flex: none;
-    font: inherit;
-    font-size: 0.95rem;
-    color: var(--text-2);
-    border: 1px solid #4a3b2b;
-    border-radius: 7px;
-    padding: 2px 10px;
+    @include panel.key;
   }
-}
-
-.rows {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
 }
 
 .row {
@@ -47,78 +25,84 @@
   align-items: center;
   gap: 12px;
   width: 100%;
-  padding: 9px 10px;
+  height: 36px;
+  padding: 0 10px;
   border: 1px solid transparent;
-  border-radius: 10px;
-  background: transparent;
-  color: #ead9c3;
-  cursor: pointer;
+  border-radius: 7px;
+  background: none;
+  color: #e9dfd0;
+  font: 500 16.5px var(--font-body);
   text-align: left;
-  font-size: 1.22rem;
-  font-weight: 500;
+  cursor: pointer;
   &.on {
-    background: #35261a;
-    border-color: #5a4733;
-    color: #f6dcb2;
+    border-color: #5e432c;
+    background: rgba(201, 138, 82, 0.16);
+    color: #ffcf9a;
+    font-weight: 600;
   }
 }
 
 .num {
   flex: none;
-  width: 32px;
-  height: 32px;
-  display: grid;
-  place-items: center;
-  border-radius: 8px;
-  background: #241b13;
-  color: #c9a06a;
-  font-size: 1.08rem;
+  width: 12px;
+  color: #c99a68;
   font-weight: 600;
   .on & {
-    background: #c79a60;
-    color: #1a120a;
+    color: inherit;
   }
 }
 
-.ic {
-  flex: none;
-  color: #c9a06a;
-}
-
 .name {
-  flex: 1;
+  flex: 0 1 auto;
   min-width: 0;
-  white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
+  &.visit {
+    color: var(--visit);
+    app-icon {
+      margin-right: 3px;
+      vertical-align: -2px;
+    }
+  }
   &.code {
-    font-family: Consolas, monospace;
-    font-size: 1.02rem;
+    font-size: 15px;
     font-weight: 400;
   }
 }
 
 .right {
-  flex: none;
-  color: var(--muted);
-  font-size: 1.02rem;
-  font-family: Consolas, ui-monospace, monospace;
+  // Takes only what the name leaves: sharing the shrink cut the name by a fraction of a pixel.
+  flex: 1 1 0;
+  // Up to 30%, but a short command gives the rest to the name.
+  min-width: #{'calc-size(max-content, min(size, 30%))'};
+  overflow: hidden;
+  color: #a99c8a;
+  text-align: right;
+  font-size: 14.5px;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  &.more {
+    flex: none;
+    min-width: 0;
+    margin-left: auto;
+  }
 }
 
 .foot {
   display: flex;
   justify-content: center;
-  gap: 22px;
-  padding: 10px 4px 4px;
-  margin-top: 6px;
-  border-top: 1px solid #3a2e22;
-  color: var(--muted);
-  font-size: 0.98rem;
+  gap: 18px;
+  margin: 8px 8px 0;
+  padding-top: 8px;
+  border-top: 1px solid rgba(201, 138, 82, 0.25);
+  color: #a99c8a;
+  font-size: 14px;
 }
 
 .empty {
-  padding: 16px 8px;
+  padding: 10px 8px;
+  color: #c6b9a5;
   text-align: center;
-  color: var(--muted);
-  font-size: 1.05rem;
 }

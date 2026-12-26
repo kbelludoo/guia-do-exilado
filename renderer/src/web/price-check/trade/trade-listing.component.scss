@@ -49,7 +49,7 @@
 
 .eye-b {
   width: 24px;
-  height: 24px;
+  height: 22px;
   display: grid;
   place-items: center;
   padding: 0;
@@ -79,8 +79,21 @@
 }
 
 .eye-b.go {
-  color: var(--ok);
+  color: var(--visit);
   cursor: pointer;
+  &:hover:not(:disabled) {
+    color: var(--visit);
+    background: var(--visit-bg);
+  }
+}
+
+.eye-b.buy {
+  color: var(--buy);
+  cursor: pointer;
+  &:hover:not(:disabled) {
+    color: var(--buy-hi);
+    background: var(--buy-bg-2);
+  }
 }
 
 .eye-b:disabled {
@@ -97,23 +110,21 @@
   text-align: left;
 }
 
-.tbl.eye .tr:nth-child(2) {
-  border-left: 3px solid #f1c453;
-  background: #241b11;
-}
-
 .more-site:hover {
-  background: rgba(194, 122, 67, 0.12);
+  background: rgba(241, 196, 83, 0.1);
 }
 
 .more-site {
-  display: block;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
   width: 100%;
   margin: 6px 0 0;
-  border: 1px dashed #5a4733;
+  border: 1px dashed var(--buy-line);
   border-radius: 8px;
   background: transparent;
-  color: #e0a36a;
+  color: var(--buy);
   font: inherit;
   font-size: 13px;
   cursor: pointer;

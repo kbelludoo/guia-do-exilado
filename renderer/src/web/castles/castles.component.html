@@ -20,7 +20,7 @@
       <section class="card msg">
         <h3>{{ 'castles.error' | t }}</h3>
         <p>{{ svc.state()?.error || ('castles.error.d' | t) }}</p>
-        <button class="btn small primary" [disabled]="svc.busy()" (click)="svc.refresh()">{{ 'castles.retry' | t }}</button>
+        <button class="btn small primary" [disabled]="svc.busy()" [appBusy]="svc.busy()" (click)="svc.refresh()">{{ 'castles.retry' | t }}</button>
       </section>
     }
     @default {

@@ -7,6 +7,7 @@ import { CraftHistoryComponent } from './craft-history.component';
 import { CraftItemComponent } from './craft-item.component';
 import { CraftMaterialsComponent } from './craft-materials.component';
 import { CraftPoolComponent } from './craft-pool.component';
+import { CraftPriceComponent } from './craft-price.component';
 import { CraftSetupComponent } from './craft-setup.component';
 import { CraftSpendingComponent } from './craft-spending.component';
 import type { Material, Omen } from './craft-types';
@@ -14,7 +15,7 @@ import { CraftState, DEFAULT_SLUG } from './craft.state';
 
 @Component({
   selector: 'app-craft',
-  imports: [TPipe, IconComponent, CraftMaterialsComponent, CraftSetupComponent, CraftItemComponent, CraftPoolComponent, CraftSpendingComponent, CraftHistoryComponent],
+  imports: [TPipe, IconComponent, CraftMaterialsComponent, CraftSetupComponent, CraftItemComponent, CraftPoolComponent, CraftSpendingComponent, CraftHistoryComponent, CraftPriceComponent],
   providers: [CraftState],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './craft.component.html',
@@ -100,10 +101,6 @@ export class CraftComponent implements OnInit {
     return this.state.omenDesc(o);
   }
 
-  protected priceOf(name: string): string {
-    return this.state.priceOf(name);
-  }
-
   protected firstUnrevealedUi(): boolean {
     const it = this.state.item();
     return !!it && !!firstUnrevealed(it);
@@ -155,9 +152,14 @@ export class CraftComponent implements OnInit {
     } else if (ev.key === 'Escape' && this.state.sel()) {
       ev.preventDefault();
       this.state.cancel();
-    } else if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'z' && !(ev.target instanceof HTMLInputElement)) {
+    } else if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'z' && !isTextField(ev.target)) {
       ev.preventDefault();
       this.state.undo();
     }
   }
+}
+
+// Text fields keep their own undo.
+function isTextField(t: EventTarget | null): boolean {
+  return t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement || (t instanceof HTMLElement && t.isContentEditable);
 }

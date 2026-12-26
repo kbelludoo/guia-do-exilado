@@ -1,6 +1,6 @@
 import { Injectable, signal } from '@angular/core';
 import { bridge } from '../../background/bridge';
-import { type StatContext, type StatHit, type StatIndex, addStatEntry, lookupStat, matchLine, tradeKey } from './stat-match';
+import { type LocalStat, type StatContext, type StatHit, type StatIndex, addStatEntry, linkLocals, lookupStat, matchLine, tradeKey } from './stat-match';
 
 // Downloaded by the main process and kept on disk for 12 h.
 interface RawStat {
@@ -51,19 +51,11 @@ export interface StaticEntry {
   group: string;
 }
 
-// Same for the item and the site.
-export function normalizeStat(text: string): { key: string; values: number[] } {
-  const values: number[] = [];
-  const t = text.replace(/[+-]?\d+(?:\.\d+)?/g, (m) => {
-    values.push(parseFloat(m));
-    return '#';
-  });
-  return { key: tradeKey(t), values };
-}
-
 @Injectable({ providedIn: 'root' })
 export class PriceDataService {
   readonly loaded = signal(false);
+  // The site's protection asked for a check before giving its lists.
+  readonly blocked = signal(false);
   private statByKey: StatIndex = new Map();
   private textById = new Map<string, string>();
   private staticByText = new Map<string, StaticEntry>();
@@ -85,8 +77,9 @@ export class PriceDataService {
 
   private async doLoad(): Promise<string | null> {
     const r = await bridge.price.data();
+    this.blocked.set(!r.ok && r.code === 'blocked');
     if (!r.ok) return r.error;
-    const locals: { type: string; base: string; id: string }[] = [];
+    const locals: LocalStat[] = [];
     for (const g of r.data.stats as RawStatGroup[]) {
       for (const e of g.entries) {
         const key = tradeKey(e.text);
@@ -96,17 +89,14 @@ export class PriceDataService {
         addStatEntry(m, g.id, { id: e.id, text: e.text }, this.localById);
         // "#% increased Attack Speed (Local)": the version found on weapons (and armour for defences); the global one is on other items.
         const local = / \(local\)$/i.exec(e.text);
-        if (local) locals.push({ type: g.id, base: tradeKey(e.text.slice(0, local.index)), id: e.id });
+        if (local) locals.push({ type: g.id, text: e.text.slice(0, local.index), id: e.id });
         if (e.option?.options?.length && e.text.includes('#')) {
           const [pre, post] = e.text.split('#');
           this.optionStats.push({ id: e.id, type: g.id, pre: pre.toLowerCase(), post: (post ?? '').toLowerCase(), options: new Map(e.option.options.map((o) => [o.text.toLowerCase().trim(), o.id])) });
         }
       }
     }
-    for (const l of locals) {
-      const global = this.statByKey.get(l.base)?.get(l.type);
-      if (global) this.localById.set(global.id, l.id);
-    }
+    linkLocals(this.statByKey, locals, this.localById);
     for (const g of r.data.items as RawItemGroup[]) {
       for (const e of g.entries ?? []) {
         if (e.type) this.baseTypes.add(e.type.toLowerCase());
@@ -189,6 +179,11 @@ export class PriceDataService {
         return { oils: [], map: {} };
       });
     return this.anointData;
+  }
+
+  // Ids of the exchange page; empty until load() finishes.
+  exchangeIds(): ReadonlySet<string> {
+    return new Set(this.staticById.keys());
   }
 
   currency(textOrId: string): StaticEntry | undefined {

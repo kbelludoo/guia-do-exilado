@@ -19,6 +19,8 @@ const CHALLENGE_TIMEOUT_MS = 180000;
 // Once the site's page is up, the build shows within a few seconds or it is not there.
 const LOADED_GRACE_MS = 8000;
 const POLL_MS = 500;
+// The Cloudflare check is still asked once after the time ran out, so the player gets the right message.
+const CHECK_MIN_MS = 500;
 const WINDOW_SIZE = { width: 1000, height: 760 };
 const SKIPPED_TYPES = new Set(['image', 'media', 'font']);
 
@@ -146,22 +148,31 @@ async function exec(state, js) {
   }
 }
 
+// A site that never answers keeps a script waiting forever: after `ms` it counts as no answer yet.
+function within(promise, ms) {
+  let timer = null;
+  const late = new Promise((resolve) => (timer = setTimeout(resolve, Math.max(0, ms), null)));
+  return Promise.race([promise, late]).finally(() => clearTimeout(timer));
+}
+
 // Repeats step() until it returns a value; the window appears while Cloudflare asks for a check (silent: gives up instead).
 async function until(state, step, silent = false) {
   let deadline = Date.now() + HIDDEN_TIMEOUT_MS;
+  // One answer may take all of it, past the shorter wait for a page that is already up.
+  let longest = deadline;
   for (;;) {
     if (state.closedByUser) fail('cancelled');
     if (state.failed) fail('network');
-    const value = await step();
+    const value = await within(step(), longest - Date.now());
     if (value != null) return value;
     if (state.loaded && !state.shown) {
       state.loadedAt ||= Date.now();
       deadline = Math.min(deadline, state.loadedAt + LOADED_GRACE_MS);
     }
-    if (!state.shown && (await exec(state, CHALLENGE_JS)) === true) {
+    if (!state.shown && (await within(exec(state, CHALLENGE_JS), Math.max(CHECK_MIN_MS, deadline - Date.now()))) === true) {
       if (silent) fail('blocked');
       state.shown = true;
-      deadline = Date.now() + CHALLENGE_TIMEOUT_MS;
+      longest = deadline = Date.now() + CHALLENGE_TIMEOUT_MS;
       state.win.center();
       state.win.show();
       state.win.focus();
@@ -254,4 +265,4 @@ async function pageCapture(siteKey, pageUrl, { stateJs, pick, capture, silent = 
   });
 }
 
-Object.assign(exports, { pageFetch, pageCapture, isPageContents });
+Object.assign(exports, { pageFetch, pageCapture, isPageContents, until });

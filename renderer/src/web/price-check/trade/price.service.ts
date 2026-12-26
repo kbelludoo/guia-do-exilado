@@ -1,11 +1,12 @@
 import { Injectable, computed, inject, signal } from '@angular/core';
-import { tradeSiteUrl, travelSpent } from '../../background/trade-site';
+import { TRADE_HOME, tradeSiteUrl, travelSpent } from '../../background/trade-site';
 import { bridge } from '../../background/bridge';
 import { ConfigService } from '../../background/config.service';
 import { I18n } from '../../i18n/i18n';
 import { PriceDataService } from './price-data.service';
 import { buildExchangeQuery, exchangeMinimum, exchangeSiteUrl } from './pathofexile-bulk';
 import { buildSearchQuery, searchSiteUrl, statIds } from './pathofexile-trade';
+import { siteErrorKey } from './site-error';
 import { type Listing, type PricePlan } from '../filters/interfaces';
 import type { BulkRow, ExchangeResult, FetchedItem, ListingRow, NinjaRef } from './price.models';
 import { DIV_FROM, PAGE_SIZE, fullDate, groupListings, needMorePages, normalizedPrice, sellerStatus, timeAgo, toListingRows } from './listing-rows';
@@ -41,6 +42,7 @@ export class PriceService {
 
   readonly league = signal('');
   readonly leagues = signal<{ id: string; text: string }[]>([]);
+  readonly leaguesError = signal('');
   readonly autoLeague = signal(false);
   readonly busy = signal(false);
   readonly error = signal<string | null>(null);
@@ -102,6 +104,7 @@ export class PriceService {
   async loadLeagues(): Promise<void> {
     const r = await bridge.price.leagues();
     if (r.ok) this.leagues.set(r.data.list);
+    this.leaguesError.set(r.ok ? '' : r.error);
   }
 
   pickLeague(id: string): void {
@@ -183,28 +186,40 @@ export class PriceService {
     const lg = this.league();
     const out = new Map<string, number>();
     for (const type of ['Runes', 'SoulCores']) {
-      const r = await bridge.price.ninja(lg, type);
-      if (!r.ok || !r.data) continue;
-      for (const l of Object.values(r.data.lines)) out.set(l.name.toLowerCase(), l.value);
+      try {
+        const r = await bridge.price.ninja(lg, type);
+        if (!r.ok || !r.data) continue;
+        for (const l of Object.values(r.data.lines)) out.set(l.name.toLowerCase(), l.value);
+      } catch {
+        // Optional extra: the check goes on without these prices.
+      }
     }
     return out;
   }
 
   async loadCatalystPrices(): Promise<Map<string, number>> {
     const out = new Map<string, number>();
-    const r = await bridge.price.ninja(this.league(), 'Breach');
-    if (r.ok && r.data) for (const [id, l] of Object.entries(r.data.lines)) out.set(id, l.value);
+    try {
+      const r = await bridge.price.ninja(this.league(), 'Breach');
+      if (r.ok && r.data) for (const [id, l] of Object.entries(r.data.lines)) out.set(id, l.value);
+    } catch {
+      // Optional extra: the catalyst list shows without prices.
+    }
     return out;
   }
 
   async loadOils(): Promise<void> {
     const lg = this.league();
     if (!lg) return;
-    const r = await bridge.price.ninja(lg, 'Delirium');
-    if (!r.ok || !r.data || lg !== this.league()) return;
-    const out: Record<string, number> = {};
-    for (const [id, l] of Object.entries(r.data.lines)) out[id] = l.value;
-    this.oilValues.set(out);
+    try {
+      const r = await bridge.price.ninja(lg, 'Delirium');
+      if (!r.ok || !r.data || lg !== this.league()) return;
+      const out: Record<string, number> = {};
+      for (const [id, l] of Object.entries(r.data.lines)) out[id] = l.value;
+      this.oilValues.set(out);
+    } catch {
+      // Optional extra: anoints show without oil prices.
+    }
   }
 
   toDiv(id: string, amount: number): number | null {
@@ -245,8 +260,10 @@ export class PriceService {
     return r.toLocaleString(this.i18n.lang() === 'en' ? 'en-US' : 'pt-BR');
   }
 
-  private fail(r: { error: string; retry?: number; code?: string }): void {
-    this.error.set(r.error);
+  // The site's own text stays in debug.log (written by the main process).
+  private fail(r: { error: string; retry?: number; status?: number; code?: string }): void {
+    const key = siteErrorKey(r);
+    this.error.set(key ? this.i18n.t(key) : r.error);
     this.retry.set(r.retry ?? 0);
     this.errorCode.set(r.code ?? '');
   }
@@ -260,8 +277,12 @@ export class PriceService {
   });
 
   // One message per click.
-  whisper(row: ListingRow): void {
-    if (row.whisper) bridge.price.whisper(row.whisper);
+  async whisper(row: ListingRow): Promise<void> {
+    if (!row.whisper) return;
+    const my = this.token;
+    this.travelMsg.set(null);
+    const sent = await bridge.price.whisper(row.whisper).catch(() => 'failed' as const);
+    if (my === this.token && sent !== 'sent') this.travelMsg.set({ ok: false, text: this.i18n.t('price.whisper.' + sent) });
   }
 
   readonly travelMsg = signal<{ ok: boolean; text: string } | null>(null);
@@ -270,6 +291,7 @@ export class PriceService {
   // One request per click, same as the site's "Travel to Hideout"; an expired token asks for a new search.
   async travel(row: ListingRow): Promise<void> {
     if (!row.hideoutToken || this.travelling()) return;
+    this.travelMsg.set(null);
     this.travelling.set(true);
     const my = this.token;
     const token = row.hideoutToken;
@@ -300,6 +322,13 @@ export class PriceService {
     return chips.some((c) => c.id === sel) ? sel : (chips[0]?.id ?? '');
   });
 
+  // The trade front page, for when nothing could be searched yet.
+  readonly siteHome = computed(() => tradeSiteUrl(TRADE_HOME, this.siteLang()));
+
+  private siteLang(): 'en' | 'pt' {
+    return this.cfg.config().ui?.gameNames === 'pt' ? 'pt' : 'en';
+  }
+
   readonly tradeUrl = computed(() => {
     const req = this.lastRequest();
     if (!req) return '';
@@ -310,7 +339,7 @@ export class PriceService {
       const have = this.bulkHave() || [this.core(), 'divine', 'exalted'].find((h) => h !== req.want)!;
       url = exchangeSiteUrl(this.league(), req.want, have, req.listing, req.minimum);
     }
-    return tradeSiteUrl(url, this.cfg.config().ui?.gameNames === 'pt' ? 'pt' : 'en');
+    return tradeSiteUrl(url, this.siteLang());
   });
 
   async run(plan: PricePlan, listing: Listing): Promise<void> {

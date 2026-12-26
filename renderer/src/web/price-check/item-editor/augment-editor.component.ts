@@ -23,7 +23,7 @@ export class AugmentEditorComponent {
   protected readonly augRows = computed(() => {
     const p = this.state.plan();
     if (!p?.augCategory) return [];
-    const n = Math.max(1, p.sockets.empty);
+    const n = Math.max(1, this.state.emptySockets());
     const q = this.state.augQuery().trim().toLowerCase();
     const kind = this.augKind();
     const rows: { name: string; icon: string; tier: string; text: string; id: string; value: number }[] = [];

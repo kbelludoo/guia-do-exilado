@@ -34,6 +34,16 @@ html.motion-off *::after {
   }
 }
 
+@keyframes ui-glow {
+  0%,
+  100% {
+    opacity: 0.2;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
 @keyframes ui-ping {
   0% {
     transform: scale(1);
@@ -103,6 +113,69 @@ html.motion-off *::after {
         box-shadow: inset 0 1px 0 rgba(255, 190, 130, 0.3), 0 0 0 3px rgba(201, 138, 82, 0.14), 0 0 26px rgba(227, 120, 50, 0.32);
       }
     }
+    &.visit {
+      color: var(--visit-text);
+      border-color: var(--visit-line);
+      background-image: linear-gradient(180deg, var(--visit-bg-2), var(--visit-bg));
+      &:hover:not(:disabled) {
+        color: #fff;
+        border-color: var(--visit);
+        box-shadow: inset 0 1px 0 rgba(255, 240, 220, 0.12), 0 0 0 3px rgba(127, 209, 139, 0.16), 0 6px 20px rgba(0, 0, 0, 0.4);
+      }
+    }
+    &.buy {
+      color: var(--buy);
+      border-color: var(--buy-line);
+      background-image: linear-gradient(180deg, var(--buy-bg-2), var(--buy-bg));
+      &:hover:not(:disabled) {
+        color: var(--buy-hi);
+        border-color: var(--buy);
+        box-shadow: inset 0 1px 0 rgba(255, 240, 220, 0.12), 0 0 0 3px rgba(241, 196, 83, 0.14), 0 6px 20px rgba(0, 0, 0, 0.4);
+      }
+    }
+    // Every refresh button: only the glow pulses, the text stays still.
+    &.renew {
+      position: relative;
+      isolation: isolate;
+      border-color: var(--renew-line);
+      background-color: var(--renew-bg);
+      color: var(--renew-text);
+      app-icon {
+        color: var(--renew);
+      }
+      &::after {
+        content: '';
+        position: absolute;
+        inset: -1px;
+        border-radius: inherit;
+        box-shadow: 0 0 0 1px rgba(124, 199, 255, 0.35), 0 0 14px 1px rgba(124, 199, 255, 0.3);
+        pointer-events: none;
+        animation: ui-glow 4.2s ease-in-out infinite;
+        animation-play-state: var(--loop-play, running);
+      }
+      &.old::after {
+        box-shadow: 0 0 0 1px rgba(124, 199, 255, 0.55), 0 0 22px 3px rgba(124, 199, 255, 0.55);
+        animation-duration: 2.8s;
+      }
+      // Repeated in a list: no glow.
+      &.quiet::after {
+        content: none;
+      }
+      &:hover:not(:disabled) {
+        border-color: var(--renew);
+        color: #fff;
+      }
+      &:disabled::after {
+        animation: none;
+        opacity: 0;
+      }
+      @media (prefers-reduced-motion: reduce) {
+        &:not(:disabled)::after {
+          animation: none;
+          opacity: 0.6;
+        }
+      }
+    }
     &.ghost {
       background-image: none;
       border-color: transparent;
@@ -132,10 +205,16 @@ html.motion-off *::after {
     &:active {
       transform: scale(0.94);
     }
+    &.renew {
+      color: var(--renew);
+    }
   }
 
   .link-btn {
     transition: color var(--dur-fast);
+    &.buy {
+      color: var(--buy);
+    }
   }
 
   .card {
@@ -206,14 +285,14 @@ html.motion-off *::after {
   }
 }
 
-// Sliding indicator (default: a line of light with a diamond on the container's bottom edge).
+// Sliding indicator (default: a line of light with a diamond under the active tab, also when the tabs wrap).
 .slide-ind {
   position: absolute;
   left: 0;
-  bottom: -1px;
+  top: 0;
   height: 2px;
   width: var(--ind-w, 0);
-  transform: translateX(var(--ind-x, 0));
+  transform: translate(var(--ind-x, 0), calc(var(--ind-y, 0px) + var(--ind-h, 0px) - 1px));
   background: var(--copper-2);
   box-shadow: 0 0 12px var(--ember), 0 0 2px #fff3e2;
   pointer-events: none;
@@ -243,8 +322,6 @@ html.motion-off *::after {
 
 // Vertical variant: a glowing card behind the active row (the list's rows sit above it with z-index 1).
 .slide-ind--y {
-  top: 0;
-  bottom: auto;
   width: var(--ind-w, 0);
   height: var(--ind-h, 0);
   transform: translate(var(--ind-x, 0), var(--ind-y, 0));

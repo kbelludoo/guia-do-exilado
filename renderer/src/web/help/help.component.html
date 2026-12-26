@@ -1,176 +1,58 @@
-<ng-template #rich let-text>
-  @for (s of segs(text); track $index) {
-    @switch (s.kind) {
-      @case ('b') {
-        <b>{{ s.t }}</b>
-      }
-      @case ('key') {
-        <kbd>{{ s.t }}</kbd>
-      }
-      @case ('hk') {
-        @let k = key(s.t);
-        <kbd [class.off]="!k.on">{{ k.text }}</kbd>
-      }
-      @default {
-        <span>{{ s.t }}</span>
-      }
-    }
-  }
-</ng-template>
-
-<ng-template #body let-s>
-  @for (b of s.blocks; track $index) {
-    @switch (b.t) {
-      @case ('h') {
-        <h2 class="sub">{{ b.text }}</h2>
-      }
-      @case ('p') {
-        <p class="para"><ng-container *ngTemplateOutlet="rich; context: { $implicit: b.text }" /></p>
-      }
-      @case ('steps') {
-        <ol class="steps">
-          @for (it of b.items; track $index) {
-            <li><span class="num">{{ $index + 1 }}</span><p><ng-container *ngTemplateOutlet="rich; context: { $implicit: it }" /></p></li>
-          }
-        </ol>
-      }
-      @case ('list') {
-        <ul class="list">
-          @for (it of b.items; track $index) {
-            <li><ng-container *ngTemplateOutlet="rich; context: { $implicit: it }" /></li>
-          }
-        </ul>
-      }
-      @case ('tip') {
-        <p class="tip" [class.warn]="b.kind === 'warn'">
-          <app-icon [name]="b.kind === 'warn' ? 'bell' : 'info'" [size]="18" />
-          <span><ng-container *ngTemplateOutlet="rich; context: { $implicit: b.text }" /></span>
-        </p>
-      }
-      @case ('keys') {
-        <div class="keys">
-          @for (r of b.rows; track $index) {
-            <div class="krow">
-              @if (r.hk) {
-                @let k = key(r.hk);
-                <kbd [class.off]="!k.on">{{ k.text }}</kbd>
-              } @else {
-                <kbd>{{ r.key }}</kbd>
-              }
-              <span><ng-container *ngTemplateOutlet="rich; context: { $implicit: r.text }" /></span>
-            </div>
-          }
-        </div>
-      }
-      @case ('faq') {
-        <div class="faq">
-          @for (f of b.items; track $index) {
-            <details>
-              <summary>{{ f.q }}</summary>
-              <p><ng-container *ngTemplateOutlet="rich; context: { $implicit: f.a }" /></p>
-            </details>
-          }
-        </div>
-      }
-      @case ('demo') {
-        <figure class="demo">
-          <span class="demo-tag">{{ 'help.demo.example' | t }}</span>
-          <app-help-demo [demo]="b.demo" />
-          <figcaption>{{ b.caption }}</figcaption>
-        </figure>
-      }
-      @case ('goto') {
-        <button class="goto" type="button" (click)="go(b.route)">{{ b.label }} <i>→</i></button>
-      }
-      @case ('support') {
-        <div class="support">
-          <button class="link" type="button" (click)="url('discord')"><app-icon name="chat" [size]="18" /><span><b>{{ 'help.discord' | t }}</b><small>{{ 'help.discord.d' | t }}</small></span><i>↗</i></button>
-          <button class="link" type="button" (click)="url('discord')"><app-icon name="bell" [size]="18" /><span><b>{{ 'help.bug' | t }}</b><small>{{ 'help.bug.d' | t }}</small></span><i>↗</i></button>
-          <button class="link" type="button" (click)="url('discord')"><app-icon name="spark" [size]="18" /><span><b>{{ 'help.idea' | t }}</b><small>{{ 'help.idea.d' | t }}</small></span><i>↗</i></button>
-          <button class="link" type="button" (click)="url('docs')"><app-icon name="book" [size]="18" /><span><b>{{ 'help.docs' | t }}</b></span><i>↗</i></button>
-        </div>
-      }
-    }
-  }
-</ng-template>
-
-<div class="help-page">
-  <header class="head">
-    <h1 class="sr-only">{{ 'nav.help' | t }}</h1>
-    <nav class="tabs" [attr.aria-label]="'nav.help' | t" appSlideInd=".on">
-      @for (t of tabs; track t) {
-        <button type="button" [class.on]="!searching() && tab() === t" [attr.aria-current]="!searching() && tab() === t ? 'page' : null" (click)="setTab(t)">{{ 'help.tab.' + t | t }}</button>
-      }
-    </nav>
-    <div class="head-right">
-      <app-help-status (fix)="statusFix($event)" />
-      <input class="head-search" type="search" [value]="query()" (input)="query.set($any($event.target).value)" [placeholder]="'help.page.search' | t" [attr.aria-label]="'help.page.search' | t" />
+@let target = nav.target();
+<div class="help-page" tabindex="-1">
+  <h1 class="sr-only">{{ 'nav.help' | t }}</h1>
+  <header>
+    <div class="search">
+      <app-icon name="search" [size]="20" />
+      <input type="search" maxlength="80" [value]="nav.query()" (input)="nav.query.set($any($event.target).value)" [placeholder]="'help.home.title' | t" [attr.aria-label]="'help.home.title' | t" />
     </div>
+    <app-help-status />
   </header>
 
+  @if (searching() || target.view !== 'home') {
+    <div class="where">
+      <button type="button" class="btn small" (click)="nav.home()">← {{ 'nav.help' | t }}</button>
+      @if (!searching() && target.view === 'topic') {
+        @let door = listOf(target.id);
+        <button type="button" class="btn small" (click)="nav.list(door)">← {{ 'help.' + door | t }}</button>
+      }
+    </div>
+  }
+
   @if (searching()) {
-    <div class="hits">
+    <div class="card hits">
       @for (h of hits(); track $index) {
-        <button class="hit" type="button" (click)="openHit(h)">
+        <button type="button" (click)="openHit(h)">
           <app-icon [name]="h.icon" [size]="20" />
           <span>
             <b>{{ h.title }}</b>
             <small>{{ h.snippet }}</small>
           </span>
-          <i>→</i>
+          <i aria-hidden="true">›</i>
         </button>
       } @empty {
-        <p class="empty">{{ 'help.page.noResults' | t: { q: query() } }}</p>
+        <p>{{ 'help.page.noResults' | t: { q: nav.query() } }}</p>
       }
     </div>
   } @else {
-    @switch (tab()) {
-      @case ('inicio') {
-        <app-help-start />
+    @switch (target.view) {
+      @case ('keys') {
+        <app-help-keys />
       }
-      @case ('telas') {
-        @if (section(); as s) {
-          <button type="button" class="back" (click)="setTab('telas')">← {{ 'help.tab.telas' | t }}</button>
-          <h2 class="title"><app-icon [name]="s.icon" [size]="24" /> {{ s.title }}</h2>
-          <p class="intro">{{ s.intro }}</p>
-          <ng-container *ngTemplateOutlet="body; context: { $implicit: s }" />
-          <nav class="pager">
-            @if (prev(); as p) {
-              <button type="button" (click)="openSection(p.id)"><small>{{ 'help.page.prev' | t }}</small><b>← {{ p.title }}</b></button>
-            } @else {
-              <span></span>
-            }
-            @if (next(); as n) {
-              <button type="button" class="next" (click)="openSection(n.id)"><small>{{ 'help.page.next' | t }}</small><b>{{ n.title }} →</b></button>
-            }
-          </nav>
-        } @else {
-          <div class="screens">
-            @for (s of screens(); track s.id) {
-              <button type="button" class="screen" (click)="openSection(s.id)">
-                <app-icon [name]="s.icon" [size]="26" />
-                <b>{{ s.title }}</b>
-                <small>{{ s.short }}</small>
-              </button>
-            }
-          </div>
-        }
+      @case ('app') {
+        <app-help-list kind="app" [sections]="sections()" />
       }
-      @case ('problemas') {
-        <app-help-fix [(flow)]="fixFlow" (openTab)="fromFix($event)" />
-        @if (faq(); as f) {
-          <h2 class="title more">{{ 'help.fix.more' | t }}</h2>
-          <ng-container *ngTemplateOutlet="body; context: { $implicit: f }" />
-        }
+      @case ('game') {
+        <app-help-list kind="game" [sections]="sections()" />
       }
-      @case ('contato') {
-        <div class="support">
-          <button class="link" type="button" (click)="url('discord')"><app-icon name="chat" [size]="18" /><span><b>{{ 'help.discord' | t }}</b><small>{{ 'help.discord.d' | t }}</small></span><i>↗</i></button>
-          <button class="link" type="button" (click)="url('discord')"><app-icon name="bell" [size]="18" /><span><b>{{ 'help.bug' | t }}</b><small>{{ 'help.bug.d' | t }}</small></span><i>↗</i></button>
-          <button class="link" type="button" (click)="url('discord')"><app-icon name="spark" [size]="18" /><span><b>{{ 'help.idea' | t }}</b><small>{{ 'help.idea.d' | t }}</small></span><i>↗</i></button>
-          <button class="link" type="button" (click)="copyInfo()"><app-icon [name]="copied() === 'ok' ? 'check' : 'copy'" [size]="18" /><span><b>{{ (copied() === 'ok' ? 'help.info.copied' : copied() === 'fail' ? 'help.info.copyFail' : 'help.info.copy') | t }}</b><small>{{ 'help.info.copy.d' | t }}</small></span></button>
-        </div>
-        <p class="contact-note">{{ 'help.contact.log' | t }}</p>
+      @case ('topic') {
+        <app-help-topic [id]="target.id" [sections]="sections()" />
+      }
+      @case ('fix') {
+        <app-help-fix />
+      }
+      @default {
+        <app-help-home />
       }
     }
   }

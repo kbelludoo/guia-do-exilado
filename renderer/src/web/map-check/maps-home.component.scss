@@ -1,0 +1,172 @@
+@use '../stash-search/rx-scroll' as rx;
+
+:host {
+  display: block;
+  height: 100%;
+  min-height: 24rem;
+  box-sizing: border-box;
+  padding: 16px var(--page-x);
+  container: rx-create / inline-size;
+}
+
+// Grows with the list up to the window; then only the lists scroll and the buttons stay in view.
+.box {
+  max-height: 100%;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: linear-gradient(180deg, rgba(43, 38, 33, 0.6), rgba(30, 27, 23, 0.5));
+  overflow: hidden auto;
+}
+
+.hd {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 12px 22px;
+  border-bottom: 1px solid var(--line);
+}
+.medal {
+  --pic: 2.3rem;
+  width: 3.2rem;
+  height: 3.2rem;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(201, 138, 82, 0.32), transparent 75%), #171310;
+  box-shadow:
+    0 0 0 1.5px var(--copper-dim),
+    0 0 0 4px #272220;
+}
+.ttl {
+  flex: 1;
+  min-width: 0;
+  h3 {
+    margin: 0;
+    font: 600 var(--fs-lg) / 1.1 var(--font-title);
+    color: var(--title);
+  }
+  p {
+    margin: 5px 0 0;
+    color: var(--muted);
+    font-size: var(--fs-sm);
+  }
+}
+.edit {
+  flex: none;
+  height: 2.5rem;
+  font-weight: 600;
+}
+
+.halves {
+  flex: 0 1 auto;
+  min-height: 10rem;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+}
+.half {
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  & + & {
+    border-left: 1px solid var(--line);
+  }
+}
+.gh {
+  flex: none;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  min-height: 2.4rem;
+  padding: 16px 22px 4px;
+  h4 {
+    flex: 1;
+    margin: 0;
+    font: 600 var(--fs-lg) / 1.1 var(--font-title);
+    color: var(--kind);
+    white-space: nowrap;
+  }
+}
+.prof {
+  max-width: 14rem;
+}
+.seg2 {
+  display: flex;
+  gap: 3px;
+  padding: 3px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: #171513;
+  button {
+    border: 0;
+    background: none;
+    padding: 4px 10px;
+    border-radius: 6px;
+    color: var(--muted);
+    font-weight: 600;
+    font-size: var(--fs-xs);
+    white-space: nowrap;
+    cursor: pointer;
+    &:hover {
+      color: var(--text);
+    }
+    &.on {
+      background: rgba(201, 138, 82, 0.2);
+      color: #fff0dd;
+    }
+  }
+}
+
+.lines {
+  flex: 0 1 auto;
+  min-height: 0;
+  padding: 8px 14px 18px 22px;
+  @include rx.column;
+  &:hover,
+  &:focus-within {
+    @include rx.thumb-visible;
+  }
+  ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    columns: 19rem;
+    column-gap: 24px;
+  }
+  li {
+    display: flex;
+    gap: 10px;
+    padding: 6px 0;
+    break-inside: avoid;
+    color: var(--text);
+    font-size: var(--fs-md);
+    line-height: 1.3;
+  }
+  .none {
+    color: var(--muted);
+    font-size: var(--fs-sm);
+  }
+}
+
+.ft {
+  --field-h: 2.5rem;
+  --action-w: 9rem;
+  --cur-w: 9.5rem;
+  flex: none;
+  display: flex;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 14px 22px 18px;
+  border-top: 1px solid var(--line);
+}
+.acts {
+  flex: 0 1 auto;
+  margin-left: auto;
+}
+.wide {
+  flex: 1 0 100%;
+}

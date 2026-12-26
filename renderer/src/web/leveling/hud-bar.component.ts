@@ -4,7 +4,7 @@ import { IconComponent } from '../ui/icon.component';
 import { GuideTextComponent, RewardLineComponent } from '../ui/guide-text.component';
 import type { HudSnapshot } from '../background/models';
 import { HudBonusComponent } from './hud-bonus.component';
-import { hudKindIcon, hudTitleParts } from './hud-text';
+import { hudTitleParts } from './hud-text';
 
 export type HudCommand = 'prev' | 'next' | 'openRoute' | 'close';
 
@@ -30,5 +30,4 @@ export class HudBarComponent {
   );
 
   protected readonly titleParts = hudTitleParts;
-  protected readonly kindIcon = hudKindIcon;
 }

@@ -1,159 +1,87 @@
-<section class="card stock">
-  <header class="c-head">
-    <h2><app-icon name="drop" [size]="20" [stroke]="1.8" /> {{ 'anoints.stockTitle' | t }}</h2>
-    <span class="count">{{ 'anoints.total' | t: { n: total() } }}</span>
-    <button class="btn small danger" (click)="reset()" [disabled]="!total()">
-      <app-icon name="reset" [size]="15" /> {{ (confirmReset() ? 'anoints.resetConfirm' : 'anoints.reset') | t }}
-    </button>
-  </header>
-  <p class="muted">{{ 'anoints.stockHint' | t: { key: omnikey() } }}</p>
-
-  <div class="emotions">
-    @for (e of emotions; track e) {
-      <div class="emo" [class.has]="stock()[e] > 0">
-        <div class="emo-top">
-          @if (emotionIcon(e)) {
-            <img [src]="emotionIcon(e)" alt="" width="34" height="34" loading="lazy" />
-          }
-          <span class="emo-name" [title]="emotionName(e)">{{ emotionName(e) }}</span>
-        </div>
-        <div class="emo-count">
-          <button class="step" (click)="step(e, -1)" [disabled]="!stock()[e]" [attr.aria-label]="'anoints.less' | t: { name: emotionName(e) }"><app-icon name="minus" [size]="14" /></button>
-          <input
-            type="number"
-            min="0"
-            [ngModel]="stock()[e]"
-            (ngModelChange)="setCount(e, $event)"
-            (wheel)="wheel($event, e)"
-            [attr.aria-label]="emotionName(e)"
-          />
-          <button class="step" (click)="step(e, 1)" [attr.aria-label]="'anoints.more' | t: { name: emotionName(e) }"><app-icon name="plus" [size]="14" /></button>
-        </div>
-      </div>
-    }
-  </div>
-
-  <div class="options">
-    <label class="switch">
-      <input type="checkbox" [checked]="reforge()" (change)="toggleReforge($any($event.target).checked)" />
-      <span>
-        <b>{{ 'anoints.reforge' | t }}</b>
-        <small>{{ 'anoints.reforgeHint' | t }}</small>
-      </span>
-    </label>
-    <div class="sort" role="group" [attr.aria-label]="'anoints.sort' | t">
-      <span class="lbl">{{ 'anoints.sort' | t }}</span>
-      <button class="seg" [class.on]="!sortDesc()" (click)="setSort(false)">{{ 'anoints.sortAsc' | t }}</button>
-      <button class="seg" [class.on]="sortDesc()" (click)="setSort(true)">{{ 'anoints.sortDesc' | t }}</button>
-    </div>
-  </div>
-</section>
-
-<section class="card results">
+<section class="card list">
   @if (loading()) {
-    <p class="muted">{{ 'anoints.loading' | t }}</p>
+    <p class="wait-line">{{ 'anoints.loading' | t }}</p>
   } @else if (error()) {
     <p class="empty"><app-icon name="info" [size]="18" /> {{ error() }}</p>
   } @else {
-    <header class="c-head">
-      <h2><app-icon name="spark" [size]="20" [stroke]="1.8" /> {{ 'anoints.resultsTitle' | t }}</h2>
-      <span class="count">{{ 'anoints.resultsCount' | t: { n: results().length, all: affordable().length } }}</span>
+    <div class="top">
+      <label class="search">
+        <app-icon name="search" [size]="16" />
+        <input type="search" [placeholder]="'anoints.searchPh' | t" [ngModel]="search()" (ngModelChange)="setSearch($event)" />
+      </label>
+      <span class="count">{{ 'anoints.count' | t: { n: results().length } }}</span>
+      <app-select [compact]="true" [sort]="false" [label]="'anoints.sort' | t" [options]="sortOptions()" [value]="sortDesc() ? 'desc' : 'asc'" (valueChange)="setSort($event === 'desc')" />
+    </div>
+
+    <app-anoint-words [chips]="chips()" [picks]="picks()" (picksChange)="setPicks($event)" />
+
+    <div class="legend">
+      <span>{{ 'rxb.legend.1' | t }} <b class="want">✓ {{ 'rxb.want' | t }}</b></span>
+      <span>{{ 'rxb.legend.2' | t }} <b class="avoid">✕ {{ 'rxb.avoid' | t }}</b></span>
+      <span>{{ 'rxb.legend.3' | t }}</span>
+      @if (picks().want.length || picks().avoid.length) {
+        <button class="link-btn" (click)="setPicks({ want: [], avoid: [] })">{{ 'anoints.clearKeywords' | t }}</button>
+      }
+      <span class="gap"></span>
       @if (hidden().size) {
         <button class="link-btn" (click)="unhideAll()">{{ 'anoints.unhide' | t: { n: hidden().size } }}</button>
       }
-    </header>
+      @if (picks().want.length > 1) {
+        <span>{{ 'rxb.need' | t }}</span>
+        <div class="seg2" role="group" [attr.aria-label]="'rxb.need' | t">
+          <button [class.on]="needAll()" [attr.aria-pressed]="needAll()" (click)="setNeedAll(true)">{{ 'rxb.need.all' | t }}</button>
+          <button [class.on]="!needAll()" [attr.aria-pressed]="!needAll()" (click)="setNeedAll(false)">{{ 'rxb.need.any' | t }}</button>
+        </div>
+      }
+    </div>
 
-    @if (preview()) {
-      <p class="note">{{ 'anoints.preview' | t }}</p>
-    }
+    <p class="note"><app-icon name="info" [size]="16" /> {{ 'anoints.order' | t }}</p>
     @if (namesPt()) {
       <p class="note">{{ 'anoints.namesEnglish' | t }}</p>
     }
 
-    @if (!total()) {
-      <p class="empty">{{ 'anoints.noStock' | t }}</p>
-    } @else if (!affordable().length) {
-      <p class="empty">{{ (reforge() ? 'anoints.noneAffordable' : 'anoints.noneTryReforge') | t }}</p>
+    @if (!results().length) {
+      <p class="empty">{{ 'anoints.noMatch' | t }}</p>
     } @else {
-      <input class="search" type="search" [placeholder]="'anoints.searchPh' | t" [ngModel]="search()" (ngModelChange)="setSearch($event)" />
-
-      <div class="keywords">
-        <div class="kw-head">
-          <span class="lbl">{{ 'anoints.keywords' | t }}</span>
-          <div class="modes" role="group" [attr.aria-label]="'anoints.clickAdds' | t">
-            <span class="lbl">{{ 'anoints.clickAdds' | t }}</span>
-            <button class="seg must" [class.on]="mode() === 'must'" (click)="mode.set('must')">{{ 'anoints.mode.must' | t }}</button>
-            <button class="seg any" [class.on]="mode() === 'any'" (click)="mode.set('any')">{{ 'anoints.mode.any' | t }}</button>
-            <button class="seg exclude" [class.on]="mode() === 'exclude'" (click)="mode.set('exclude')">{{ 'anoints.mode.exclude' | t }}</button>
-          </div>
-          @if (anyChosen()) {
-            <button class="link-btn" (click)="clearChips()">{{ 'anoints.clearKeywords' | t }}</button>
-          }
-        </div>
-
-        @if (anyChosen()) {
-          <div class="chosen">
-            @for (g of chosenGroups(); track g.kind) {
-              <div class="chosen-row">
-                <span class="lbl">{{ 'anoints.group.' + g.kind | t }}</span>
-                @for (w of g.words; track w) {
-                  <button class="kw" [class]="g.kind" (click)="removeChip(g.kind, w)" [title]="'anoints.removeKeyword' | t">{{ w }} <span aria-hidden="true">×</span></button>
-                }
-              </div>
-            }
-          </div>
+      <ul class="rows" #rows>
+        @for (a of visible(); track a.id) {
+          <li>
+            <span class="pic">
+              @if (picture(a); as src) {
+                <img [src]="src" alt="" loading="lazy" (error)="noPicture(src)" />
+              } @else {
+                <app-icon name="drop" [size]="22" />
+              }
+            </span>
+            <div class="body">
+              <b>{{ a.name }}</b>
+              @for (s of a.stats; track $index) {
+                <span>{{ s }}</span>
+              }
+            </div>
+            <ol class="recipe">
+              @for (e of a.recipe; track $index) {
+                <li [title]="emotionName(e)">
+                  <i>{{ $index + 1 }}</i>
+                  @if (emotionIcon(e)) {
+                    <img [src]="emotionIcon(e)" alt="" width="32" height="32" loading="lazy" />
+                  }
+                  <span>{{ emotionShort(e) }}</span>
+                </li>
+              }
+            </ol>
+            <button class="btn small go" (click)="searchInGame(a)" [title]="'anoints.clickTitle' | t" [attr.aria-label]="('anoints.search' | t) + ': ' + a.name">
+              <app-icon name="search" [size]="15" /> <span>{{ 'anoints.search' | t }}</span>
+            </button>
+            <button class="icon-btn" (click)="hide(a.id, $event)" [title]="'anoints.hide' | t" [attr.aria-label]="('anoints.hide' | t) + ': ' + a.name">
+              <app-icon name="eyeOff" [size]="16" />
+            </button>
+          </li>
         }
-
-        <div class="kw-list">
-          @for (c of chipsShown(); track c.word) {
-            <button class="kw" (click)="pickChip(c.word, $event)" (contextmenu)="pickChip(c.word, $event)">{{ c.word }} <small>{{ c.count }}</small></button>
-          }
-          @if (chips().length > chipsShown().length) {
-            <button class="link-btn" (click)="allChips.set(true)">{{ 'anoints.moreKeywords' | t: { n: chips().length - chipsShown().length } }}</button>
-          }
-        </div>
-        <p class="hint">{{ 'anoints.keywordsHint' | t }}</p>
-      </div>
-
-      @if (!results().length) {
-        <p class="empty">{{ 'anoints.noMatch' | t }}</p>
-      } @else {
-        <p class="hint">{{ 'anoints.clickHint' | t }}</p>
-        <ul class="list">
-          @for (r of visible(); track r.anoint.id) {
-            <li>
-              <button class="row" (click)="searchInGame(r)" [title]="'anoints.clickTitle' | t">
-                <span class="recipe">
-                  @for (e of r.anoint.recipe; track $index) {
-                    @if (emotionIcon(e)) {
-                      <img [src]="emotionIcon(e)" [alt]="emotionName(e)" [title]="emotionName(e)" width="26" height="26" loading="lazy" />
-                    } @else {
-                      <span class="emo-dot" [title]="emotionName(e)">{{ emotionName(e) }}</span>
-                    }
-                  }
-                </span>
-                <span class="body">
-                  <span class="name">
-                    {{ r.anoint.name }}
-                    @if (r.reforges) {
-                      <span class="chip reforges">{{ reforgeText(r.reforges) }}</span>
-                    }
-                  </span>
-                  @for (s of r.anoint.stats; track $index) {
-                    <span class="stat">{{ s }}</span>
-                  }
-                </span>
-              </button>
-              <button class="icon-btn hide" (click)="hide(r.anoint.id, $event)" [title]="'anoints.hide' | t" [attr.aria-label]="'anoints.hide' | t">
-                <app-icon name="minus" [size]="16" />
-              </button>
-            </li>
-          }
-        </ul>
         @if (results().length > visible().length) {
-          <button class="btn small more" (click)="more()">{{ 'anoints.showMore' | t: { n: results().length - visible().length } }}</button>
+          <li class="more"><button class="btn small" (click)="more()">{{ 'anoints.showMore' | t: { n: results().length - visible().length } }}</button></li>
         }
-      }
+      </ul>
     }
   }
 </section>

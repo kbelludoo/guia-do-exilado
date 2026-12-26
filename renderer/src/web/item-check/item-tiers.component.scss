@@ -1,0 +1,55 @@
+@use '../ui/mod-row' as mod;
+
+:host {
+  display: block;
+}
+
+.tiers {
+  margin-top: 10px;
+}
+
+.ln {
+  @include mod.kinds;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 29px;
+  padding: 3px 4px 3px 9px;
+  border-left: 3px solid var(--c);
+  border-bottom: 1px solid rgba(255, 235, 210, 0.055);
+  &:last-child {
+    border-bottom: 0;
+  }
+}
+
+.rx {
+  position: relative;
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: 15px;
+  line-height: 19px;
+}
+
+.tx {
+  min-width: 0;
+  white-space: pre-line;
+  b {
+    color: #fff3dc;
+    font-weight: 700;
+  }
+}
+
+.tier {
+  @include mod.tier;
+}
+
+.roll {
+  @include mod.roll;
+}
+
+.ki {
+  @include mod.kind-icon;
+}

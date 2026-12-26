@@ -34,6 +34,12 @@ function createItemWindow() {
   shared.itemWin.loadURL(overlays.overlayUrl('item', 'item'));
   shared.itemWin.webContents.on('did-finish-load', () => applyZoom(shared.itemWin));
   shared.itemWin.on('closed', () => (shared.itemWin = null));
+  // Same as the price card: a crashed page would keep its ready flag and never show again.
+  shared.itemWin.webContents.on('render-process-gone', (_e, details) => {
+    dlog('item info: janela travou, será recriada', { motivo: String(details?.reason || '') });
+    itemState.visible = false;
+    if (shared.itemWin && !shared.itemWin.isDestroyed()) shared.itemWin.destroy();
+  });
 }
 
 // Long URLs go through a local redirect page.
@@ -118,12 +124,7 @@ function hideItem() {
 }
 
 function registerItemIpc() {
-  ipcMain.on('item:size', (_e, height, isMap) => {
-    const map = isMap === true;
-    if (map !== !!shared.itemMap) {
-      shared.itemMap = map;
-      applyZoom(shared.itemWin);
-    }
+  ipcMain.on('item:size', (_e, height) => {
     itemState.height = Math.max(60, Math.min(1600, Math.round((Number(height) || 300) * itemZoom())));
     if (itemState.visible) placeItemWindow();
   });

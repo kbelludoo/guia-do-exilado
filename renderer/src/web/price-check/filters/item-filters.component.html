@@ -1,24 +1,18 @@
 @if (state.plan(); as p) {
-  @if (p.reason) {
-    <p class="note">{{ p.reason | t: { cls: p.reasonArg ?? '?' } }}</p>
-  }
-  <div class="fgrid">
-    @let catName = (p.unique ? p.unique.name : p.canToggleBase ? (p.filters.byBase ? p.baseType : p.categoryLabel) : p.fixedLabel) | game;
+  <app-item-title>
+    @let catName = (p.unique ? p.unique.type || p.fixedLabel : p.canToggleBase ? (p.filters.byBase ? p.baseType : p.categoryLabel) : p.fixedLabel) | game;
     @if (p.canToggleBase) {
-      <button class="fc" (click)="state.setFilter('byBase', !p.filters.byBase)" [title]="'price.catHint' | t">
+      <button class="fc" (click)="state.setFilter('byBase', !p.filters.byBase)" [title]="catName + ' · ' + ('price.catHint' | t)">
         <span class="fl">{{ (p.filters.byBase ? 'price.baseLabel' : 'price.category') | t }}:</span>
         <span class="fv">{{ catName }}</span>
       </button>
     } @else {
-      <!-- Unique: its name, like the game shows it; the base goes in the hover text. -->
-      <span class="fc static" [title]="p.unique ? (p.unique.type | game) : catName">
-        @if (!p.unique) {
-          <span class="fl">{{ (p.filters.byBase ? 'price.baseLabel' : 'price.category') | t }}:</span>
-        }
-        <span class="fv" [class.uname]="!!p.unique">{{ catName }}</span>
+      <span class="fc static" [title]="catName">
+        <span class="fl">{{ (p.unique || p.filters.byBase ? 'price.baseLabel' : 'price.category') | t }}:</span>
+        <span class="fv">{{ catName }}</span>
       </span>
     }
-    @if (p.mode === 'search' && !p.gem) {
+    @if (!p.gem) {
       @let rar = rarityShown(p);
       @if (p.unique || rar === 'unique') {
         <span class="fc rar static r-unique">{{ 'price.rarityChip.unique' | t }}</span>
@@ -26,69 +20,71 @@
         <button class="fc rar" [class]="'r-' + rar" (click)="cycleRarity(rar)" [title]="'price.rarityHint' | t">{{ 'price.rarityChip.' + rar | t }}</button>
       }
     }
-    @for (c of numChips(); track c.key) {
-      @let nf = p.filters[c.key];
-      <div class="fr" [class.off]="!nf.enabled">
-        <span class="fl tg-l" (click)="toggleNum(c.key)" [title]="(c.label | t) + (c.maxOnly ? ' ≤' : '')">{{ c.label | t }}{{ c.maxOnly ? ' ≤' : '' }}</span>
-        <span class="fn">
-          @if (!c.maxOnly) {
-            <app-num [inline]="true" [value]="nf.min" [hint]="'price.numHint' | t" [placeholder]="'price.min' | t" (valueChange)="setNum(c.key, { min: $event })" />
-          }
-          @if (c.max || c.maxOnly) {
-            <app-num [inline]="true" [value]="nf.max" [hint]="'price.numHint' | t" [placeholder]="'price.max' | t" (valueChange)="setNum(c.key, { max: $event })" />
-          }
-        </span>
+    @if (hasFlags()) {
+      <div class="flags">
+        @if (p.foilItem) {
+          <button class="cp" [class.on]="p.filters.foil === 'yes'" [class.red]="p.filters.foil === 'yes'" (click)="cycleFlag('foil')" [title]="'price.flagHint' | t">
+            {{ 'price.foil.' + p.filters.foil | t }}
+          </button>
+        }
+        @if (!p.isWaystone) {
+          @let cl = (p.filters.corrupted === 'yes' ? 'price.corrupted' : p.filters.corrupted === 'no' ? 'price.clean' : 'price.corruptedAny') | t;
+          <button class="fi" [class]="'s-' + p.filters.corrupted" (click)="cycleCorrupted()" [title]="cl + ' · ' + ('price.corrHint' | t)" [attr.aria-label]="cl">
+            @if (icon('Vaal Orb'); as v) {
+              <img [src]="v" alt="" />
+            } @else {
+              {{ cl }}
+            }
+          </button>
+        }
+        @if (showFlags()) {
+          @let ml = 'price.mirrored.' + p.filters.mirrored | t;
+          <button class="fi" [class]="'s-' + p.filters.mirrored" (click)="cycleFlag('mirrored')" [title]="ml + ' · ' + ('price.flagHint' | t)" [attr.aria-label]="ml">
+            @if (icon('Mirror of Kalandra'); as v) {
+              <img [src]="v" alt="" />
+            } @else {
+              {{ ml }}
+            }
+          </button>
+          @let sl = 'price.sanctified.' + p.filters.sanctified | t;
+          <button class="fi" [class]="'s-' + p.filters.sanctified" (click)="cycleFlag('sanctified')" [title]="sl + ' · ' + ('price.flagHint' | t)" [attr.aria-label]="sl">
+            @if (icon('Omen of Sanctification'); as v) {
+              <img [src]="v" alt="" />
+            } @else {
+              {{ sl }}
+            }
+          </button>
+        }
       </div>
     }
-    @if (p.canBase) {
-      <button class="fr fb" [class.on]="p.preset === 'base'" (click)="togglePreset()" [title]="'price.presetBaseHint' | t">
-        <span class="fl">{{ 'price.presetLabel' | t }}</span>
-        <span class="fv">{{ (p.preset === 'base' ? 'price.presetBase' : 'price.presetMods') | t }}</span>
-      </button>
-    }
-    @if (hasFlags()) {
-      <ng-container [ngTemplateOutlet]="flags" />
-    }
-  </div>
-
-  <!-- Flags close the block, always in the right-hand column. -->
-  <ng-template #flags>
-    <div class="flags">
-      @if (p.foilItem) {
-        <button class="cp" [class.on]="p.filters.foil === 'yes'" [class.red]="p.filters.foil === 'yes'" (click)="cycleFlag('foil')" [title]="'price.flagHint' | t">
-          {{ 'price.foil.' + p.filters.foil | t }}
-        </button>
+  </app-item-title>
+  @if (p.reason) {
+    <p class="note">{{ p.reason | t: { cls: p.reasonArg ?? '?' } }}</p>
+  }
+  @if (numChips().length || p.canBase) {
+    <div class="fgrid">
+      @for (c of numChips(); track c.key) {
+        @let nf = p.filters[c.key];
+        <div class="fr" [class.off]="!nf.enabled">
+          <span class="fl tg-l" (click)="toggleNum(c.key)" [title]="(c.label | t) + (c.maxOnly ? ' ≤' : '')">{{ c.label | t }}{{ c.maxOnly ? ' ≤' : '' }}</span>
+          <span class="fn">
+            @if (!c.maxOnly) {
+              <app-num [inline]="true" [value]="nf.min" [hint]="'price.numHint' | t" [placeholder]="'price.min' | t" (valueChange)="setNum(c.key, { min: $event })" />
+            }
+            @if (c.max || c.maxOnly) {
+              <app-num [inline]="true" [value]="nf.max" [hint]="'price.numHint' | t" [placeholder]="'price.max' | t" (valueChange)="setNum(c.key, { max: $event })" />
+            }
+          </span>
+        </div>
       }
-      @if (!p.isWaystone) {
-        @let cl = (p.filters.corrupted === 'yes' ? 'price.corrupted' : p.filters.corrupted === 'no' ? 'price.clean' : 'price.corruptedAny') | t;
-        <button class="fi" [class]="'s-' + p.filters.corrupted" (click)="cycleCorrupted()" [title]="cl + ' · ' + ('price.corrHint' | t)" [attr.aria-label]="cl">
-          @if (icon('Vaal Orb'); as v) {
-            <img [src]="v" alt="" />
-          } @else {
-            {{ cl }}
-          }
-        </button>
-      }
-      @if (showFlags()) {
-        @let ml = 'price.mirrored.' + p.filters.mirrored | t;
-        <button class="fi" [class]="'s-' + p.filters.mirrored" (click)="cycleFlag('mirrored')" [title]="ml + ' · ' + ('price.flagHint' | t)" [attr.aria-label]="ml">
-          @if (icon('Mirror of Kalandra'); as v) {
-            <img [src]="v" alt="" />
-          } @else {
-            {{ ml }}
-          }
-        </button>
-        @let sl = 'price.sanctified.' + p.filters.sanctified | t;
-        <button class="fi" [class]="'s-' + p.filters.sanctified" (click)="cycleFlag('sanctified')" [title]="sl + ' · ' + ('price.flagHint' | t)" [attr.aria-label]="sl">
-          @if (icon('Omen of Sanctification'); as v) {
-            <img [src]="v" alt="" />
-          } @else {
-            {{ sl }}
-          }
+      @if (p.canBase) {
+        <button class="fr fb" [class.on]="p.preset === 'base'" (click)="togglePreset()" [title]="'price.presetBaseHint' | t">
+          <span class="fl">{{ 'price.presetLabel' | t }}</span>
+          <span class="fv">{{ (p.preset === 'base' ? 'price.presetBase' : 'price.presetMods') | t }}</span>
         </button>
       }
     </div>
-  </ng-template>
+  }
   @if (state.totalCount()) {
     <button class="mhead" (click)="state.collapsed.set(!state.collapsed())">
       <span class="mt">{{ 'price.filtersTitle' | t }}</span>

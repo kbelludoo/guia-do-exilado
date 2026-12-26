@@ -16,6 +16,6 @@ export class SettingsHotkeysComponent {
   private router = inject(Router);
 
   protected open(): void {
-    void this.router.navigateByUrl('/ajuda?tab=inicio');
+    void this.router.navigateByUrl('/ajuda?v=keys');
   }
 }

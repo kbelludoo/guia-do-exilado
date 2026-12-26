@@ -1,184 +1,161 @@
-<div class="al-grid">
-  <section class="card new">
-    <h2><app-icon name="bell" [size]="20" [stroke]="1.8" /> {{ 'tools.newAlarm' | t }}</h2>
-
-    <div class="mode" role="tablist">
-      <button role="tab" [attr.aria-selected]="mode() === 'in'" [class.on]="mode() === 'in'" (click)="setMode('in')"><app-icon name="timer" [size]="16" /> {{ 'tools.mode.in' | t }}</button>
-      <button role="tab" [attr.aria-selected]="mode() === 'at'" [class.on]="mode() === 'at'" (click)="setMode('at')"><app-icon name="clock" [size]="16" /> {{ 'tools.mode.at' | t }}</button>
-    </div>
-
-    @if (mode() === 'in') {
-      <span class="lbl">{{ 'tools.timeUntil' | t }}</span>
-      <div class="quick">
-        @for (q of quick; track q) {
-          <button class="chip" [class.on]="total() === q * 60" (click)="setQuick(q)">{{ q < 60 ? q + 'm' : q / 60 + 'h' }}</button>
-        }
+<div class="two">
+  <div class="stack">
+    <section class="card pn">
+      <header class="ph"><h3>{{ 'tools.newAlarm' | t }}</h3></header>
+      <div class="seg" role="tablist">
+        <button role="tab" [attr.aria-selected]="mode() === 'in'" [class.on]="mode() === 'in'" (click)="setMode('in')">{{ 'tools.mode.in' | t }}</button>
+        <button role="tab" [attr.aria-selected]="mode() === 'at'" [class.on]="mode() === 'at'" (click)="setMode('at')">{{ 'tools.mode.at' | t }}</button>
       </div>
-      <div class="pair">
-        <label class="num">
-          <input type="number" min="0" max="999" [ngModel]="minutes()" (ngModelChange)="setMin($event)" (wheel)="wheel($event, 'min')" />
-          <span>{{ 'tools.minutes' | t }}</span>
-        </label>
-        <b class="colon">:</b>
-        <label class="num">
-          <input type="number" min="0" max="59" [ngModel]="pad(seconds())" (ngModelChange)="setSec($event)" (wheel)="wheel($event, 'sec')" />
-          <span>{{ 'tools.seconds' | t }}</span>
-        </label>
-      </div>
-      <p class="hint">
-        @if (total() >= 1) {
-          <app-icon name="clock" [size]="15" /> {{ 'tools.ringsAt' | t: { t: inAt() } }}
-        } @else {
-          {{ 'tools.pickTime' | t }}
-        }
-      </p>
-    } @else {
-      <span class="lbl">{{ 'tools.alarmTime' | t }}</span>
-      <div class="pair">
-        <label class="num">
-          <input type="number" min="0" max="23" [ngModel]="pad(atHour())" (ngModelChange)="setAtHour($event)" (wheel)="wheel($event, 'hour')" />
-          <span>{{ 'tools.hours' | t }}</span>
-        </label>
-        <b class="colon">:</b>
-        <label class="num">
-          <input type="number" min="0" max="59" [ngModel]="pad(atMin())" (ngModelChange)="setAtMin($event)" (wheel)="wheel($event, 'atMin')" />
-          <span>{{ 'tools.minutes' | t }}</span>
-        </label>
-      </div>
-      <p class="hint">
-        <app-icon name="clock" [size]="15" />
-        {{ (atInfo().tomorrow ? 'tools.warnTomorrow' : 'tools.warnToday') | t: { t: atInfo().time, left: atInfo().left } }}
-      </p>
-    }
 
-    <input class="txt" type="text" maxlength="40" [placeholder]="'tools.labelPh' | t" [ngModel]="label()" (ngModelChange)="label.set($event)" (keydown.enter)="start()" />
-    <div class="actions">
-      <button class="btn primary big" (click)="start()" [disabled]="!canStart()">
-        @if (mode() === 'at') {
-          <app-icon name="bell" [size]="17" /> {{ 'tools.schedule' | t }}
-        } @else {
-          <app-icon name="play" [size]="17" /> {{ 'tools.start' | t }}
-        }
-      </button>
-      <button class="btn square" (click)="saveCurrent()" [disabled]="!canStart()" [title]="'tools.saveHint' | t" [attr.aria-label]="'tools.saveHint' | t">
-        <app-icon name="bookmark" [size]="18" />
-      </button>
-    </div>
-  </section>
-
-  <section class="card active">
-    <header class="l-head">
-      <h2><app-icon name="clock" [size]="20" [stroke]="1.8" /> {{ 'tools.active' | t }}</h2>
-      @if (tools.ringing().length > 1) {
-        <button class="btn small primary" (click)="tools.dismissRinging()">{{ 'tools.silence' | t }}</button>
-      }
-      @if (tools.overlayClosed() && tools.alarms().length) {
-        <button class="btn small" (click)="tools.overlay.set(true); tools.overlayClosed.set(false)">{{ 'widget.show' | t }}</button>
-      }
-      <span class="count">{{ tools.alarms().length }}</span>
-    </header>
-    <div class="a-list">
-      @for (a of tools.alarms(); track a.id) {
-        <div class="alarm" [class.ring]="a.state === 'ringing'" [class.paused]="a.state === 'paused'">
-          <app-icon [name]="alarmIcon(a)" [size]="20" [stroke]="1.7" class="a-ic" />
-          <div class="a-text">
-            <span class="a-label">{{ a.label || ('tools.alarm1' | t) }}</span>
-            <span class="a-sub">{{ alarmSub(a) }}</span>
-          </div>
-          <strong class="a-time">{{ a.state === 'ringing' ? ('tools.done' | t) : alarmTime(a) }}</strong>
-          @if (!a.at && a.state !== 'ringing') {
-            <div class="bar"><i [style.width.%]="pct(a)"></i></div>
+      @if (mode() === 'in') {
+        <div class="qk">
+          @for (q of quick; track q) {
+            <button class="opt" [class.on]="total() === q * 60" [attr.aria-pressed]="total() === q * 60" (click)="setQuick(q)">{{ q < 60 ? q + 'm' : q / 60 + 'h' }}</button>
           }
-          <div class="a-actions">
-            @if (a.state === 'ringing') {
-              <button class="btn small" (click)="tools.snoozeAlarm(a.id)"><app-icon name="clock" [size]="14" /> {{ 'widget.snooze' | t }}</button>
-              <button class="btn small primary" (click)="tools.removeAlarm(a.id)"><app-icon name="check" [size]="14" /> {{ 'widget.dismiss' | t }}</button>
-            } @else {
-              @if (!a.at) {
-                @if (a.state === 'running') {
-                  <button class="ic" (click)="tools.pauseAlarm(a.id)" [title]="'tools.pause' | t"><app-icon name="pause" [size]="16" /></button>
-                } @else {
-                  <button class="ic" (click)="tools.resumeAlarm(a.id)" [title]="'tools.resume' | t"><app-icon name="play" [size]="16" /></button>
+        </div>
+        <div class="hm">
+          <input type="number" min="0" max="999" [ngModel]="minutes()" (ngModelChange)="setMin($event)" (input)="fixField($event, 999)" (wheel)="wheel($event, 'min')" [title]="'tools.minutes' | t" [attr.aria-label]="'tools.minutes' | t" />
+          <b>:</b>
+          <input type="number" min="0" max="59" [ngModel]="pad(seconds())" (ngModelChange)="setSec($event)" (input)="fixField($event, 59)" (wheel)="wheel($event, 'sec')" [title]="'tools.seconds' | t" [attr.aria-label]="'tools.seconds' | t" />
+        </div>
+        <p class="note when">{{ total() >= 1 ? ('tools.ringsAt' | t: { t: inAt() }) : ('tools.pickTime' | t) }}</p>
+      } @else {
+        <div class="hm">
+          <input type="number" min="0" max="23" [ngModel]="pad(atHour())" (ngModelChange)="setAtHour($event)" (input)="fixField($event, 23)" (wheel)="wheel($event, 'hour')" [title]="'tools.hours' | t" [attr.aria-label]="'tools.hours' | t" />
+          <b>:</b>
+          <input type="number" min="0" max="59" [ngModel]="pad(atMin())" (ngModelChange)="setAtMin($event)" (input)="fixField($event, 59)" (wheel)="wheel($event, 'atMin')" [title]="'tools.minutes' | t" [attr.aria-label]="'tools.minutes' | t" />
+        </div>
+        <p class="note when">{{ (atInfo().tomorrow ? 'tools.warnTomorrow' : 'tools.warnToday') | t: { t: atInfo().time, left: atInfo().left } }}</p>
+      }
+
+      <input type="text" maxlength="40" [placeholder]="'tools.labelPh' | t" [attr.aria-label]="'tools.labelPh' | t" [ngModel]="label()" (ngModelChange)="label.set($event)" (keydown.enter)="start()" />
+      <div class="ln go-row">
+        <button class="btn primary gr" (click)="start()" [disabled]="!canStart()"><app-icon name="play" [size]="16" /> {{ (mode() === 'at' ? 'tools.schedule' : 'tools.start') | t }}</button>
+        <button class="btn" (click)="saveCurrent()" [disabled]="!canStart()" [title]="'tools.saveHint' | t" [attr.aria-label]="'tools.saveHint' | t"><app-icon name="bookmark" [size]="17" /></button>
+      </div>
+    </section>
+
+    <section class="card pn">
+      <header class="ph"><h3>{{ 'tools.stopwatch' | t }}</h3></header>
+      <div class="ln stp">
+        <strong>{{ clock(tools.swElapsed(), true) }}</strong>
+        <span class="gr"></span>
+        <button class="btn small" (click)="tools.swToggle()"><app-icon [name]="tools.swRunning() ? 'pause' : 'play'" [size]="14" /> {{ (tools.swRunning() ? 'tools.pause' : 'tools.startShort') | t }}</button>
+        <button class="ib bx" (click)="tools.swReset()" [title]="'tools.reset' | t" [attr.aria-label]="'tools.reset' | t"><app-icon name="undo" [size]="16" /></button>
+      </div>
+    </section>
+  </div>
+
+  <div class="stack">
+    <section class="card pn">
+      <header class="ph">
+        <h3>{{ 'tools.active' | t }}</h3>
+        <span class="gr"></span>
+        @if (tools.ringing().length > 1) {
+          <button class="btn small primary" (click)="tools.dismissRinging()">{{ 'tools.silence' | t }}</button>
+        }
+        @if (tools.overlayClosed() && tools.alarms().length) {
+          <button class="btn small" (click)="tools.overlay.set(true); tools.overlayClosed.set(false)">{{ 'widget.show' | t }}</button>
+        }
+        <label class="al">{{ 'live.optSound' | t }} <input type="checkbox" class="toggle" [checked]="tools.sound()" (change)="tools.sound.set($any($event.target).checked)" /></label>
+        <input class="vol" type="range" min="0.1" max="1" step="0.05" [ngModel]="tools.volume()" (ngModelChange)="tools.volume.set(+$event)" [disabled]="!tools.sound()" [title]="'tools.volume' | t" [attr.aria-label]="'tools.volume' | t" />
+        <button class="link-btn" (click)="tools.beep()" [disabled]="!tools.sound()">{{ 'tools.test' | t }}</button>
+      </header>
+
+      <div class="rows z">
+        @for (a of active(); track a.id) {
+          <div class="ar" [class.ring]="a.state === 'ringing'" [class.paused]="a.state === 'paused'">
+            <span class="rg">
+              <svg viewBox="0 0 46 46" aria-hidden="true">
+                <circle cx="23" cy="23" r="20" class="r0" />
+                @if (!a.at || a.state === 'ringing') {
+                  <circle cx="23" cy="23" r="20" class="r1" pathLength="100" [attr.stroke-dasharray]="(a.state === 'ringing' ? 100 : 100 - pct(a)) + ' 100'" transform="rotate(-90 23 23)" />
                 }
-                <button class="ic" (click)="tools.restartAlarm(a.id)" [title]="'tools.restart' | t"><app-icon name="reset" [size]="16" /></button>
+              </svg>
+              <app-icon [name]="alarmIcon(a)" [size]="19" />
+            </span>
+            <div class="tx">
+              <b>{{ a.label || ('tools.alarm1' | t) }}</b>
+              <small>{{ alarmSub(a) }}</small>
+            </div>
+            <strong class="at">{{ a.state === 'ringing' ? ('tools.done' | t) : alarmTime(a) }}</strong>
+            <span class="ab">
+              @if (a.state === 'ringing') {
+                <button class="btn small" (click)="tools.snoozeAlarm(a.id)"><app-icon name="clock" [size]="14" /> {{ 'widget.snooze' | t }}</button>
+                <button class="btn small primary" (click)="tools.removeAlarm(a.id)"><app-icon name="check" [size]="14" /> {{ 'widget.dismiss' | t }}</button>
+              } @else {
+                @if (!a.at) {
+                  @if (a.state === 'running') {
+                    <button class="ib bx" (click)="tools.pauseAlarm(a.id)" [title]="'tools.pause' | t" [attr.aria-label]="'tools.pause' | t"><app-icon name="pause" [size]="16" /></button>
+                  } @else {
+                    <button class="ib bx" (click)="tools.resumeAlarm(a.id)" [title]="'tools.resume' | t" [attr.aria-label]="'tools.resume' | t"><app-icon name="play" [size]="16" /></button>
+                  }
+                  <button class="ib bx" (click)="tools.restartAlarm(a.id)" [title]="'tools.restart' | t" [attr.aria-label]="'tools.restart' | t"><app-icon name="undo" [size]="16" /></button>
+                }
+                <button class="ib bx" (click)="tools.removeAlarm(a.id)" [title]="'tools.remove' | t" [attr.aria-label]="'tools.remove' | t"><app-icon name="trash" [size]="16" /></button>
               }
-              <button class="ic" (click)="tools.removeAlarm(a.id)" [title]="'tools.remove' | t">×</button>
+            </span>
+          </div>
+        } @empty {
+          <p class="empty">{{ 'tools.noAlarms' | t }}</p>
+        }
+      </div>
+    </section>
+
+    <section class="card pn">
+      <header class="ph">
+        <h3>{{ 'tools.myAlarms' | t }}</h3>
+        <span class="gr"></span>
+        <span class="mut">{{ 'tools.savedCount' | t: { n: tools.presets().length } }}</span>
+      </header>
+
+      @if (editing() && draft(); as d) {
+        <div class="editor">
+          <div class="ln">
+            <input class="gr" type="text" maxlength="40" [placeholder]="'tools.presetName' | t" [attr.aria-label]="'tools.presetName' | t" [ngModel]="d.label" (ngModelChange)="patchDraft({ label: $event })" (keydown.enter)="savePreset()" />
+            @if (d.at !== null) {
+              <input class="n" type="number" min="0" max="23" [ngModel]="(d.at - (d.at % 60)) / 60" (ngModelChange)="draftAtHour($event)" (input)="fixField($event, 23)" [attr.aria-label]="'tools.hours' | t" />
+              <b>:</b>
+              <input class="n" type="number" min="0" max="59" [ngModel]="d.at % 60" (ngModelChange)="draftAtMin($event)" (input)="fixField($event, 59)" [attr.aria-label]="'tools.minutes' | t" />
+            } @else {
+              <input class="n" type="number" min="1" max="999" [ngModel]="d.min" (ngModelChange)="setDraftMin($event)" (input)="fixField($event, 999)" [attr.aria-label]="'tools.minutes' | t" />
+              <span class="mut">min</span>
             }
           </div>
+          <div class="ln ed">
+            @for (i of icons; track i) {
+              <button class="ib bx" [class.sel]="d.icon === i" [attr.aria-pressed]="d.icon === i" [attr.aria-label]="i" (click)="patchDraft({ icon: i })"><app-icon [name]="i" [size]="17" /></button>
+            }
+            <span class="gr"></span>
+            <button class="btn small" (click)="editing.set(null)">{{ 'tools.cancel' | t }}</button>
+            <button class="btn small primary" (click)="savePreset()">{{ 'tools.save' | t }}</button>
+          </div>
         </div>
-      } @empty {
-        <p class="empty"><app-icon name="bellOff" [size]="22" [stroke]="1.6" /> {{ 'tools.noAlarms' | t }}</p>
       }
-    </div>
-    <div class="sound">
-      <button class="ic" [class.off]="!tools.sound()" (click)="tools.sound.set(!tools.sound())" [title]="(tools.sound() ? 'tools.soundOff' : 'tools.soundOn') | t" [attr.aria-pressed]="tools.sound()">
-        <app-icon [name]="tools.sound() ? 'bell' : 'bellOff'" [size]="18" />
-      </button>
-      <span>{{ 'tools.volume' | t }}</span>
-      <input class="vol" type="range" min="0.1" max="1" step="0.05" [ngModel]="tools.volume()" (ngModelChange)="tools.volume.set(+$event)" [disabled]="!tools.sound()" [attr.aria-label]="'tools.volume' | t" />
-      <span class="pct">{{ (tools.volume() * 100).toFixed(0) }}%</span>
-      <button class="btn small" (click)="tools.beep()" [disabled]="!tools.sound()">{{ 'tools.test' | t }}</button>
-    </div>
-  </section>
-</div>
 
-<section class="presets">
-  <header class="p-head">
-    <h2><app-icon name="bookmark" [size]="20" [stroke]="1.8" /> {{ 'tools.myAlarms' | t }}</h2>
-    <span class="count">{{ 'tools.savedCount' | t: { n: tools.presets().length } }}</span>
-  </header>
-
-  @if (editing() && draft(); as d) {
-    <div class="editor">
-      <input class="txt" type="text" maxlength="40" [placeholder]="'tools.presetName' | t" [ngModel]="d.label" (ngModelChange)="patchDraft({ label: $event })" />
-      <div class="ed-row">
-        @if (d.at !== null) {
-          <label class="mins">
-            <input type="number" min="0" max="23" [ngModel]="(d.at - (d.at % 60)) / 60" (ngModelChange)="draftAtHour($event)" />
-            <b>:</b>
-            <input type="number" min="0" max="59" [ngModel]="d.at % 60" (ngModelChange)="draftAtMin($event)" />
-          </label>
-        } @else {
-          <label class="mins"><input type="number" min="1" max="999" [ngModel]="d.min" (ngModelChange)="patchDraft({ min: +$event || 1 })" /> <span>min</span></label>
+      <div class="pg">
+        @for (p of tools.presets(); track p.id) {
+          <div class="pc">
+            <app-icon [name]="p.icon" [size]="21" />
+            <div class="tx">
+              <b [title]="tools.presetLabel(p)">{{ tools.presetLabel(p) }}</b>
+              <small>{{ presetTime(p) }}</small>
+            </div>
+            <div class="more" (appClickOutside)="closeMenu(p.id)">
+              <button class="ib" [attr.aria-expanded]="menuId() === p.id" (click)="menuId.set(menuId() === p.id ? '' : p.id)" [title]="'live.more' | t" [attr.aria-label]="'live.more' | t"><app-icon name="dots" [size]="17" [stroke]="3" /></button>
+              @if (menuId() === p.id) {
+                <div class="pop">
+                  <button (click)="editPreset(p)"><app-icon name="edit" [size]="15" /> {{ 'tools.edit' | t }}</button>
+                  <button class="del" (click)="tools.removePreset(p.id)"><app-icon name="trash" [size]="15" /> {{ 'tools.remove' | t }}</button>
+                </div>
+              }
+            </div>
+            <button class="btn small primary sq" (click)="tools.startPreset(p.id)" [title]="'tools.startShort' | t" [attr.aria-label]="'tools.startShort' | t"><app-icon name="play" [size]="15" [stroke]="2" /></button>
+          </div>
+        } @empty {
+          <p class="empty">{{ 'tools.noPresets' | t }}</p>
         }
-        <div class="icons">
-          @for (i of icons; track i) {
-            <button class="ic" [class.on]="d.icon === i" (click)="patchDraft({ icon: i })"><app-icon [name]="i" [size]="18" /></button>
-          }
-        </div>
       </div>
-      <div class="ed-actions">
-        <button class="btn small primary" (click)="savePreset()">{{ 'tools.save' | t }}</button>
-        <button class="btn small" (click)="editing.set(null)">{{ 'tools.cancel' | t }}</button>
-      </div>
-    </div>
-  }
-
-  <div class="preset-grid">
-    @for (p of tools.presets(); track p.id) {
-      <div class="preset">
-        <app-icon [name]="p.icon" [size]="24" [stroke]="1.6" class="p-ic" />
-        <div class="p-text">
-          <span class="p-name">{{ tools.presetLabel(p) }}</span>
-          <span class="p-time">{{ presetTime(p) }}</span>
-        </div>
-        <button class="ic" (click)="editPreset(p)" [title]="'tools.edit' | t"><app-icon name="edit" [size]="15" /></button>
-        <button class="ic" (click)="tools.removePreset(p.id)" [title]="'tools.remove' | t"><app-icon name="trash" [size]="15" /></button>
-        <button class="play" (click)="tools.startPreset(p.id)" [title]="'tools.startShort' | t"><app-icon name="play" [size]="15" [stroke]="2.2" /></button>
-      </div>
-    } @empty {
-      <p class="muted">{{ 'tools.noPresets' | t }}</p>
-    }
+    </section>
   </div>
-</section>
-
-<section class="card stopwatch">
-  <app-icon name="timer" [size]="20" [stroke]="1.8" class="sw-ic" />
-  <span class="sw-l">{{ 'tools.stopwatch' | t }}</span>
-  <strong class="sw-time">{{ clock(tools.swElapsed(), true) }}</strong>
-  <button class="btn" [class.primary]="!tools.swRunning()" (click)="tools.swToggle()">
-    <app-icon [name]="tools.swRunning() ? 'pause' : 'play'" [size]="15" />
-    {{ (tools.swRunning() ? 'tools.pause' : 'tools.startShort') | t }}
-  </button>
-  <button class="ic" (click)="tools.swReset()" [title]="'tools.reset' | t" [attr.aria-label]="'tools.reset' | t"><app-icon name="reset" [size]="18" /></button>
-</section>
+</div>

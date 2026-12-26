@@ -1,6 +1,7 @@
 import { ChangeDetectionStrategy, Component, computed, inject, output } from '@angular/core';
 import { ConfigService } from '../../background/config.service';
 import { TPipe } from '../../i18n/i18n';
+import { IconComponent } from '../../ui/icon.component';
 import { keyLabel } from '../../ui/key-label';
 import { ModalComponent } from '../../ui/modal.component';
 
@@ -15,7 +16,7 @@ function keyParts(accel: string | undefined): string[] {
 
 @Component({
   selector: 'app-follow-how-dialog',
-  imports: [TPipe, ModalComponent],
+  imports: [IconComponent, TPipe, ModalComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <app-modal [heading]="'follow.side.how' | t" (closed)="closed.emit()">
@@ -70,7 +71,7 @@ function keyParts(accel: string | undefined): string[] {
         </div>
       </div>
       <p class="note">
-        <span aria-hidden="true">⟳</span>
+        <app-icon name="reset" [size]="16" />
         <span><b>{{ 'follow.pop.fresh' | t }}</b> {{ 'follow.pop.fresh.d' | t }}</span>
       </p>
       <footer modal-foot>
@@ -244,6 +245,10 @@ function keyParts(accel: string | undefined): string[] {
       font-weight: 700;
     }
     .note {
+      app-icon {
+        flex: none;
+        color: var(--renew);
+      }
       display: flex;
       align-items: center;
       gap: var(--space-sm);

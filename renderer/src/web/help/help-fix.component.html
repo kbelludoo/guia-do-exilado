@@ -1,0 +1,74 @@
+<section class="card panel">
+  <header><h3>{{ 'help.fix.what' | t }}</h3></header>
+  <div class="zebra">
+    @for (f of flows; track f.id) {
+      @let on = open() === f.id;
+      <div class="flow" [class.on]="on">
+        <button type="button" class="name" [attr.aria-expanded]="on" (click)="toggle(f.id)">
+          <app-icon [name]="f.icon" [size]="20" />
+          <b>{{ f.title | t }}</b>
+          <i aria-hidden="true">{{ on ? '–' : '+' }}</i>
+        </button>
+        @if (on) {
+          <div class="talk" aria-live="polite" tabindex="-1">
+            @for (id of path(); track $index; let last = $last) {
+              @let n = nodes[id];
+              @if (n.q) {
+                <p class="q" [class.done]="!last || picked()">{{ n.q | t }}</p>
+                @if (last && n.opts) {
+                  <div class="opts">
+                    @for (o of n.opts; track o.label) {
+                      <button type="button" class="btn small" (click)="answer(o.next)">{{ o.label | t }}</button>
+                    }
+                  </div>
+                }
+                @if (last && n.pickKey) {
+                  <div class="opts">
+                    @for (k of pickKeys; track k) {
+                      <button type="button" class="btn small" [class.on]="picked() === k" [attr.aria-pressed]="picked() === k" (click)="picked.set(k)">{{ 'help.hk.' + k | t }}</button>
+                    }
+                  </div>
+                }
+              }
+              @if (n.a) {
+                <div class="ans">
+                  <span>{{ n.a | t }}</span>
+                  @if (n.go; as go) {
+                    <button type="button" class="btn primary small" (click)="follow(go)">{{ go.label | t }}</button>
+                  }
+                </div>
+              }
+            }
+            @if (keyAnswer(); as k) {
+              <div class="ans">
+                <span>{{ k.text | t: k.params }}</span>
+                <button type="button" class="btn primary small" (click)="follow(k.go)">{{ k.go.label | t }}</button>
+              </div>
+            }
+            @if (path().length > 1 || picked()) {
+              <button type="button" class="again" (click)="restart()">↺ {{ 'help.fix.again' | t }}</button>
+            }
+          </div>
+        }
+      </div>
+    }
+  </div>
+</section>
+
+<div class="side">
+  <section class="card panel">
+    <header><h3>{{ 'help.st.title' | t }}</h3></header>
+    <div class="zebra">
+      @for (s of status.items(); track s.id) {
+        <div class="st" [class]="s.tone">
+          <i></i>
+          <span>{{ s.text | t: s.params }}</span>
+          @if (s.fix; as fix) {
+            <button type="button" class="btn small" (click)="status.resolve(fix)">{{ 'help.st.fix' | t }}</button>
+          }
+        </div>
+      }
+    </div>
+  </section>
+  <app-help-report />
+</div>

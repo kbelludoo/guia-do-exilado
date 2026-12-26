@@ -7,6 +7,7 @@
   <div class="set-ctrl"><input type="checkbox" class="toggle" [checked]="state.c().window.escMenu" (change)="state.patchBool('window', 'escMenu', $event)" /></div>
 </label>
 
+<app-session-settings />
 <label class="set-row">
   <div class="set-label">
     <span class="t">{{ 'set.tray' | t }}</span>

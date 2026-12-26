@@ -5,16 +5,21 @@ import { DataService } from '../background/data.service';
 import { ObsAppViewService } from '../background/obs-app-view.service';
 import { PobService } from '../background/pob.service';
 import { I18n, TPipe } from '../i18n/i18n';
+import { classArt } from '../ui/class-art';
+import { startsDrag } from '../ui/hold-drag';
+import { IconComponent } from '../ui/icon.component';
 import { keyLabel } from '../ui/key-label';
-import { ascendancyOf, classOf, diffSpecs, startIndex, stepIndex } from './tree-diff';
+import { ascendancyOf, baseSpec, classOf, diffSpecs, startIndex, stepIndex } from './tree-diff';
 import { ascendancyInNodes, ascendancyStartOf, buildScene, type Scene } from './tree-scene';
 import { paintScene, type Viewport } from './tree-paint';
-import { ATTRS, attrLabels } from './tree-attr';
 import { TREE_OPACITY_DEFAULT, TREE_OPACITY_MIN } from './tree-settings';
 import { demoSpecs, demoTree, fetchDemoTree } from './tree-demo';
 
 type Point = { x: number; y: number };
 
+// The art is this many times the medal, moved up until the face is at this height (%).
+const ART_SIZE = 1.9;
+const FACE_AT = 40;
 const SCALE_MIN = 0.3;
 const SCALE_MAX = 4;
 const ZOOM_STEP = 1.08;
@@ -50,10 +55,10 @@ function messageKey(code: string | undefined): string | null {
 // Every click passes through except on the toolbar; the player lines it up by hand. Nothing is read from the screen.
 @Component({
   selector: 'app-tree-overlay',
-  imports: [TPipe],
+  imports: [TPipe, IconComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './tree-overlay.component.html',
-  styleUrls: ['../tools/widgets.scss', './tree-overlay.component.scss'],
+  styleUrl: './tree-overlay.component.scss',
 })
 export class TreeOverlayComponent implements AfterViewInit, OnDestroy {
   private cfg = inject(ConfigService);
@@ -69,26 +74,25 @@ export class TreeOverlayComponent implements AfterViewInit, OnDestroy {
       next: keyLabel(hk.treeNext),
       zoomIn: keyLabel(hk.treeZoomIn),
       zoomOut: keyLabel(hk.treeZoomOut),
-      arrows: [hk.treeUp, hk.treeDown, hk.treeLeft, hk.treeRight].map(keyLabel).join(''),
+      arrows: [hk.treeUp, hk.treeDown, hk.treeLeft, hk.treeRight].map(keyLabel).join(' '),
     };
   });
 
   private readonly canvas = viewChild.required<ElementRef<HTMLCanvasElement>>('cv');
   private readonly toolbar = viewChild.required<ElementRef<HTMLElement>>('tb');
+  private readonly medal = viewChild.required<ElementRef<HTMLElement>>('medal');
 
-  protected readonly dots = [[2, 2], [6, 2], [10, 2], [2, 6], [6, 6], [10, 6], [2, 10], [6, 10], [10, 10]];
   private readonly demo = !bridge.isElectron && new URLSearchParams(location.hash.split('?')[1] ?? '').get('demo') === '1';
 
   private readonly show = signal<TreeShow>({ zoom: 1, gameHeight: 1080 });
   private readonly size = signal({ w: window.innerWidth, h: window.innerHeight });
-  protected readonly ATTRS = ATTRS;
   protected readonly specs = signal<PobTreeSpec[]>([]);
   protected readonly index = signal(0);
   private readonly tree = signal<Pob2Tree | null>(null);
   protected readonly loading = signal(true);
   private readonly errorKey = signal<string | null>(null);
   private readonly errorText = signal('');
-  protected readonly ascView = signal(false);
+  private readonly ascWanted = signal(false);
   // Offset from the window centre in DIP; null = centre.
   private readonly pos = signal<Point | null>(null);
   // DIP, this session only.
@@ -103,6 +107,8 @@ export class TreeOverlayComponent implements AfterViewInit, OnDestroy {
   protected readonly opacityMin = TREE_OPACITY_MIN;
   private readonly trees = new Map<string, Pob2Tree>();
   private profileId = '';
+  // Index of the tree of the player's stage at the last opening.
+  private activeAt = -1;
   private loadSeq = 0;
   private drag: { x: number; y: number; from: Point } | null = null;
   private lastCfgTree = '';
@@ -118,7 +124,7 @@ export class TreeOverlayComponent implements AfterViewInit, OnDestroy {
   private viewReady = false;
 
   private readonly spec = computed(() => this.specs()[this.index()] ?? null);
-  private readonly prevSpec = computed(() => (this.index() > 0 ? (this.specs()[this.index() - 1] ?? null) : null));
+  private readonly prevSpec = computed(() => baseSpec(this.specs(), this.index()));
 
   private readonly ascendancy = computed(() => {
     const t = this.tree();
@@ -127,9 +133,18 @@ export class TreeOverlayComponent implements AfterViewInit, OnDestroy {
     const fromClass = ascendancyOf(t.classes, s.classId, s.ascendClassId);
     return ascendancyInNodes(t, [...s.nodes, ...(this.prevSpec()?.nodes ?? [])], fromClass);
   });
+  // A build with no ascendancy yet shows the main tree, or there would be no way back to it.
+  protected readonly ascView = computed(() => this.ascWanted() && !!this.ascendancy());
   protected readonly ascLabel = computed(() => {
     const a = this.ascendancy();
     return a ? (this.data.loaded() ? this.data.gameName(a, 'classes') : a) : '';
+  });
+
+  protected readonly art = computed(() => {
+    const cls = this.tree()?.classes.find((c) => c.id === this.spec()?.classId);
+    const asc = cls?.ascendancies.find((x) => x.id === this.ascendancy())?.name ?? this.ascendancy();
+    const a = classArt(cls?.name ?? '', asc ?? '');
+    return a && { src: a.src, top: Math.min(0, FACE_AT - ART_SIZE * a.faceY) };
   });
 
   private readonly scene = computed<Scene | null>(() => {
@@ -138,7 +153,6 @@ export class TreeOverlayComponent implements AfterViewInit, OnDestroy {
     if (!t || !s) return null;
     const diff = diffSpecs(s.nodes, this.prevSpec()?.nodes ?? null);
     const asc = this.ascView() ? this.ascendancy() : null;
-    if (this.ascView() && !asc) return null;
     const origin = asc ? ascendancyStartOf(t, asc) : (classOf(t.classes, s.classId)?.startNode ?? null);
     return buildScene(t, diff, asc, origin, { set1: s.set1, set2: s.set2, str: s.str, dex: s.dex, int: s.int });
   });
@@ -154,13 +168,10 @@ export class TreeOverlayComponent implements AfterViewInit, OnDestroy {
     return c;
   });
 
-  // Attribute names follow the game language.
-  protected readonly attr = computed(() => attrLabels((k) => this.data.term(k)));
-
   protected readonly title = computed(() => {
     const s = this.spec();
     if (!s) return this.i18n.t('treeov.title');
-    return this.i18n.t('treeov.spec', { n: this.index() + 1, m: this.specs().length, title: s.title.trim() || this.i18n.t('treeov.untitled') });
+    return s.title.trim() || this.i18n.t('treeov.untitled');
   });
 
   protected readonly message = computed(() => {
@@ -273,7 +284,10 @@ export class TreeOverlayComponent implements AfterViewInit, OnDestroy {
     const keep = res.data.profileId === this.profileId && specs.length === this.specs().length;
     this.profileId = res.data.profileId;
     this.specs.set(specs);
-    if (!keep) this.index.set(startIndex(specs));
+    // The tree picked by hand stays only while the player is at the same stage.
+    const active = startIndex(specs);
+    if (!keep || active !== this.activeAt) this.index.set(active);
+    this.activeAt = active;
     await this.loadTree(seq);
   }
 
@@ -336,7 +350,7 @@ export class TreeOverlayComponent implements AfterViewInit, OnDestroy {
   }
 
   protected toggleAsc(): void {
-    this.ascView.update((v) => !v);
+    this.ascWanted.update((v) => !v);
   }
 
   protected setOpacity(v: string, save: boolean): void {
@@ -391,7 +405,7 @@ export class TreeOverlayComponent implements AfterViewInit, OnDestroy {
   }
 
   protected dragStart(ev: PointerEvent): void {
-    if (ev.button !== 0) return;
+    if (!startsDrag(ev)) return;
     (ev.currentTarget as HTMLElement).setPointerCapture(ev.pointerId);
     this.drag = { x: ev.clientX, y: ev.clientY, from: this.currentOffset() };
     this.dragging.set(true);
@@ -399,6 +413,8 @@ export class TreeOverlayComponent implements AfterViewInit, OnDestroy {
 
   protected dragMove(ev: PointerEvent): void {
     if (!this.drag) return;
+    // The window was hidden with the button down.
+    if (!(ev.buttons & 1)) return this.dragEnd(ev);
     const z = this.show().zoom;
     this.setOffset({ x: this.drag.from.x + (ev.clientX - this.drag.x) * z, y: this.drag.from.y + (ev.clientY - this.drag.y) * z }, false);
   }
@@ -415,7 +431,7 @@ export class TreeOverlayComponent implements AfterViewInit, OnDestroy {
     cancelAnimationFrame(this.raf);
     this.raf = requestAnimationFrame(() => {
       const cv = this.canvas().nativeElement;
-      paintScene(cv, sc, vp, this.attr().letters);
+      paintScene(cv, sc, vp);
       this.queueObsFrame();
     });
   }
@@ -445,8 +461,8 @@ export class TreeOverlayComponent implements AfterViewInit, OnDestroy {
   private sendRects(): void {
     cancelAnimationFrame(this.rectsRaf);
     this.rectsRaf = requestAnimationFrame(() => {
-      const r = this.toolbar().nativeElement.getBoundingClientRect();
-      bridge.tree.setRects([{ x: r.left, y: r.top, w: r.width, h: r.height }]);
+      const rects = [this.toolbar(), this.medal()].map((el) => el.nativeElement.getBoundingClientRect());
+      bridge.tree.setRects(rects.map((r) => ({ x: r.left, y: r.top, w: r.width, h: r.height })));
     });
   }
 }

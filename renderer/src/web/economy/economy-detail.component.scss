@@ -89,16 +89,15 @@
 }
 
 .detail .var-line .up {
-  color: #8fd1a1;
+  color: var(--ok);
 }
 
 .detail .var-line .down {
-  color: #ea8f7a;
+  color: var(--danger);
 }
 
-.detail .chart {
-  width: 100%;
-  height: auto;
+.detail app-eco-chart {
+  --chart-h: 6.5rem;
 }
 
 .detail .link {

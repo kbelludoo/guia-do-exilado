@@ -9,9 +9,11 @@
 .card {
   position: relative;
   background: var(--overlay-bg);
-  border: 1px solid #5a4733;
+  border: 1px solid #ad7c4c;
   border-radius: 10px;
-  box-shadow: inset 0 1px 0 rgba(255, 220, 180, 0.06);
+  box-shadow:
+    inset 0 0 0 1px rgba(0, 0, 0, 0.6),
+    inset 0 0 0 2px rgba(201, 138, 82, 0.16);
   color: var(--text);
   font-family: var(--font-body);
   font-size: 16px;
@@ -20,6 +22,39 @@
   &.enter {
     animation: price-enter 140ms ease-out;
   }
+}
+
+// Colour of the item's kind: its name and the light behind the picture.
+.card {
+  --k: 201, 138, 82;
+
+  &.t-normal {
+    --k: 214, 208, 198;
+  }
+  &.t-magic {
+    --k: 138, 160, 255;
+  }
+  &.t-rare {
+    --k: 241, 196, 83;
+  }
+  &.t-unique {
+    --k: 255, 132, 52;
+  }
+  &.t-gem {
+    --k: 104, 205, 188;
+  }
+  &.t-currency {
+    --k: 222, 190, 132;
+  }
+}
+
+.card:not(.t-none)::before {
+  content: '';
+  position: absolute;
+  inset: 34px 0 auto;
+  height: 230px;
+  background: radial-gradient(230px 150px at 62px 56px, rgba(var(--k), 0.36), rgba(var(--k), 0.12) 52%, transparent 100%);
+  pointer-events: none;
 }
 
 @keyframes price-enter {
@@ -35,13 +70,14 @@
 }
 
 .body {
+  position: relative;
   // The screen height from the main process: the window only grows to fit its content, so 100vh alone never limits it.
-  max-height: calc(var(--card-max-h, 100vh) - 30px);
+  max-height: calc(var(--card-max-h, 100vh) - 36px);
   overflow-y: auto;
   // Like other trade overlays: the item filters stay whole and only the listings table scrolls (.tbl in table.scss).
   display: flex;
   flex-direction: column;
-  padding: 6px 9px 7px;
+  padding: 6px 12px 11px;
 }
 
 .err-box {
@@ -129,4 +165,18 @@
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.err-b.buy {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border-color: var(--buy-line);
+  background: var(--buy-bg);
+  color: var(--buy);
+
+  &:hover {
+    border-color: var(--buy);
+    background: var(--buy-bg-2);
+  }
 }

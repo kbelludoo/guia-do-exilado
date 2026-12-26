@@ -85,11 +85,15 @@ const { DataService } = await imp('background/data.service.ts');
 const { LogWatcherService } = await imp('background/log-watcher.service.ts');
 const { PersistedStateService } = await imp('leveling/persisted-state.service.ts');
 const { GuideEngine } = await imp('leveling/guide-engine.service.ts');
+const { CampaignCharactersService } = await imp('leveling/campaign-characters.service.ts');
 const timerMod = await imp('leveling/timer.service.ts');
 export const { TimerService, formatSeconds, TIMER_ACTS } = timerMod;
 
 export const realAreas = JSON.parse(fs.readFileSync(path.join(dataDir, 'areas.json'), 'utf8')).areas;
 export const realGuide = JSON.parse(fs.readFileSync(path.join(dataDir, 'guide.json'), 'utf8'));
+
+// From a real Client.txt.
+const TOWN_LEVEL = { 1: 15, 2: 32, 3: 44, 4: 53, 5: 60, 6: 64 };
 
 export function defaultConfig(over = {}) {
   return {
@@ -113,6 +117,7 @@ export function createApp({ config = defaultConfig(), areas = realAreas, guide =
       { provide: LogWatcherService, useFactory: () => new LogWatcherService(), deps: [] },
       { provide: PersistedStateService, useFactory: () => new PersistedStateService(), deps: [] },
       { provide: GuideEngine, useFactory: () => new GuideEngine(), deps: [] },
+      { provide: CampaignCharactersService, useFactory: () => new CampaignCharactersService(), deps: [] },
       { provide: TimerService, useFactory: () => new TimerService(), deps: [] },
     ],
   });
@@ -120,7 +125,7 @@ export function createApp({ config = defaultConfig(), areas = realAreas, guide =
   if (areas) data.areas.set(areas);
   if (guide) data.guidePt.set(structuredClone(guide));
   const state = injector.get(PersistedStateService);
-  if (saved) state.data = structuredClone(saved);
+  if (saved) state.data = { ...state.data, ...structuredClone(saved) };
   const log = injector.get(LogWatcherService);
   const intervals = [];
   const realSetInterval = globalThis.setInterval;
@@ -141,10 +146,11 @@ export function createApp({ config = defaultConfig(), areas = realAreas, guide =
     intervals,
     engine: () => injector.get(GuideEngine),
     timer: () => injector.get(TimerService),
+    characters: () => injector.get(CampaignCharactersService),
     withFakeIntervals,
     // Feeds an event exactly as main sends it over IPC.
     emit: (ev) => log.handle(ev),
-    area: (areaId, initial = false) => log.handle({ type: 'area', areaId, areaLevel: 1, seed: null, time: null, initial }),
+    area: (areaId, initial = false) => log.handle({ type: 'area', areaId, areaLevel: /^map|endgame/.test(areaId) ? 79 : ((/_town$/.test(areaId) ? TOWN_LEVEL[data.actOf(areaId)] : data.area(areaId)?.levelMin) ?? 1), seed: null, time: null, initial }),
     level: (character, level, initial = false) => log.handle({ type: 'level', character, className: 'Monk', level, time: null, initial }),
     death: (character, initial = false) => log.handle({ type: 'death', character, time: null, initial }),
     login: (initial = false) => log.handle({ type: 'login', time: null, initial }),

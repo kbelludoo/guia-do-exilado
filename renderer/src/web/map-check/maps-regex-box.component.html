@@ -1,0 +1,30 @@
+@if (code()) {
+  <div class="rx">
+    <div class="lab">
+      <span>{{ 'rxb.rx' | t }}</span>
+      <span class="cnt">{{ 'rxb.count' | t: { n: text().length, max: limit } }}</span>
+    </div>
+    <div class="code">{{ text() || ('regex.rxPlaceholder' | t) }}</div>
+    <div class="meter"><i [style.width.%]="fill()"></i></div>
+  </div>
+  @if (canRound()) {
+    <label class="round" [title]="'mp.q.round.d' | t">
+      <input type="checkbox" class="toggle" [checked]="maps.searchPrefs().round" (change)="maps.setSearchPrefs({ round: $any($event.target).checked })" /> {{ 'mp.q.round' | t }}
+    </label>
+  }
+}
+@if (leftOut()) {
+  <p class="cut">{{ 'rxb.cut' | t: { names: leftOut() } }}</p>
+}
+@if (noTrade()) {
+  <p class="cut">{{ 'rxb.noTradeList' | t: { names: noTrade() } }}</p>
+}
+@if (onlyProp()) {
+  <p class="note">{{ 'mp.t.oneProp' | t: { name: onlyProp() } }}</p>
+}
+@if (mustProp()) {
+  <p class="note">{{ 'mp.t.mustProp' | t: { name: mustProp() } }}</p>
+}
+@if (state.tradeNote()) {
+  <p class="note" role="status">{{ state.tradeNote() }}</p>
+}

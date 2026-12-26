@@ -10,7 +10,7 @@ import { FollowPageComponent } from '../builds/follow/follow-page.component';
   styles: `
     :host {
       display: block;
-      padding: var(--space-sm) var(--page-x) var(--space-xl);
+      height: 100%;
     }
   `,
 })

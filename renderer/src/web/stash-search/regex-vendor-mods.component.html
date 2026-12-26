@@ -1,48 +1,61 @@
-<section class="col mods">
-  <div class="col-head">
-    <h2>{{ 'regex.sec.mods' | t }}</h2>
+<div class="mid-h">
+  <label class="search">
+    <app-icon name="search" [size]="16" />
+    <input type="search" [placeholder]="'regex.search.mods' | t" [value]="state.modQuery()" (input)="state.modQuery.set($any($event.target).value)" />
+  </label>
+  <div class="seg2">
+    <button [class.on]="!onlyMarked()" (click)="onlyMarked.set(false)">{{ 'rxb.show.all' | t }}</button>
+    <button [class.on]="onlyMarked()" (click)="onlyMarked.set(true)">{{ 'rxb.show.marked' | t: { n: markedCount() } }}</button>
   </div>
-  <input class="pill-search" type="search" [placeholder]="'regex.search.mods' | t" [ngModel]="state.modQuery()" (ngModelChange)="state.modQuery.set($event)" />
-  @for (g of modsFiltered(); track g.id) {
-    <div class="mgrp">
-      <h3>
-        <app-icon [name]="icon[g.id] || 'spark'" [size]="16" [stroke]="1.7" />
-        <span>{{ state.groupName(g) }}</span>
-        <button class="all" (click)="toggleAll(g)">{{ (allOn(g) ? 'regex.none' : 'regex.all') | t }}</button>
-      </h3>
-      <div class="opt-grid">
+</div>
+<div class="legend">
+  <span>{{ 'rxb.legend.1' | t }} <b class="w">✓ {{ 'rxb.want' | t }}</b></span>
+  <span>{{ 'rxb.legend.2off' | t }}</span>
+</div>
+
+<div class="mods">
+  <div class="cols">
+    @for (g of modsFiltered(); track g.id) {
+      <div class="block">
+        <div class="grp">
+          <app-icon [name]="icon[g.id] || 'spark'" [size]="14" [stroke]="1.7" />
+          <h3 class="nm">{{ state.groupName(g) }}</h3>
+          <button class="grp-all" (click)="toggleAll(g)" [title]="(allOn(g) ? 'regex.none' : 'regex.all') | t">{{ (allOn(g) ? 'regex.none' : 'regex.all') | t }}</button>
+        </div>
         @for (op of g.options; track op.id) {
-          <button class="ck" [class.on]="state.isOn(g.id, op.id)" [class.hot]="isHot(g.id, op.id)" [class.r-magic]="op.id === 'magic'" [class.r-rare]="op.id === 'rare'" (click)="state.toggleOption(g.id, op.id)" [title]="op.pattern">
-            <span class="box">@if (state.isOn(g.id, op.id)) {<app-icon name="check" [size]="12" [stroke]="3" />}</span>{{ state.label(op).main }}
+          <button
+            class="mod"
+            role="checkbox"
+            [class.want]="state.isOn(g.id, op.id)"
+            [class.hot]="isHot(g.id, op.id)"
+            [attr.aria-checked]="state.isOn(g.id, op.id)"
+            [title]="state.label(op).main"
+            (click)="state.toggleOption(g.id, op.id)"
+          >
+            <span class="tog">{{ state.isOn(g.id, op.id) ? '✓' : '' }}</span>
+            <span class="txt">{{ state.label(op).main }}</span>
           </button>
         }
       </div>
-    </div>
-  }
-  @if (!state.modQuery().trim()) {
-    <div class="mgrp">
-      <h3>
-        <app-icon [name]="icon['move']" [size]="16" [stroke]="1.7" />
-        <span>{{ 'regex.vendor.move' | t }}</span>
-        @if (moveHot()) {
-          <span class="hot-tag">{{ 'regex.hot' | t }}</span>
-        }
-      </h3>
-      <div class="chips">
-        @for (m of moveOptions; track m) {
-          <button class="eq sm" [class.on]="state.moveSpeed() === m" (click)="state.moveSpeed.set(m)">{{ m ? m + '%+' : ('regex.any' | t) }}</button>
-        }
+    }
+    @if (!state.modQuery().trim() && (!onlyMarked() || state.moveSpeed())) {
+      <div class="block">
+        <div class="grp">
+          <app-icon [name]="icon['move']" [size]="14" [stroke]="1.7" />
+          <h3 class="nm">{{ 'regex.vendor.move' | t }}</h3>
+        </div>
+        <div class="chips">
+          @for (m of moveOptions; track m) {
+            <button class="chip" [class.on]="state.moveSpeed() === m" [attr.aria-pressed]="state.moveSpeed() === m" (click)="state.moveSpeed.set(m)">{{ m ? m + '%+' : ('regex.any' | t) }}</button>
+          }
+          @if (moveHot()) {
+            <span class="hot-tag">{{ 'regex.hot' | t }}</span>
+          }
+        </div>
       </div>
-    </div>
-    <div class="levels">
-      <label>{{ 'regex.vendor.minIlvl' | t }}
-        <input type="number" min="0" max="99" [value]="state.minItemLevel() || ''" (input)="state.minItemLevel.set(num($any($event.target).value))" placeholder="—" />
-      </label>
-      <label>{{ 'regex.vendor.maxReq' | t }}
-        <input type="number" min="0" max="99" [value]="state.maxReqLevel() || ''" (input)="state.maxReqLevel.set(num($any($event.target).value))" placeholder="—" />
-      </label>
-    </div>
-  } @else if (!modsFiltered().length) {
-    <p class="muted">{{ 'map.noMatch' | t }}</p>
+    }
+  </div>
+  @if (!modsFiltered().length && (state.modQuery().trim() || (onlyMarked() && !state.moveSpeed()))) {
+    <p class="none">{{ 'map.noMatch' | t }}</p>
   }
-</section>
+</div>

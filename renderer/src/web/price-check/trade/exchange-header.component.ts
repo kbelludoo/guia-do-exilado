@@ -2,12 +2,13 @@ import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
 import { bridge } from '../../background/bridge';
 import { TPipe } from '../../i18n/i18n';
 import { GamePipe } from '../game-text.service';
+import { ItemTitleComponent } from '../header/item-title.component';
 import { PriceCheckState } from '../price-check.state';
 import { PriceService } from './price.service';
 
 @Component({
   selector: 'app-exchange-header',
-  imports: [TPipe, GamePipe],
+  imports: [TPipe, GamePipe, ItemTitleComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './exchange-header.component.html',
   styleUrl: './exchange-header.component.scss',

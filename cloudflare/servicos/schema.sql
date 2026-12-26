@@ -49,7 +49,7 @@ CREATE TABLE IF NOT EXISTS services (
   league        TEXT NOT NULL,
   created_at    INTEGER NOT NULL,
   expires_at    INTEGER NOT NULL,
-  post_channel  TEXT,                           -- Discord card of the ad, deleted with it by staff
+  post_channel  TEXT,                           -- Discord card of the ad, deleted with it
   post_message  TEXT
 );
 CREATE INDEX IF NOT EXISTS services_list ON services(league, kind, expires_at);
@@ -111,6 +111,7 @@ CREATE TABLE IF NOT EXISTS verify_codes (
   account       TEXT
 );
 
+-- Daily caps per person (or hashed IP), and the Discord cards still to delete: 'card:<channel>/messages/<id>', count = tries.
 CREATE TABLE IF NOT EXISTS limits (
   discord_id    TEXT NOT NULL,
   day           TEXT NOT NULL,                  -- YYYY-MM-DD (UTC)

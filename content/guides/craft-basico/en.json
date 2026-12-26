@@ -151,7 +151,7 @@
               "desc": "Normal **or** magic → Rare with 4 random modifiers. The modifiers the item already had are **not** kept."
             },
             {
-              "cur": "Lesser Essence of Alacrity",
+              "cur": "Essence of Alacrity",
               "name": "Essences (Lesser, regular and Greater)",
               "desc": "Magic → Rare with 1 **guaranteed** modifier, set by the essence and the equipment type. Check the description before using."
             }

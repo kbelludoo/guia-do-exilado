@@ -1,3 +1,5 @@
+import { modHeader } from './item-lang';
+
 type Rarity = 'Normal' | 'Magic' | 'Rare' | 'Unique' | 'Currency' | 'Gem' | string;
 type ModKind = 'prefix' | 'suffix' | 'implicit' | 'unique' | 'rune' | 'enchant' | 'desecrated' | 'explicit';
 
@@ -50,19 +52,23 @@ export interface ParsedItem {
   mirrored: boolean;
   // Unique with alternate art (its own price).
   foil: boolean;
+  // Support gem with the "Lineage" tag.
+  lineage?: boolean;
   advanced: boolean;
   prefixes: number;
   suffixes: number;
   maxAffixes: number;
+  // Unrevealed desecrated mods ("Desecrated Prefix"): no text to search, only how many.
+  veiled?: number;
 }
 
 const SEP = /^-{8}$/;
-const CANNOT_USE = /^(You cannot use this item\. Its stats will be ignored\.?|Você não pode usar este item\. Os efeitos serão ignorados\.?)$/;
-const HEADER = /^\{\s*([A-Za-z ]*?)\s*Modifier(?:\s+"([^"]+)")?(?:\s*\((?:Tier|Rank):\s*(\d+)\))?(?:\s*—\s*(.+?))?\s*\}$/i;
+export const CANNOT_USE = /^(You cannot use this item\. Its stats will be ignored\.?|Você não pode usar este item\. Os efeitos serão ignorados\.?)$/;
+const HEADER = /^\{\s*([A-Za-z ]*?)\s*Modifier(?:\s+"([^"]*)")?(?:\s*\((?:Tier|Rank):\s*(\d+)\))?(?:\s*—\s*(.+?))?\s*\}$/i;
 
 function headerKind(words: string): { kind: ModKind; origin: ModOrigin } {
   const w = words.toLowerCase();
-  const origin: ModOrigin = /crafted|master/.test(w) ? 'crafted' : /desecrated/.test(w) ? 'desecrated' : /fractured/.test(w) ? 'fractured' : /essence/.test(w) ? 'essence' : /corrupted/.test(w) ? 'corrupted' : null;
+  const origin: ModOrigin = /fractured/.test(w) ? 'fractured' : /crafted|master/.test(w) ? 'crafted' : /desecrated/.test(w) ? 'desecrated' : /essence/.test(w) ? 'essence' : /corrupted/.test(w) ? 'corrupted' : null;
   const kind: ModKind = /prefix/.test(w) ? 'prefix' : /suffix/.test(w) ? 'suffix' : /implicit/.test(w) ? 'implicit' : /unique/.test(w) ? 'unique' : /rune/.test(w) ? 'rune' : /enchant/.test(w) ? 'enchant' : origin === 'desecrated' ? 'desecrated' : 'explicit';
   return { kind, origin };
 }
@@ -79,12 +85,13 @@ function scaleByQuality(parts: ModPart[], tags: string | undefined): void {
   scaleParts(parts, parseFloat(m[1]));
 }
 
-// Rounds like the game.
+// The game drops the fraction: +3 with 20% stays +3 (3.6), 79 shows 94 (94.8).
 export function scaleParts(parts: ModPart[], pct: number): void {
   const k = 1 + pct / 100;
   const scale = (v: number, dp: number) => {
     const f = 10 ** dp;
-    return Math.round(v * k * f) / f;
+    // The tiny push keeps 55 × 1.2 = 65.99999 at 66.
+    return Math.trunc(v * k * f + Math.sign(v) * 1e-6) / f;
   };
   if (!parts.some((x) => x.value !== undefined)) {
     for (const p of parts) {
@@ -128,6 +135,7 @@ function parseLine(line: string): { parts: ModPart[]; rolls: number[] } {
 }
 
 const UNSCALABLE = /\s+—\s+Unscalable Value$/;
+const VEILED = /^Desecrated (Prefix|Suffix)$/;
 
 // Like EE2: reminder text in parentheses may span several lines.
 function dropReminders(lines: string[]): string[] {
@@ -149,6 +157,9 @@ function cleanSuffix(line: string): { text: string; kind?: ModKind } {
   const k = m[1].toLowerCase();
   return { text: line.slice(0, m.index), kind: k === 'crafted' || k === 'fractured' ? 'explicit' : (k as ModKind) };
 }
+
+// Prefixes (and suffixes) a rare item can have.
+export const rareSideMax = (itemClass: string): number => (/^(Jewels|Tablets?|Relics)$/.test(itemClass) ? 2 : 3);
 
 export function parseItem(raw: string): ParsedItem | null {
   // Like EE2: the game puts U+200B (gem icons) in the copied text.
@@ -191,6 +202,9 @@ export function parseItem(raw: string): ParsedItem | null {
     suffixes: 0,
     maxAffixes: 0,
   };
+
+  // The tag line of a gem is not translated by the Portuguese reader.
+  if (item.rarity === 'Gem' && /^(Support|Reforço),.*(Lineage|Origem)/.test(sections[1]?.[0] ?? '')) item.lineage = true;
 
   let afterItemLevel = false;
   let gearLevels = 0;
@@ -245,13 +259,14 @@ export function parseItem(raw: string): ParsedItem | null {
       item.advanced = true;
       let cur: ItemMod | null = null;
       for (const l of dropReminders(sec)) {
-        const en = ENHANCEMENT.exec(l);
+        const header = modHeader(l);
+        const en = ENHANCEMENT.exec(header);
         if (en) {
           cur = { kind: 'enchant', origin: /^corruption/i.test(en[1]) ? 'corrupted' : undefined, tags: en[2], lines: [] };
           item.mods.push(cur);
           continue;
         }
-        const h = HEADER.exec(l);
+        const h = HEADER.exec(header);
         if (h) {
           const { kind, origin } = headerKind(h[1] || '');
           cur = { kind, origin, name: h[2], tier: h[3] ? Number(h[3]) : undefined, tags: h[4], lines: [] };
@@ -267,6 +282,10 @@ export function parseItem(raw: string): ParsedItem | null {
         if (!cur) {
           cur = { kind: 'explicit', lines: [] };
           item.mods.push(cur);
+        }
+        if (VEILED.test(l)) {
+          item.veiled = (item.veiled ?? 0) + 1;
+          continue;
         }
         const unscalable = UNSCALABLE.test(l);
         const { text: t } = cleanSuffix(l.replace(UNSCALABLE, '').replace(LEGACY_RANGE, ''));
@@ -304,8 +323,16 @@ export function parseItem(raw: string): ParsedItem | null {
     }
 
     const modLines = dropReminders(sec);
-    if (modLines.length && modLines.every((l) => /\d|\(implicit\)|\(rune\)|\(enchant\)/.test(l))) {
+    // Plain copy: a mod section has numbers; flavour and usage text do not. Rare and magic items have no flavour text,
+    // so there one line with a number is enough ("Area has patches of Chilled Ground" on a waystone).
+    const isMod = (l: string) => /\d|\(implicit\)|\(rune\)|\(enchant\)/.test(l) || VEILED.test(l);
+    const loose = /^(Normal|Magic|Rare)$/.test(item.rarity);
+    if (modLines.length && (loose ? modLines.some(isMod) : modLines.every(isMod))) {
       for (const l of modLines) {
+        if (VEILED.test(l)) {
+          item.veiled = (item.veiled ?? 0) + 1;
+          continue;
+        }
         const { text: t, kind } = cleanSuffix(l.replace(LEGACY_RANGE, ''));
         const { parts } = parseLine(t);
         item.mods.push({ kind: kind ?? (item.rarity === 'Unique' ? 'unique' : 'explicit'), lines: [parts] });
@@ -321,7 +348,7 @@ export function parseItem(raw: string): ParsedItem | null {
   }
   item.prefixes = item.mods.filter((m) => m.kind === 'prefix').length;
   item.suffixes = item.mods.filter((m) => m.kind === 'suffix').length;
-  item.maxAffixes = item.rarity === 'Rare' ? 3 : item.rarity === 'Magic' ? 1 : 0;
+  item.maxAffixes = item.rarity === 'Rare' ? rareSideMax(item.itemClass) : item.rarity === 'Magic' ? 1 : 0;
   if (!item.base && (item.rarity === 'Normal' || item.unidentified)) item.base = singleLineBase(item.name);
   else if (item.rarity === 'Magic' && !item.base) item.base = magicBase(item);
   return item;

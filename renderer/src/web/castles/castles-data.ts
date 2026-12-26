@@ -37,6 +37,8 @@ export const sameAccount = (a: string, b: string): boolean => !!a && !!b && a.tr
 export const ACCOUNT_RE = /^[^#\s][^#]{1,40}#\d{4}$/;
 
 export const inDanger = (c: Castle): boolean => c.underAttack || c.bloodMoon;
+// A mark the app does not know may be bad news: it is neither danger nor safe.
+export const isSafe = (c: Castle): boolean => !c.flags.length;
 
 export interface FactionScore {
   info: FactionInfo;

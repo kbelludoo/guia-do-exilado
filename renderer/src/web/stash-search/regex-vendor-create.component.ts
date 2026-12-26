@@ -2,13 +2,15 @@ import { ChangeDetectionStrategy, Component, DestroyRef, computed, inject } from
 import { bridge } from '../background/bridge';
 import { ConfigService } from '../background/config.service';
 import { I18n } from '../i18n/i18n';
+import { CLASS_ICON, CLASS_ITEM } from './regex';
 import { RegexState } from './regex.state';
-import { PanelChip, PanelNeedChange, RegexSearchPanelComponent } from './regex-search-panel.component';
+import { PanelChip, PanelNeedChange, PanelNumber, PanelNumberChange, PanelPic, PanelRarity, RegexSearchPanelComponent } from './regex-search-panel.component';
 import { RegexVendorEquipComponent } from './regex-vendor-equip.component';
 import { RegexVendorModsComponent } from './regex-vendor-mods.component';
 import { VENDOR_CLASSES, VENDOR_GROUPS, VendorGroup, buildVendorRegex, optionAllowed } from './vendor-regex';
 
 const FLASH_MS = 1800;
+const MAX_LEVEL = 99;
 // Item properties go first in the summary, like in the search itself.
 const PROP_GROUPS = ['rarity', 'defence', 'props'];
 
@@ -18,7 +20,7 @@ const PROP_GROUPS = ['rarity', 'defence', 'props'];
   imports: [RegexVendorEquipComponent, RegexVendorModsComponent, RegexSearchPanelComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './regex-vendor-create.component.html',
-  styleUrls: ['./regex-create.scss', './regex-vendor-create.component.scss'],
+  styleUrl: './regex-create.scss',
 })
 export class RegexVendorCreateComponent {
   private cfg = inject(ConfigService);
@@ -69,17 +71,28 @@ export class RegexVendorCreateComponent {
     const s = this.state;
     return [
       ...pk.classes.map((c): PanelChip => ({ id: `c:${c.id}`, name: c.name, state: 'base' })),
-      ...(s.minItemLevel() ? [{ id: 'ilvl', name: t('regex.explain.ilvl', s.minItemLevel()), state: 'base' } as PanelChip] : []),
-      ...(s.maxReqLevel() ? [{ id: 'req', name: t('regex.explain.req', s.maxReqLevel()), state: 'base' } as PanelChip] : []),
       ...(s.moveSpeed() ? [{ id: 'move', name: t('regex.explain.move', s.moveSpeed()), state: 'want' } as PanelChip] : []),
-      ...pk.mods.map((m): PanelChip => ({ id: `m:${m.group}:${m.id}`, name: m.name, state: 'want' })),
+      ...pk.mods.filter((m) => m.group !== 'rarity').map((m): PanelChip => ({ id: `m:${m.group}:${m.id}`, name: m.name, state: 'want' })),
     ];
   });
 
+  protected readonly pics = computed<PanelPic[]>(() => this.picked().classes.map((c) => ({ id: c.id, item: CLASS_ITEM[c.id] ?? '', icon: CLASS_ICON[c.id] ?? 'bag' })));
+
+  protected readonly rarities = computed<PanelRarity[]>(() =>
+    (VENDOR_GROUPS.find((g) => g.id === 'rarity')?.options ?? []).map((o) => ({ id: o.id, name: this.state.label(o).main, on: this.state.isOn('rarity', o.id) })),
+  );
+
+  protected readonly numbers = computed<PanelNumber[]>(() => [
+    { id: 'ilvl', label: this.i18n.t('regex.vendor.minIlvl'), value: this.state.minItemLevel(), max: MAX_LEVEL },
+    { id: 'req', label: this.i18n.t('regex.vendor.maxReq'), value: this.state.maxReqLevel(), max: MAX_LEVEL },
+  ]);
+
+  protected setNumber(e: PanelNumberChange): void {
+    (e.id === 'ilvl' ? this.state.minItemLevel : this.state.maxReqLevel).set(e.value);
+  }
+
   protected removeChip(id: string): void {
     if (id === 'move') this.state.moveSpeed.set(0);
-    else if (id === 'ilvl') this.state.minItemLevel.set(0);
-    else if (id === 'req') this.state.maxReqLevel.set(0);
     else if (id.startsWith('c:')) this.state.toggleClass(id.slice(2));
     else if (id.startsWith('m:')) {
       const [, group, ...rest] = id.split(':');
@@ -98,7 +111,7 @@ export class RegexVendorCreateComponent {
     if (this.state.moveSpeed()) mods.unshift(this.i18n.t('regex.explain.move', { n: this.state.moveSpeed() }));
     const head = eq.length > 2 ? `${eq.slice(0, 2).join(', ')} +${eq.length - 2}` : eq.join(', ');
     const tail = mods.length > 2 ? `${mods.slice(0, 2).join(' + ')} +${mods.length - 2}` : mods.join(' + ');
-    return [head, tail].filter(Boolean).join(' — ').slice(0, 80);
+    return [head, tail].filter(Boolean).join(' — ').slice(0, 80) || this.i18n.t('regex.vendor.category');
   });
 
   private flash(which: 'copy' | 'save' | 'star'): void {

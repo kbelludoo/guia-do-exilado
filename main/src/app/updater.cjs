@@ -69,7 +69,7 @@ class Updater {
     try {
       const res = await fetch(`https://api.github.com/repos/${REPO}/releases/latest`, { headers: HEADERS, signal: AbortSignal.timeout(CHECK_TIMEOUT_MS) });
       if (res.status === 404) {
-        this.set({ state: 'none', checkedAt: Date.now() });
+        this.set({ state: 'none', latest: undefined, checkedAt: Date.now() });
         return this.status;
       }
       if (!res.ok) throw new Error(tr('GitHub respondeu ', 'GitHub replied ') + res.status);
@@ -79,7 +79,8 @@ class Updater {
       const available = isNewer(latest, this.current);
       this.set({
         state: available ? 'available' : 'none',
-        latest,
+        // Only a newer one: a later failed check still shows what is in here.
+        latest: available ? latest : undefined,
         url: rel.html_url,
         notes: String(rel.body || '').slice(0, 4000),
         checkedAt: Date.now(),

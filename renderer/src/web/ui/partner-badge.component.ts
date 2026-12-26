@@ -2,6 +2,7 @@ import { ChangeDetectionStrategy, Component, DestroyRef, computed, inject, signa
 import { ChannelService } from '../background/channel.service';
 import { PARTNERS } from '../background/partners';
 import { TPipe } from '../i18n/i18n';
+import { MotionService } from './motion.service';
 
 const ROTATE_MS = 5000;
 const ROLL_MS = 450;
@@ -15,7 +16,7 @@ const ROLL_MS = 450;
   template: `
     @if (current(); as p) {
       <button class="pb" (click)="open()" [title]="'community.visitTip' | t: { name: p.name }">
-        <span class="pb-label">{{ 'community.partners' | t }}:</span>
+        <span class="pb-label">{{ 'community.partner' | t }}</span>
         <span class="pb-window">
           <span class="pb-roll" [class.moving]="moving()" [style.transform]="offset()">
             @for (n of reel; track $index) {
@@ -23,7 +24,6 @@ const ROLL_MS = 450;
             }
           </span>
         </span>
-        <span class="pb-arrow" aria-hidden="true">↗</span>
       </button>
     }
   `,
@@ -35,15 +35,15 @@ const ROLL_MS = 450;
     .pb {
       display: inline-flex;
       align-items: center;
-      gap: 5px;
-      height: 26px;
-      padding: 0 6px;
+      gap: 8px;
+      height: 28px;
+      padding: 0 14px;
       border: none;
       border-radius: 6px;
       background: transparent;
       color: var(--muted);
       font-family: var(--font-body);
-      font-size: var(--fs-xs);
+      font-size: var(--fs-sm);
       white-space: nowrap;
       cursor: pointer;
       &:hover {
@@ -68,7 +68,8 @@ const ROLL_MS = 450;
     }
     .pb-name {
       height: 1.3em;
-      color: var(--text-2);
+      color: var(--title);
+      font-weight: 600;
     }
     @media (prefers-reduced-motion: reduce) {
       .pb-roll.moving {
@@ -79,6 +80,7 @@ const ROLL_MS = 450;
 })
 export class PartnerBadgeComponent {
   private readonly ch = inject(ChannelService);
+  private readonly motion = inject(MotionService);
   protected readonly reel = PARTNERS.length > 1 ? [...PARTNERS, PARTNERS[0]] : [...PARTNERS];
   protected readonly pos = signal(0);
   protected readonly moving = signal(false);
@@ -89,7 +91,8 @@ export class PartnerBadgeComponent {
     if (PARTNERS.length < 2) return;
     let snap: ReturnType<typeof setTimeout> | null = null;
     const timer = setInterval(() => {
-      this.moving.set(true);
+      // Behind the game the name changes without rolling, so the window doesn't keep drawing.
+      this.moving.set(this.motion.loops());
       this.pos.update((p) => p + 1);
       if (this.pos() < PARTNERS.length) return;
       // Landed on the repeated first name: go back to the real one without animating.

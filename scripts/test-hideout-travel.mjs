@@ -9,6 +9,7 @@ function fakeClient(loggedIn = true) {
   const c = Object.create(TradeClient.prototype);
   c.log = () => {};
   c.spentTokens = new Set();
+  c.cache = new Map();
   c.hasLogin = async () => loggedIn;
   c.calls = [];
   c.http = async (url, init) => {
@@ -60,6 +61,29 @@ for (const bad of ['', 'curto', 'tem espaço no meio do token', '<script>alert(1
 }
 
 {
+  // A token the site refused leaves the saved listings, so "search again" asks for a new one; a wait keeps them.
+  const c = fakeClient();
+  const listings = (token) => ({ at: Date.now(), value: [{ listing: { hideout_token: token } }] });
+  const fill = () => (c.cache = new Map([['search:a', { at: Date.now(), value: { result: ['aa'] } }], ['fetch:aa', listings(TOKEN)], ['fetch:bb', listings('other')], ['data', { at: Date.now(), value: {} }]]));
+  const failWith = (status) => async () => {
+    throw Object.assign(new Error('Resource not found'), { status });
+  };
+  for (const [status, left] of [[404, ['search:a', 'fetch:bb', 'data']], [429, ['search:a', 'fetch:aa', 'fetch:bb', 'data']], [503, ['search:a', 'fetch:aa', 'fetch:bb', 'data']]]) {
+    fill();
+    c.http = failWith(status);
+    await assert.rejects(() => c.travelToHideout(TOKEN));
+    assert.deepEqual([...c.cache.keys()], left, `erro ${status}`);
+  }
+  fill();
+  c.http = async () => ({ success: true });
+  await c.travelToHideout(TOKEN);
+  assert.deepEqual([...c.cache.keys()], ['search:a', 'fetch:bb', 'data'], 'viagem feita: o convite usado sai da busca guardada');
+  fill();
+  c.forgetSearches();
+  assert.deepEqual([...c.cache.keys()], ['data'], 'entrar ou sair da conta apaga só as buscas guardadas');
+}
+
+{
   // The button only goes away when the site really used the token.
   const { travelSpent } = await import('../renderer/src/web/background/trade-site.ts');
   assert.equal(travelSpent({ ok: false, error: 'x', status: 400, code: 'league' }), false, 'outra liga mantém o botão');
@@ -68,4 +92,4 @@ for (const bad of ['', 'curto', 'tem espaço no meio do token', '<script>alert(1
   assert.equal(travelSpent({ ok: true, data: { success: true } }), true, 'viagem feita gasta o convite');
 }
 
-console.log('viagem ao hideout: 15 testes OK');
+console.log('viagem ao hideout: 20 testes OK');

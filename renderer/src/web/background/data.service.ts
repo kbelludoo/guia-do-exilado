@@ -3,7 +3,8 @@ import { Injectable, computed, inject, signal } from '@angular/core';
 import { ConfigService } from './config.service';
 import { GAME_TERMS } from './game-terms';
 import { MIN_TEXT_NAME, itemIconPath } from './item-icons';
-import { swapGameTerms } from './game-text';
+import { inBothLanguages, namePairs, sentenceAreas, swapGameTerms, textToPt } from './game-text';
+import { bonusToPt } from './game-bonus-text';
 import type { AreaInfo, FlatStep, GuideFile, QuestVerb } from './models';
 import type { MapModDef } from '../../parser/map-parser';
 
@@ -58,13 +59,15 @@ export class DataService {
     return list.map((b) => ({
       ...b,
       written: [b.title, b.how, ...(b.options ?? []), b.warn].filter(Boolean).join(' '),
-      title: this.localize(b.title),
+      title: this.bonusText(b.title),
       how: this.localize(b.how),
-      options: b.options?.map((o) => this.localize(o)),
+      options: b.options?.map((o) => this.bonusText(o)),
       warn: b.warn && this.localize(b.warn),
     }));
   });
   readonly namesPt = signal<{ classes: Record<string, string>; bases: Record<string, string>; uniques: Record<string, string>; areas: Record<string, string>; items: Record<string, string>; monsters: Record<string, string> }>({ classes: {}, bases: {}, uniques: {}, areas: {}, items: {}, monsters: {} });
+  // Character classes and ascendancies; names-pt.json only has the item classes.
+  private readonly heroesPt = signal<ReadonlyMap<string, string>>(new Map());
   private cfg = inject(ConfigService);
   readonly loaded = signal(false);
   private readonly itemArt = signal<ReadonlySet<string>>(new Set());
@@ -95,46 +98,46 @@ export class DataService {
 
   async load(): Promise<void> {
     if (this.loaded()) return;
-    const [areas, guide, mapMods] = await Promise.all([
-      fetch('data/areas.json').then((r) => r.json()),
-      fetch('data/guide.json').then((r) => r.json()),
-      fetch('data/map-mods.json').then((r) => r.json()),
+    const json = (file: string) => fetch(`data/${file}`).then((r) => r.json());
+    // Without one of these the app still opens: the names stay in English, or its list stays empty.
+    const optional = (file: string) => json(file).catch(() => null);
+    const use = <T>(value: T | null, apply: (v: T) => void) => {
+      try {
+        if (value) apply(value);
+      } catch {
+        /* a file with something else inside counts as missing */
+      }
+    };
+    // All at once: every window waits for this before it draws.
+    const [areas, guide, mapMods, names, classes, art, bonuses, league, guideEn, bonusesEn] = await Promise.all([
+      json('areas.json'),
+      json('guide.json'),
+      json('map-mods.json'),
+      optional('names-pt.json'),
+      optional('classes.json'),
+      optional('item-icons.json'),
+      optional('campaign-bonuses.json'),
+      optional('league-rewards.json'),
+      optional('en/guide.json'),
+      optional('en/campaign-bonuses.json'),
     ]);
-    try {
-      const n = await fetch('data/names-pt.json').then((r) => r.json());
-      this.namesPt.set({ classes: n.classes ?? {}, bases: n.bases ?? {}, uniques: n.uniques ?? {}, areas: n.areas ?? {}, items: n.items ?? {}, monsters: n.monsters ?? {} });
-    } catch {
-      /* no translation: stays in English */
-    }
+    use(names, (n) => this.namesPt.set({ classes: n.classes ?? {}, bases: n.bases ?? {}, uniques: n.uniques ?? {}, areas: n.areas ?? {}, items: n.items ?? {}, monsters: n.monsters ?? {} }));
+    use(classes, (c) => {
+      const all = (c.classes as { en: string; pt: string; ascendancies: { en: string; pt: string }[] }[]).flatMap((x) => [x, ...x.ascendancies]);
+      this.heroesPt.set(new Map(all.map((x) => [x.en, x.pt])));
+    });
     this.mapMods.set([
       ...MAP_PROP_MODS.map((p) => ({ id: p.id, type: 'props' as const, patterns: [], prop: p.key, legacy: p.legacy })),
       ...(mapMods.mods as MapModDef[]).map((m) => ({ ...m, legacy: m.id !== '000' && !CURRENT_WAYSTONE_MODS.has(m.id) })),
     ]);
-    try {
-      const art = await fetch('data/item-icons.json').then((r) => r.json());
-      this.itemArt.set(new Set(art.items ?? []));
-    } catch {
-      /* without the list: items keep the drawn icons */
-    }
-    try {
-      const b = await fetch('data/campaign-bonuses.json').then((r) => r.json());
-      this.bonusesPt.set(b.bonuses ?? []);
-    } catch {
-      /* without the list: the Rewards tab stays empty */
-    }
-    try {
-      const l = await fetch('data/league-rewards.json').then((r) => r.json());
-      this.leagueRewards.set(l.rewards ?? []);
-    } catch {
-      /* without the list: no league line in the campaign */
-    }
-    try {
-      const [g, b] = await Promise.all([fetch('data/en/guide.json').then((r) => r.json()), fetch('data/en/campaign-bonuses.json').then((r) => r.json())]);
+    use(art, (a) => this.itemArt.set(new Set(a.items ?? [])));
+    use(bonuses, (b) => this.bonusesPt.set(b.bonuses ?? []));
+    use(league, (l) => this.leagueRewards.set(l.rewards ?? []));
+    // The two English files go together: without one, everything stays in Portuguese.
+    use(guideEn && bonusesEn && ([guideEn, bonusesEn] as const), ([g, b]) => {
       this.guideEn.set(g);
       this.bonusesEn.set(b);
-    } catch {
-      /* no translation: stays in Portuguese */
-    }
+    });
     this.areas.set(areas.areas);
     this.guidePt.set(guide);
     this.loaded.set(true);
@@ -153,8 +156,9 @@ export class DataService {
   ptName(en: string, kind?: 'classes' | 'bases' | 'uniques' | 'areas' | 'items' | 'monsters'): string | undefined {
     const n = this.namesPt();
     if (!en) return undefined;
-    if (kind) return n[kind][en];
-    return n.uniques[en] ?? n.items[en] ?? n.monsters[en] ?? n.bases[en] ?? n.classes[en] ?? n.areas[en];
+    const find = (name: string) => (kind ? (n[kind][name] ?? (kind === 'classes' ? this.heroesPt().get(name) : undefined)) : (n.uniques[name] ?? n.items[name] ?? n.monsters[name] ?? n.bases[name] ?? n.classes[name] ?? n.areas[name]));
+    // A name newer than the app's catalogs keeps the key of its PoE2DB address, which has no apostrophe.
+    return find(en) ?? (en.includes("'") ? find(en.replace(/'/g, '')) : undefined);
   }
 
   gameName(en: string, kind?: 'classes' | 'bases' | 'uniques' | 'areas' | 'items' | 'monsters'): string {
@@ -168,20 +172,19 @@ export class DataService {
     return this.namesMode() === 'pt' ? (feminine ? (t.ptF ?? t.pt) : t.pt) : t.en;
   }
 
-  namesMode(): 'en' | 'pt' {
-    return this.cfg.config().ui?.gameNames === 'pt' ? 'pt' : 'en';
-  }
+  // A computed: whoever reads it is only worked out again when the language changes, not on every saved setting.
+  readonly namesMode = computed<'en' | 'pt'>(() => (this.cfg.config().ui?.gameNames === 'pt' ? 'pt' : 'en'));
 
   private readonly ptPairs = computed(() => {
     const n = this.namesPt();
-    const pairs: [string, string][] = [];
-    for (const dict of [n.areas, n.monsters, n.items, n.uniques])
-      for (const [en, pt] of Object.entries(dict)) if (en.length > 3 && pt && pt !== en) pairs.push([en, pt]);
-    const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    return pairs
-      .sort((a, b) => b[0].length - a[0].length)
-      .map(([en, pt]) => ({ en, pt, article: /^(O|A|Os|As) /.test(pt), re: new RegExp('(^|[^\\p{L}])(The )?' + esc(en) + '(?![\\p{L}])', 'gu') }));
+    // One-word bases ("Ring", "Blink") are plain words in a sentence, except the weapons ("Shortbow").
+    const bases = Object.fromEntries(Object.entries(n.bases).filter(([en]) => en.includes(' ') || /(?:bow|sword|mace)$/.test(en)));
+    return namePairs([sentenceAreas(n.areas), n.monsters, n.items, n.uniques, bases]);
   });
+
+  searchable(text: string): string {
+    return inBothLanguages(text, this.ptPairs());
+  }
 
   localize(text: string): string {
     if (!text) return text;
@@ -201,21 +204,17 @@ export class DataService {
     return done;
   }
 
+  private bonusText(text: string): string {
+    return this.localize(this.namesMode() === 'pt' ? bonusToPt(text) : text);
+  }
+
   private localizeCache = new Map<string, string>();
   private localizeNames: unknown = null;
   private localizeSetup = '';
 
   private localizeRaw(text: string, mode: 'en' | 'pt'): string {
-    let out = text;
-    if (mode === 'pt') {
-      const english = this.cfg.config().ui?.lang === 'en';
-      for (const { en, pt, article, re } of this.ptPairs()) {
-        if (!out.includes(en)) continue;
-        // An English "The" goes away when the Portuguese name brings its own article, or in Portuguese text.
-        out = out.replace(re, (_m, pre: string, the?: string) => pre + (english && !article ? (the ?? '') : '') + pt);
-      }
-    }
-    return swapGameTerms(out, mode);
+    if (mode === 'en') return swapGameTerms(text, mode);
+    return textToPt(text, this.ptPairs(), this.cfg.config().ui?.lang === 'en' ? 'en' : 'pt-BR');
   }
 
   // 8 = endgame. Acts not in the data yet come from the id (g5_, g6_); old interludes (p1_..p3_) are not campaign.

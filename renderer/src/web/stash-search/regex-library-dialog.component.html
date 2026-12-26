@@ -1,0 +1,70 @@
+<div class="backdrop" (click)="backdropClose()"></div>
+<div class="panel card" role="dialog" aria-modal="true" aria-labelledby="rxl-dlg-title" (document:keydown.escape)="closed.emit()">
+  <h2 id="rxl-dlg-title" class="p-title">{{ title() | t: { key: state.f6Key() } }}</h2>
+  @switch (dialog().mode) {
+    @case ('import') {
+      <label class="field">
+        {{ 'regex.saved.importPh' | t }}
+        <textarea rows="6" [value]="importText()" (input)="importText.set($any($event.target).value)"></textarea>
+      </label>
+      <div class="p-actions">
+        <button class="btn" (click)="closed.emit()">{{ 'regex.saved.cancel' | t }}</button>
+        <button class="btn primary" (click)="doImport()">{{ 'map.profile.import' | t }}</button>
+      </div>
+    }
+    @case ('order') {
+      <p class="hint">{{ (state.f6List().length > slots ? 'rxl.f6.extra' : state.f6List().length ? 'rxl.f6.hint' : 'rxl.f6.empty') | t }}</p>
+      <ol class="order">
+        @for (s of state.f6List(); track s.id; let i = $index, last = $last) {
+          <li
+            draggable="true"
+            [attr.data-slot]="s.id"
+            [class.drag]="dragId() === s.id"
+            [class.out]="i >= slots"
+            (dragstart)="dragId.set(s.id)"
+            (dragend)="dragId.set(null)"
+            (dragover)="$event.preventDefault()"
+            (drop)="dropOn(s.id)"
+          >
+            <em>{{ i < slots ? i + 1 : '' }}</em>
+            <span class="nm" [title]="s.name">{{ s.name }}</span>
+            <button type="button" class="up" [disabled]="i === 0" [title]="'regex.quick.up' | t" [attr.aria-label]="('regex.quick.up' | t) + ': ' + s.name" (click)="move(s.id, -1)">▲</button>
+            <button type="button" class="down" [disabled]="last" [title]="'regex.quick.down' | t" [attr.aria-label]="('regex.quick.down' | t) + ': ' + s.name" (click)="move(s.id, 1)">▼</button>
+          </li>
+        }
+      </ol>
+      <div class="p-actions">
+        <button class="btn primary" (click)="closed.emit()">{{ 'rxl.done' | t }}</button>
+      </div>
+    }
+    @default {
+      <label class="field">{{ 'regex.saved.name' | t }}<input [value]="name()" maxlength="80" (input)="name.set($any($event.target).value)" /></label>
+      @if (!item()?.sel) {
+        <div class="field">
+          {{ 'regex.saved.category' | t }}
+          <div class="fchips" role="group" [attr.aria-label]="'regex.saved.category' | t">
+            @for (g of groups; track g) {
+              <button type="button" class="fchip" [class.on]="group() === g" [attr.aria-pressed]="group() === g" (click)="group.set(g)">{{ groupLabel[g] | t }}</button>
+            }
+          </div>
+        </div>
+      }
+      <label class="field">
+        {{ 'regex.saved.variants' | t }}
+        <textarea rows="5" [value]="text()" (input)="text.set($any($event.target).value)"></textarea>
+      </label>
+      <div class="var-counts">
+        @for (v of variants(); track $index) {
+          <span class="count" [class.over]="v.length > state.limit">{{ $index + 1 }}: {{ v.length }}/{{ state.limit }}</span>
+        }
+      </div>
+      @if (item()?.sel) {
+        <p class="hint">{{ 'rxl.editTextWarn' | t }}</p>
+      }
+      <div class="p-actions">
+        <button class="btn" (click)="closed.emit()">{{ 'regex.saved.cancel' | t }}</button>
+        <button class="btn primary" (click)="save()" [disabled]="!canSave()">{{ 'regex.saved.save' | t }}</button>
+      </div>
+    }
+  }
+</div>

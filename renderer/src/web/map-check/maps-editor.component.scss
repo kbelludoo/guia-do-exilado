@@ -1,0 +1,100 @@
+.builder {
+  grid-template-columns: minmax(0, 1fr) 22rem;
+  grid-template-areas: 'mid right';
+}
+@container rx-create (max-width: 1100px) {
+  .builder {
+    grid-template-columns: minmax(0, 1fr) 21.5rem;
+  }
+}
+@container rx-create (max-width: 950px) {
+  .builder {
+    grid-template-columns: minmax(0, 1fr) 21.5rem;
+    grid-template-rows: minmax(0, 1fr);
+    grid-template-areas: 'mid right';
+  }
+}
+
+.back {
+  flex: none;
+  height: 2.3rem;
+  padding: 0 13px;
+  font-size: var(--fs-sm);
+  font-weight: 600;
+}
+
+.old {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 8px 12px;
+  color: var(--muted);
+  font-size: var(--fs-xs);
+  cursor: pointer;
+}
+
+.block.long {
+  break-inside: auto;
+}
+.grp {
+  break-after: avoid;
+}
+
+// Room for two lines of text, so marking one rarely moves the rest.
+.mod {
+  height: auto;
+  min-height: 1.95rem;
+  box-sizing: border-box;
+  padding-block: 4px;
+  .txt {
+    white-space: normal;
+    line-height: 1.2;
+  }
+}
+.tag {
+  color: var(--muted);
+  font-size: var(--fs-xs);
+}
+
+.eye {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 1.5rem;
+  height: 1.4rem;
+  margin: 0 -4px 0 -6px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  opacity: 0;
+  cursor: pointer;
+  &:hover {
+    color: var(--copper-2);
+  }
+  &.off,
+  &:focus-visible {
+    opacity: 1;
+  }
+}
+.mod:hover .eye {
+  opacity: 1;
+}
+
+.min {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--muted);
+  font-size: var(--fs-xs);
+  cursor: default;
+  input {
+    width: 3.2rem;
+    height: 1.7rem;
+    padding: 0 4px;
+    color: var(--title);
+    font-weight: 700;
+    text-align: center;
+  }
+}

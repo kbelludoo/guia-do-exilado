@@ -19,13 +19,13 @@ const test = (name, fn) => {
 };
 
 const stages = (n) => Array.from({ length: n }, (_, i) => ({ id: String(i + 1), title: `Stage ${i + 1}`, groups: [], items: [] }));
-const state = (over = {}) => ({ build: { id: 'b1', name: 'Build', stages: stages(3) }, current: 0, level: 10, starts: [1, 20, 40], here: 0, ...over });
+const state = (over = {}) => ({ build: { id: 'b1', name: 'Build', stages: stages(3) }, current: 0, level: 10, starts: [1, 20, 40], bases: [-1, 0, 1], here: 0, ...over });
 // The card state crosses IPC by structured clone, which drops prototypes, getters and functions.
 const overIpc = (v) => structuredClone(v);
 
 test('a normal state, a state with no build and the limits are accepted', () => {
   assert.equal(validCardState(state()), true);
-  assert.equal(validCardState({ build: null, current: -1, level: null, starts: [] }), true);
+  assert.equal(validCardState({ build: null, current: -1, level: null, starts: [], bases: [] }), true);
   assert.equal(validCardState(state({ build: { stages: stages(MAX_STAGES) }, starts: new Array(MAX_STAGES).fill(null) })), true);
   assert.equal(validCardState(state({ build: { stages: [] }, starts: [] })), true);
 });
@@ -33,6 +33,8 @@ test('a normal state, a state with no build and the limits are accepted', () => 
 test('one stage or one start over the limit is refused', () => {
   assert.equal(validCardState(state({ build: { stages: stages(MAX_STAGES + 1) } })), false);
   assert.equal(validCardState(state({ starts: new Array(MAX_STAGES + 1).fill(1) })), false);
+  assert.equal(validCardState(state({ bases: new Array(MAX_STAGES + 1).fill(0) })), false);
+  assert.equal(validCardState(state({ bases: undefined })), false);
 });
 
 test('not an object: refused', () => {
@@ -67,11 +69,11 @@ test('typed arrays and array-likes are not arrays', () => {
 });
 
 test('prototype pollution keys: refused or harmless, and nothing leaks into Object.prototype', () => {
-  const polluted = JSON.parse('{"__proto__": {"build": null, "starts": []}}');
+  const polluted = JSON.parse('{"__proto__": {"build": null, "starts": [], "bases": []}}');
   assert.equal(validCardState(polluted), false, 'inherited-looking keys from JSON must not count');
-  const both = JSON.parse('{"build": null, "starts": [], "__proto__": {"isAdmin": true}, "constructor": {"prototype": {"x": 1}}}');
+  const both = JSON.parse('{"build": null, "starts": [], "bases": [], "__proto__": {"isAdmin": true}, "constructor": {"prototype": {"x": 1}}}');
   assert.equal(validCardState(both), true);
-  const nested = JSON.parse('{"build": {"stages": [], "__proto__": {"stages": [1]}}, "starts": []}');
+  const nested = JSON.parse('{"build": {"stages": [], "__proto__": {"stages": [1]}}, "starts": [], "bases": []}');
   assert.equal(validCardState(nested), true);
   assert.equal(validCardState(overIpc(nested)), true);
   assert.equal({}.isAdmin, undefined);
@@ -81,7 +83,7 @@ test('prototype pollution keys: refused or harmless, and nothing leaks into Obje
 });
 
 test('a build whose own prototype says "stages" is refused once it crosses IPC', () => {
-  const sneaky = { build: Object.create({ stages: [] }), starts: [] };
+  const sneaky = { build: Object.create({ stages: [] }), starts: [], bases: [] };
   assert.equal(validCardState(overIpc(sneaky)), false);
 });
 
@@ -90,7 +92,7 @@ test('the check does not change what it checks', () => {
   const before = JSON.stringify(s);
   validCardState(s);
   assert.equal(JSON.stringify(s), before);
-  const frozen = Object.freeze({ build: Object.freeze({ stages: Object.freeze(stages(2)) }), starts: Object.freeze([1, 2]) });
+  const frozen = Object.freeze({ build: Object.freeze({ stages: Object.freeze(stages(2)) }), starts: Object.freeze([1, 2]), bases: Object.freeze([-1, 0]) });
   assert.equal(validCardState(frozen), true);
 });
 
@@ -107,7 +109,7 @@ test('every build the PoB import can produce fits on the card', () => {
   const build = pobFollow.buildFromPobXml(xml, { id: 'long', importedAt: 1 });
   assert.equal(build.stages.length, MAX_STAGES, 'the import does not stop at MAX_STAGES');
   assert.equal(build.stages.at(-1).title, `Etapa ${MAX_STAGES}`);
-  const card = { build: { ...build, stages: build.stages }, current: 0, level: 1, starts: build.stages.map(() => null), here: 0 };
+  const card = { build: { ...build, stages: build.stages }, current: 0, level: 1, starts: build.stages.map(() => null), bases: build.stages.map(() => -1), here: 0 };
   assert.equal(validCardState(overIpc(card)), true, `a ${n}-stage build is refused by the card`);
 });
 

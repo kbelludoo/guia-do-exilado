@@ -1,0 +1,26 @@
+Item Class: Helmets
+Rarity: Rare
+Oblivion Guardian
+Kamasan Tiara
+--------
+Quality: +24% (augmented)
+Energy Shield: 203 (augmented)
+--------
+Requires: Level 75, 107 Int
+--------
+Sockets: S S 
+--------
+Item Level: 81
+--------
+{ Prefix Modifier "Dazzling" (Tier: 1) — Energy Shield }
++61(61-73) to maximum Energy Shield
+{ Prefix Modifier "Hunter's" (Tier: 3) — Attack }
++275(237-346) to Accuracy Rating
+{ Suffix Modifier "of the Lightning" (Tier: 2) — Elemental, Lightning, Resistance }
++38(36-40)% to Lightning Resistance
+{ Suffix Modifier "of the Virtuoso" (Tier: 2) — Attribute }
++33(31-33) to Intelligence
+{ Crafted Suffix Modifier "of Archaeology" (Tier: 1) }
+15(15-18)% increased Rarity of Items found
+{ Prefix Modifier "Veiled" }
+Desecrated Prefix

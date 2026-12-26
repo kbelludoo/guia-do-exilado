@@ -3,7 +3,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { app } = require('electron');
 const shared = require('./shared.cjs');
-const { regexWidth, applyZoom } = require('../windowing/zoom.cjs');
+const { menuWidth, applyZoom } = require('../windowing/zoom.cjs');
 const itemWindow = require('../windowing/item-window.cjs');
 const macroMenu = require('../windowing/macro-menu.cjs');
 const overlays = require('../windowing/overlays.cjs');
@@ -42,7 +42,7 @@ function runSnapshot() {
       if (!shared.regexWin) regexMenu.createRegexWindow();
       await overlays.whenOverlayReady(shared.regexWin, '.menu');
       regexMenu.markRegexShown();
-      shared.regexWin.setSize(regexWidth(), 420);
+      shared.regexWin.setSize(menuWidth(), 420);
       applyZoom(shared.regexWin);
       overlays.send(shared.regexWin, 'regex:show', { items: regexMenu.regexItems(), last: null });
       if (process.env.GDE_SNAPSHOT_REGEX === 'sub') {

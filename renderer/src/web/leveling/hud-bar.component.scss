@@ -1,41 +1,13 @@
+@use './hud-shared' as hud;
+
 /* One wide, short strip (players found the panel too tall). */
 :host {
   display: flex;
   align-items: stretch;
-  min-height: 64px;
+  min-height: 62px;
   font-family: var(--font-body);
   color: #fff;
   text-shadow: 0 1px 2px #000;
-}
-
-.where {
-  flex: none;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 1px;
-  min-width: 140px;
-  max-width: 220px;
-  padding: 4px 16px;
-  border-right: 1px solid #3a3027;
-  font-family: var(--font-title);
-  text-transform: uppercase;
-  white-space: nowrap;
-  .act {
-    font-size: 22px;
-    font-weight: 700;
-    letter-spacing: 0.06em;
-    color: #a9c9f5;
-  }
-  .area {
-    max-width: 100%;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    font-size: 15px;
-    letter-spacing: 0.08em;
-    color: #c9d8ee;
-  }
 }
 
 .body {
@@ -54,12 +26,14 @@
   align-items: center;
   gap: 2px 24px;
   min-width: 0;
+  // The area drops to its own line when the objective needs the whole width.
   &.main {
-    font-size: 21px;
+    gap: 0 18px;
+    font-size: 19px;
     font-weight: 600;
   }
   &.sub {
-    font-size: 17px;
+    font-size: 16px;
     font-weight: 500;
     color: #e6dccf;
     &:empty {
@@ -80,14 +54,15 @@
   }
 }
 
+.area {
+  @include hud.area;
+  flex: 1 0 auto;
+  max-width: 100%;
+  text-align: right;
+}
+
 .objective {
-  .obj-ic {
-    color: #ff9a3c;
-  }
-  .title {
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
+  white-space: normal;
   em {
     font-style: normal;
     color: #ff9a3c;
@@ -95,7 +70,8 @@
 }
 
 .bonus {
-  font-size: 19px;
+  color: #f0c58a;
+  white-space: normal;
 }
 
 // Long reward lists wrap item by item instead of running past the bar's edge.
@@ -118,9 +94,12 @@
 }
 
 .note {
-  color: #e6dccf;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
   overflow: hidden;
-  text-overflow: ellipsis;
+  color: #e6dccf;
+  white-space: normal;
 }
 
 .dest {
@@ -136,11 +115,7 @@
 .vendor {
   color: #f0c58a;
   kbd {
-    font: inherit;
-    font-size: 15px;
-    border: 1px solid #7a5a35;
-    background: rgba(0, 0, 0, 0.35);
-    border-radius: 5px;
+    @include hud.key;
     padding: 0 6px;
   }
 }
@@ -156,8 +131,7 @@
     color: #b4a899;
   }
   &.ringing {
-    color: #8fb6e6;
-    animation: alarmBlink 0.9s ease-in-out infinite;
+    @include hud.ringing;
   }
 }
 
@@ -177,10 +151,10 @@
   flex-direction: column;
   align-items: flex-end;
   justify-content: center;
-  gap: 3px;
-  padding: 4px 12px;
-  border-left: 1px solid #3a3027;
-  font-size: 17px;
+  gap: 5px;
+  padding: 4px 11px;
+  border-left: 1px solid rgba(201, 138, 82, 0.2);
+  font-size: 15px;
   white-space: nowrap;
 }
 
@@ -205,69 +179,16 @@
 .nav {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 5px;
 }
 
-.chev {
-  width: 24px;
-  height: 26px;
-  display: grid;
-  place-items: center;
-  border: none;
-  border-radius: 5px;
-  background: transparent;
-  color: #d8ccbb;
-  cursor: pointer;
-  &:hover:not(:disabled) {
-    color: #fff;
-    background: rgba(255, 255, 255, 0.08);
-  }
-  &:disabled {
-    opacity: 0.2;
-    cursor: default;
-  }
+.chev,
+.route {
+  @include hud.nav-button;
 }
 
 .lvl {
-  color: #e6dccf;
-  strong {
-    font-weight: 600;
-    color: inherit;
-  }
-  &.lvl-ok {
-    color: var(--ok);
-  }
-  &.lvl-edge {
-    color: var(--edge);
-  }
-  &.lvl-warn {
-    color: var(--warn);
-  }
-  &.lvl-danger {
-    color: var(--danger);
-  }
+  @include hud.level;
 }
 
-.route {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  margin-left: 6px;
-  padding: 1px 6px;
-  border: none;
-  border-radius: 4px;
-  background: transparent;
-  color: #ffad5c;
-  font: inherit;
-  cursor: pointer;
-  &:hover {
-    background: rgba(255, 173, 92, 0.12);
-    color: #ffd0a0;
-  }
-}
-
-@keyframes alarmBlink {
-  50% {
-    opacity: 0.35;
-  }
-}
+@include hud.blink;

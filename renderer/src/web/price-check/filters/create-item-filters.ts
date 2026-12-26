@@ -1,5 +1,5 @@
 import type { NumFilter, PricePlan } from './interfaces';
-import { CLASS_TO_CATEGORY, augCategoryOf, baseRuneSockets, ilvlCap, ilvlIrrelevant } from './item-classes';
+import { CANNON_BASE, CLASS_TO_CATEGORY, augCategoryOf, baseRuneSockets, ilvlCap, ilvlIrrelevant } from './item-classes';
 import { nf } from './util';
 import type { ParsedItem } from '../../../parser/item-parser';
 import type { PriceDataService } from '../trade/price-data.service';
@@ -7,8 +7,8 @@ import type { PriceDataService } from '../trade/price-data.service';
 export function createBasePlan(item: ParsedItem): PricePlan {
   const rarity = item.rarity;
   const cls = item.itemClass.replace(/s$/, '');
-  // Gems show their sockets as "G", equipment as "S".
-  const socketCount = (item.sockets?.match(/[A-Z]/g) ?? []).length;
+  // Gems show their sockets as "G", equipment as "S"; a "J" only takes a jewel.
+  const socketCount = (item.sockets?.match(/[GS]/g) ?? []).length;
   const base: PricePlan = {
     mode: 'search',
     title: item.name || item.base,
@@ -48,7 +48,7 @@ export function createBasePlan(item: ParsedItem): PricePlan {
       currency: '',
     },
     stats: [],
-    sockets: { total: socketCount, empty: Math.max(0, socketCount - item.mods.filter((m) => m.kind === 'rune').length) },
+    sockets: { total: socketCount },
     augCategory: augCategoryOf(item.itemClass),
     candidates: [],
     simQuality: null,
@@ -102,6 +102,9 @@ export function createItemPlan(item: ParsedItem, data: PriceDataService, base: P
   } else if (/^(Charms|Relics|Tablets)$/.test(item.itemClass) || /Flasks$/.test(item.itemClass)) {
     // Like EE2: charm, flask and tablet bases have their own implicit and relic bases differ in shape, so the base is the default.
     plan.filters.byBase = true;
+    // A magic copy brings the affix names in the name ("Overseer Tablet of Compartments"), which the site refuses as a type.
+    const known = knownType(item, data);
+    if (known && data.hasType(known)) plan.baseType = known;
   } else if (rarity === 'Magic' && plan.category && !isWaystone) {
     // The author asked: a magic item is priced like a normal one, by its base (its mods come checked in the preset).
     // Only a base the site knows: a plain copy keeps the affix names in the base and would find nothing.
@@ -110,6 +113,8 @@ export function createItemPlan(item: ParsedItem, data: PriceDataService, base: P
       plan.filters.byBase = true;
       plan.baseType = known;
     }
+  } else if (item.base === CANNON_BASE) {
+    plan.filters.byBase = true;
   }
   // Like EE2's exact preset: normal, unidentified and relics compare by item level (flasks and charms do not).
   const ilvlCounts = (rarity === 'Normal' || item.unidentified || item.itemClass === 'Relics') && !isUnique && !/^(Charms)$|Flasks$/.test(item.itemClass) && !ilvlIrrelevant(item.itemClass);
@@ -133,15 +138,18 @@ export function createItemPlan(item: ParsedItem, data: PriceDataService, base: P
     plan.filters.sanctified = 'any';
   }
   // Magic jewel: only magic ones enter the comparison.
-  if (item.itemClass === 'Jewels' && rarity === 'Magic') plan.filters.rarity = { enabled: true, value: 'magic' };
+  const magicJewel = item.itemClass === 'Jewels' && rarity === 'Magic';
+  if (magicJewel) plan.filters.rarity = { enabled: true, value: 'magic' };
   // The author asked for the item's own rarity selected by default (normal, magic or rare).
-  if (/^(Normal|Magic|Rare)$/.test(rarity) && !isWaystone) plan.filters.rarity.enabled = true;
+  if (/^(Normal|Magic|Rare)$/.test(rarity) && (!isWaystone || rarity === 'Normal')) plan.filters.rarity.enabled = true;
   plan.canToggleBase = !!plan.baseType && !!plan.category && !isUnique && !isWaystone && !item.unidentified;
   if (isUnique) plan.fixedLabel = plan.baseType ?? '';
   if (!plan.canToggleBase && !plan.fixedLabel) plan.fixedLabel = plan.baseType ?? plan.categoryLabel;
   // One "Corrupted" choice; set to yes it searches the item's own kind (twice or once, like EE2).
   // Like EE2 (waystones aside): a clean item only compares with clean ones; mirrored and sanctified copies stay out of rare, magic and normal.
   plan.filters.corrupted = !isWaystone && !item.corrupted && !item.sanctified ? 'no' : 'any';
+  // Like EE2: a corrupted magic jewel only compares with corrupted ones.
+  if (magicJewel && item.corrupted) plan.filters.corrupted = 'yes';
   if (/^(Normal|Magic|Rare)$/.test(rarity) && !isWaystone) {
     plan.filters.mirrored = item.mirrored ? 'any' : 'no';
     plan.filters.sanctified = item.sanctified ? 'any' : 'no';

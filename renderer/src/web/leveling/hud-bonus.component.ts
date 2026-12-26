@@ -22,7 +22,10 @@ type HudBonus = HudSnapshot['bonuses'][number];
             @if (!$first) {
               <span class="arrow">&ngsp;+&ngsp;</span>
             }
-            <img class="qi" [src]="it.icon" alt="" /><strong class="item">{{ it.name }}</strong>
+            @if (it.icon) {
+              <img class="qi" [src]="it.icon" alt="" />
+            }
+            <strong class="item">{{ it.name }}</strong>
           }
         }
         @if (showGain()) {

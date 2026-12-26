@@ -1,0 +1,95 @@
+<div class="two">
+  <div class="stack">
+    <section class="card pn res" [class.art]="winner()" [style.background-image]="winner()?.art" [style.background-position]="winner()?.at" aria-live="polite">
+      @if (spinning()) {
+        <strong class="pulse">{{ 'wheel.spinning' | t }}</strong>
+      } @else if (wheel.result(); as r) {
+        <small>{{ 'wheel.result' | t }}</small>
+        <strong>{{ name(r.name) }}</strong>
+        @if (wheel.mode() === 'ascendancy') {
+          <small>{{ name(r.className) }}</small>
+        }
+      } @else {
+        <p>{{ (wheel.failed() ? 'wheel.loadFail' : !wheel.entries().length && wheel.classes().length ? 'wheel.empty' : 'wheel.idle') | t }}</p>
+      }
+    </section>
+
+    <button type="button" class="btn primary spin" (click)="spin()" [attr.aria-disabled]="spinning() || !wheel.entries().length">
+      {{ (spinning() ? 'wheel.spinning' : 'wheel.spin') | t }}
+    </button>
+
+    <section class="card pn">
+      <header class="ph"><h3>{{ 'wheel.what' | t }}</h3></header>
+      <div class="seg">
+        <button type="button" [disabled]="spinning()" [attr.aria-pressed]="wheel.mode() === 'class'" [class.on]="wheel.mode() === 'class'" (click)="setMode('class')">{{ 'wheel.mode.class' | t }}</button>
+        <button type="button" [disabled]="spinning()" [attr.aria-pressed]="wheel.mode() === 'ascendancy'" [class.on]="wheel.mode() === 'ascendancy'" (click)="setMode('ascendancy')">{{ 'wheel.mode.ascendancy' | t }}</button>
+      </div>
+      <label class="ln elim">
+        <span class="tx"><b>{{ 'wheel.eliminate' | t }}</b><small>{{ 'wheel.eliminate.d' | t }}</small></span>
+        <input type="checkbox" class="toggle" [disabled]="spinning()" [checked]="wheel.eliminateMode()" (change)="toggleEliminate($event)" />
+      </label>
+    </section>
+
+    @if (wheel.eliminateMode()) {
+      <section class="card pn">
+        <header class="ph">
+          <h3>{{ 'wheel.out' | t }}</h3>
+          <span class="gr"></span>
+          <span class="mut">{{ 'wheel.left' | t: { n: wheel.entries().length, total: wheel.all().length } }}</span>
+        </header>
+        @if (eliminatedList().length) {
+          <ul class="out">
+            @for (e of eliminatedList(); track e.id) {
+              <li>
+                @if (art(e); as a) {
+                  <img [src]="a.src" alt="" [style.object-position]="'50% ' + a.faceY + '%'" />
+                }
+                {{ name(e.name) }}
+              </li>
+            }
+          </ul>
+        }
+        <button type="button" class="btn small full" (click)="reset()" [disabled]="spinning() || (!eliminatedList().length && !wheel.result())"><app-icon name="undo" [size]="15" /> {{ 'wheel.reset' | t }}</button>
+      </section>
+    }
+  </div>
+
+  <section class="card pn stage">
+    <div class="wrap">
+      <div class="pointer" aria-hidden="true"></div>
+      <svg #wheelSvg class="wheel" [class.turning]="spinning()" viewBox="-106 -106 212 212" role="img" [attr.aria-label]="'tools.tab.wheel' | t" [style.transform]="'rotate(' + wheel.rotation() + 'deg)'">
+        <defs>
+          <clipPath id="cw-slice"><path [attr.d]="shape().d" /></clipPath>
+          <clipPath id="cw-face"><circle cx="0" [attr.cy]="-MEDAL_AT" [attr.r]="MEDAL_R" /></clipPath>
+          <radialGradient id="cw-shade" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="100">
+            <stop offset=".08" stop-color="#14110e" />
+            <stop offset=".35" stop-color="#14110e" stop-opacity=".3" />
+            <stop offset=".6" stop-color="#14110e" stop-opacity="0" />
+          </radialGradient>
+        </defs>
+        <circle r="103" class="rim" />
+        @for (s of slices(); track s.entry.id) {
+          <g [attr.transform]="'rotate(' + s.angle + ')'">
+            <path [attr.d]="shape().d" [attr.fill]="s.fill" class="edge" />
+            @if (s.img; as i) {
+              <image [attr.href]="i.src" [attr.x]="-i.size / 2" [attr.y]="i.y" [attr.width]="i.size" [attr.height]="i.size" [attr.clip-path]="many() ? 'url(#cw-face)' : 'url(#cw-slice)'" />
+            }
+            @if (many()) {
+              <circle cx="0" [attr.cy]="-MEDAL_AT" [attr.r]="MEDAL_R" class="ring" />
+              <text [attr.transform]="'translate(0 -44) rotate(' + s.turn + ')'" [attr.font-size]="s.font">{{ s.label }}</text>
+            } @else {
+              <path [attr.d]="shape().d" fill="url(#cw-shade)" />
+              <path [attr.d]="shape().band" fill-rule="evenodd" class="band" />
+              <path [attr.d]="shape().d" fill="none" class="edge" />
+              <text y="-91.5" [attr.font-size]="s.font">{{ s.label }}</text>
+            }
+          </g>
+        }
+        @if (wonSlice(); as won) {
+          <path [attr.d]="shape().d" class="won" [attr.transform]="'rotate(' + won.angle + ')'" />
+        }
+        <circle r="11" class="hub" />
+      </svg>
+    </div>
+  </section>
+</div>

@@ -92,7 +92,7 @@
   font-weight: 600;
   white-space: nowrap;
   flex: none;
-  padding: 4px 11px;
+  padding: 4px 20px;
   font-size: 14px;
   border-radius: 8px;
 }
@@ -103,17 +103,48 @@
   color: #e0a36a;
   white-space: nowrap;
   flex: none;
-  padding: 4px 8px;
+  padding: 4px 9px;
   font-size: 12px;
   border-radius: 8px;
+}
+
+.matched .trade.site {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border-color: var(--buy-line);
+  background: linear-gradient(180deg, var(--buy-bg-2), var(--buy-bg));
+  color: var(--buy);
+
+  &:hover {
+    border-color: var(--buy);
+    color: var(--buy-hi);
+  }
 }
 
 .rmode {
   display: flex;
   align-items: center;
+  flex: none;
   gap: 12px;
-  padding: 4px 0 0;
-  min-height: 28px;
+  margin-top: 8px;
+  min-height: 26px;
+}
+
+.hid {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: 13px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.hid.on {
+  color: var(--copper-2);
 }
 
 .qed {
@@ -139,20 +170,27 @@
   display: flex;
   align-items: center;
   color: var(--text-2);
-  white-space: normal;
-  margin: 8px 0;
+  flex: none;
+  margin: 6px 0 9px;
   font-size: 15px;
   position: sticky;
   bottom: 0;
   z-index: 5;
-  background: #16110d;
-  border: 1px solid #2e251c;
-  border-radius: 8px;
-  padding: 4px 6px 4px 9px;
-  margin-top: 3px;
+  padding: 2px 0;
   gap: 6px;
-  row-gap: 3px;
-  flex-wrap: nowrap;
+  container-type: scroll-state;
+}
+
+// Over the filters (tall item in a short window) the bar needs its own background.
+@container scroll-state(stuck: bottom) {
+  .matched::before {
+    content: '';
+    position: absolute;
+    inset: -4px -12px -11px;
+    z-index: -1;
+    border-top: 1px solid #3a3027;
+    background: #1b1714;
+  }
 }
 
 .matched .m-l {

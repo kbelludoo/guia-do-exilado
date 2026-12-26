@@ -158,6 +158,11 @@ export function asTurn(t: unknown): Turn {
   return { r, f: v.f === true };
 }
 
+// The mirror is applied before the turn, so a turned drawing needs the opposite turn to swap left and right on screen.
+export function flipped(t: Turn): Turn {
+  return { r: (4 - t.r) % 4, f: !t.f };
+}
+
 export function turnCss(saved: Turn | undefined): string {
   const t = asTurn(saved);
   if (!t.r && !t.f) return '';

@@ -2,13 +2,16 @@
   <div class="sec-head">
     <h3><app-icon name="star" [size]="15" /> {{ 'svc.requests' | t }}</h3>
   </div>
-  @if (!state.loggedIn()) {
+  @if (!state.meAsked()) {
+    <p class="wait-line" role="status">{{ 'svc.loading' | t }}</p>
+  } @else if (!state.loggedIn()) {
     <p class="empty">{{ 'svc.requests.login' | t }}</p>
-  } @else if (state.requestsError()) {
-    <p class="bad small">{{ state.requestsError() }}</p>
   } @else if (!state.requests()) {
-    <p class="empty">{{ 'svc.loading' | t }}</p>
+    <p [class]="state.requestsError() ? 'bad small' : 'empty'">{{ state.requestsError() || ('svc.loading' | t) }}</p>
   } @else {
+    @if (state.requestsError(); as err) {
+      <p class="bad small" role="alert">{{ err }}</p>
+    }
     @for (r of state.requests()!; track r.id) {
       <div class="row req">
         <div class="what">
@@ -27,9 +30,9 @@
           </span>
         </div>
         <span class="grow"></span>
-        @if (r.vouched) {
+        @if (r.vouched || reminders.rated().has(r.id)) {
           <span class="good small"><app-icon name="check" [size]="13" /> {{ 'svc.vouch.done' | t }}</span>
-        } @else if (r.canVouch) {
+        } @else if (ratable(r)) {
           <div class="vote">
             <span class="stars" role="radiogroup" [attr.aria-label]="'svc.vouch.stars' | t">
               @for (n of stars; track n) {
@@ -37,7 +40,7 @@
               }
             </span>
             <input type="text" maxlength="300" [placeholder]="'svc.vouch.text' | t" [ngModel]="texts()[r.id] ?? ''" (ngModelChange)="setText(r.id, $event)" />
-            <button class="btn small primary" [disabled]="!!state.busy() || !picked()[r.id]" (click)="send(r)">{{ 'svc.vouch.btn' | t }}</button>
+            <button class="btn small primary" [disabled]="!!state.busy() || !picked()[r.id]" [appBusy]="state.busy()" (click)="send(r)">{{ 'svc.vouch.btn' | t }}</button>
           </div>
         } @else if (tooSoon(r)) {
           <span class="muted small"><app-icon name="clock" [size]="13" /> {{ 'svc.vouch.wait' | t: { t: waitLeft(r) } }}</span>

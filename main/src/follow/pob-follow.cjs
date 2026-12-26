@@ -43,8 +43,13 @@ function itemsOf(set, byId) {
   return out;
 }
 
-// One list drives the stages (the longest); the others join by title, then by position when the counts match.
-// A list with a single entry is shared by every stage.
+// A row's start level: the source's own (Maxroll minLevel) or the one written in its title.
+function rowLevel(row) {
+  return Number.isInteger(row?.level) && row.level > 0 ? row.level : model.levelHints(row?.title).level;
+}
+
+// One list drives the stages (the longest); the others join by title, then by position when the counts match,
+// then by start level; otherwise a stage keeps the previous stage's row. A list with a single entry is shared by every stage.
 function pairStages(skillSets, specs, itemSets) {
   const lists = [
     { kind: 'skills', rows: skillSets },
@@ -52,19 +57,33 @@ function pairStages(skillSets, specs, itemSets) {
     { kind: 'items', rows: itemSets },
   ];
   const lead = lists.reduce((a, b) => (b.rows.length > a.rows.length ? b : a));
-  const pick = (rows, row, index) => {
+  const sameTitle = (a, b) => Boolean(key(a.title)) && key(a.title) === key(b.title);
+  const pick = (rows, row, index, prev) => {
     if (!rows.length) return null;
     if (rows.length === 1) return rows[0];
-    const byTitle = rows.find((r) => key(r.title) && key(r.title) === key(row.title));
+    const byTitle = rows.find((r) => sameTitle(r, row));
     if (byTitle) return byTitle;
-    return rows.length === lead.rows.length ? rows[index] : null;
+    if (rows.length === lead.rows.length) return rows[index];
+    const level = rowLevel(row);
+    if (level != null) {
+      const below = rows.filter((r) => rowLevel(r) != null && rowLevel(r) <= level);
+      if (below.length) return below.reduce((a, b) => (rowLevel(b) >= rowLevel(a) ? b : a));
+    }
+    if (prev) return prev;
+    // First stage with no match: the first row no other stage claims by title (not the endgame one).
+    return rows.find((r) => !lead.rows.some((l) => sameTitle(r, l))) ?? rows[0];
   };
-  return lead.rows.map((row, index) => ({
-    title: row.title,
-    skills: lead.kind === 'skills' ? row : pick(skillSets, row, index),
-    spec: lead.kind === 'tree' ? row : pick(specs, row, index),
-    itemSet: lead.kind === 'items' ? row : pick(itemSets, row, index),
-  }));
+  const out = [];
+  lead.rows.forEach((row, index) => {
+    const prev = out[index - 1];
+    out.push({
+      title: row.title,
+      skills: lead.kind === 'skills' ? row : pick(skillSets, row, index, prev?.skills),
+      spec: lead.kind === 'tree' ? row : pick(specs, row, index, prev?.spec),
+      itemSet: lead.kind === 'items' ? row : pick(itemSets, row, index, prev?.itemSet),
+    });
+  });
+  return out;
 }
 
 function buildFromPobXml(xml, opts = {}) {
@@ -95,4 +114,40 @@ function buildFromPobXml(xml, opts = {}) {
   return withPobXml(build, xml);
 }
 
-Object.assign(exports, { buildFromPobXml, pairStages, withPobXml, pobXmlOf });
+
+// A pasted character: its active set, or the item set and tree picked in the app. jewels = the ones in the tree and in items.
+function activeStageFromPobXml(xml, itemSetId = '', treeSetId = '') {
+  if (!pobData.isPobXml(xml)) throw new Error('Not a Path of Building build');
+  const data = pobData.parseBuildData(xml);
+  const items = pobData.parseItems(xml);
+  const pick = (rows, id) => rows.find((r) => String(r.id) === id) ?? rows.find((r) => r.active) ?? rows[0] ?? null;
+  const set = pick(items.sets, itemSetId);
+  const spec = pick(data.treeSpecs, treeSetId);
+  const stage = model.makeStage({
+    id: 'character',
+    title: '',
+    groups: groupsOf(pick(data.skillSets, '')),
+    tree: treeOf(spec),
+    items: itemsOf(set, items.byId),
+  });
+  return { ...stage, jewels: jewelsOf(set, spec, items.byId), otherWeapons: otherWeaponsOf(set, items.byId) };
+}
+
+// Weapon sets 2 and 3, with PoB2's slot names: the engine tells which one the main skill uses.
+function otherWeaponsOf(set, byId) {
+  return Object.entries(set?.otherWeapons ?? {})
+    .filter(([, itemId]) => byId.has(itemId))
+    .map(([slotName, itemId]) => ({ slotName, item: byId.get(itemId) }));
+}
+
+function jewelsOf(set, spec, byId) {
+  const inItems = Object.entries(set?.slots ?? {})
+    .filter(([slotName]) => /Jewel Socket/i.test(slotName))
+    .map(([slotName, itemId]) => ({ slotName, nodeId: null, itemId }));
+  const inTree = (spec?.jewels ?? []).map((j) => ({ slotName: `Jewel ${j.nodeId}`, nodeId: j.nodeId, itemId: j.itemId }));
+  return [...inItems, ...inTree]
+    .filter((j) => byId.has(j.itemId))
+    .map(({ slotName, nodeId, itemId }) => ({ slotName, nodeId, item: { slot: 'jewel', ...byId.get(itemId) } }));
+}
+
+Object.assign(exports, { buildFromPobXml, activeStageFromPobXml, pairStages, withPobXml, pobXmlOf });

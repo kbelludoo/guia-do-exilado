@@ -7,12 +7,15 @@ const ELEMENTAL = new Set(['fire', 'cold', 'lightning']);
 const POB_ELEMENT = { fire: 'Fire', cold: 'Cold', lightning: 'Lightning', chaos: 'Chaos' };
 
 const OFFENSE_EPS = 0.5;
+const SPIRIT_EPS = 0.05;
 const UNEXPLAINED_DELTA_RATIO = 0.05;
 const MATERIAL_HIT_SHARE = 0.15;
 const OFFENSE_NOISE_FLOOR_PCT = 1.0;
 const SKILL_COLLAPSE = 1.0;
 const AT_CAP_EPSILON = 0.05;
 const RESOURCE_EPS = 0.01;
+// Share of the mana cost that regeneration must cover for the skill to still be usable.
+const MANA_COVERAGE = 0.95;
 const ATTR_EPS = 0.05;
 
 const SCORE = { equivalent: 50, useful: 60, minorUpgrade: 53, minorDowngrade: 47, meaningfulDowngrade: 40 };
@@ -32,6 +35,7 @@ const GUARDRAILS = {
   ATTRIBUTE_REQUIREMENT_LOST: { ceiling: NOT_VIABLE_CEILING, notViable: true },
   EQUIP_REQUIREMENT_NOT_MET: { ceiling: NOT_VIABLE_CEILING, notViable: true },
   RES_CAP_LOST: { ceiling: SIDEGRADE_CEILING, notViable: false },
+  SPIRIT_SHORTAGE: { ceiling: SIDEGRADE_CEILING, notViable: false },
   RES_DEFICIT_WORSENED_MATERIAL: { ceiling: MINOR_UPGRADE_CEILING, notViable: false },
   RES_DEFICIT_WORSENED: { ceiling: LEGACY_MILD_DEFICIT_CEILING, notViable: false },
   REQUIRED_DEFENCE_THRESHOLD: { ceiling: MINOR_UPGRADE_CEILING, notViable: false },
@@ -88,9 +92,11 @@ function resolvePrimaryMetric(buildInfo, metrics) {
   const fullSkills = Array.isArray(info.full_dps_skills) ? info.full_dps_skills.filter((s) => String(s).trim()) : [];
   const o = offenseOutputs(metrics, prefix, fullSkills.length > 0);
   const identified = known ? 'high' : 'low';
-  const pick = (field, confidence, unresolved = false) => ({ field: prefix + field, confidence, unresolved });
+  const pick = (field, confidence, unresolved = false, extra = {}) => ({ field: prefix + field, confidence, unresolved, owner, ...extra });
 
   if (owner === 'PLAYER' && fullSkills.length && metrics && 'FullDPS' in metrics) return pick('FullDPS', identified);
+  // Full DPS (PoB reports it on the player) measures the army, or stands in for a selected minion that deals nothing.
+  if (owner === 'MINION' && (fullSkills.length >= 2 || (fullSkills.length && o.combined <= OFFENSE_EPS)) && zero(metrics, 'FullDPS') > OFFENSE_EPS) return { ...pick('FullDPS', identified), field: 'FullDPS' };
   if (owner === 'MINION') return o.combined > 0 ? pick('CombinedDPS', identified) : pick('CombinedDPS', 'low', true);
   // An effect that deals no damage (an ammo load, for one): PoB's figure for it is not damage.
   if ((id.ammo_load_effect || id.damage_target === false) && (o.combined > 0 || o.hit > 0)) return pick('CombinedDPS', 'low', true);
@@ -105,14 +111,15 @@ function resolveByComposition(o, id, owner, known, identified, pick) {
   // PoB's showAverage CombinedDPS is damage per hit, not per second.
   const differs = (a, b) => Math.abs(a - b) > Math.max(1e-6, b * 1e-6);
   if ((id.show_average || (o.combined > 0 && o.hit > 0 && differs(o.hit, o.combined))) && o.combined > 0 && !differs(o.combined, o.average)) {
-    return pick('TotalDPS', identified);
+    return pick('TotalDPS', identified, false, { perUse: true });
   }
   if (o.ailmentTotal > 0 && o.dot > 0 && owner === 'PLAYER') return pick('CombinedDPS', 'low', true);
   if (o.ailmentTotal > 0 && owner === 'PLAYER') {
     const dominant = Object.keys(o.ailments).reduce((a, b) => (o.ailments[b] > o.ailments[a] ? b : a));
-    if (id.stat_set_no_hit_damage && o.ailments[dominant] > OFFENSE_EPS) return pick(`${dominant}DPS`, identified);
+    const noHit = Boolean(id.stat_set_no_hit_damage);
+    if (noHit && o.ailments[dominant] > OFFENSE_EPS) return pick(`${dominant}DPS`, identified, false, { ailment: dominant, noHit });
     const materialHit = o.combined > 0 && o.hit >= o.combined * MATERIAL_HIT_SHARE;
-    if (o.ailments[dominant] > o.hit && !materialHit) return pick(`${dominant}DPS`, identified);
+    if (o.ailments[dominant] > o.hit && !materialHit) return pick(`${dominant}DPS`, identified, false, { ailment: dominant, noHit });
     if (o.combined > 0) return pick('CombinedDPS', identified);
   }
   const dot = Math.max(o.dot, o.fullDot);
@@ -258,33 +265,62 @@ function attributeWarnings(rawCur, rawCand) {
   return out;
 }
 
-function equipWarnings(item, rawCur, rawCand) {
+const shortBy = (need, have) => (need === null || have === null ? 0 : Math.max(0, need - have));
+
+// An item worn with the same shortage, or a worse one, shows that the numbers are off (a pasted character), not that the new item cannot be used.
+function equipWarnings(item, rawCur, rawCand, equipped) {
   const failed = [];
   const level = num(item, 'level_req');
   const charLevel = num(rawCur, 'CharacterLevel');
-  if (level !== null && charLevel !== null && level > charLevel) failed.push({ metric: 'level', need: level, have: charLevel });
+  if (shortBy(level, charLevel) > shortBy(num(equipped, 'level_req'), charLevel)) failed.push({ metric: 'level', need: level, have: charLevel });
   for (const [metric, key, field] of [['strength', 'req_str', 'Str'], ['dexterity', 'req_dex', 'Dex'], ['intelligence', 'req_int', 'Int']]) {
     const need = num(item, key);
     const have = num(rawCand, field);
-    if (need !== null && need > 0 && have !== null && need > have) failed.push({ metric, need, have });
+    if (shortBy(need, have) > shortBy(num(equipped, key), num(rawCur, field)) + ATTR_EPS) failed.push({ metric, need, have });
   }
   if (!failed.length) return [];
   const f = failed[0];
-  return [{ code: 'EQUIP_REQUIREMENT_NOT_MET', severity: 'critical', metric: f.metric, values: { cand: f.have, cap: f.need } }];
+  return [{ code: 'EQUIP_REQUIREMENT_NOT_MET', severity: 'critical', metric: f.metric, values: { cand: f.have, cap: f.need }, explains: failed.map((x) => x.metric) }];
 }
 
-function manaSustainLost(rawCur, rawCand) {
+// An attribute the item itself lacks is its own warning, not "other items" too.
+function wearWarnings(item, rawCur, rawCand, equipped) {
+  const equip = equipWarnings(item, rawCur, rawCand, equipped);
+  const explained = new Set(equip.flatMap((w) => w.explains));
+  return [...attributeWarnings(rawCur, rawCand).filter((w) => !explained.has(w.metric)), ...equip.map(({ explains, ...w }) => w)];
+}
+
+// PoB's cost is for using the skill without a break and its regeneration leaves out leech and flasks:
+// a few percent short is still playable (0 = enough, 1 = a little short, 2 = runs out).
+function manaState(cost, regen) {
+  if (cost <= regen + RESOURCE_EPS) return 0;
+  return regen >= cost * MANA_COVERAGE - 1e-9 ? 1 : 2;
+}
+
+// Only what the item changes counts.
+function manaWarning(rawCur, rawCand) {
   const cost = [num(rawCur, 'ManaPerSecondCost'), num(rawCand, 'ManaPerSecondCost')];
   const regen = [num(rawCur, 'ManaRegenRecovery'), num(rawCand, 'ManaRegenRecovery')];
   if ([...cost, ...regen].some((v) => v === null)) return null;
-  const lost = cost[0] <= regen[0] + RESOURCE_EPS && cost[1] > regen[1] + RESOURCE_EPS;
-  return lost ? { cand: cost[1], cap: regen[1] } : null;
+  const after = manaState(cost[1], regen[1]);
+  if (after <= manaState(cost[0], regen[0])) return null;
+  const [code, severity] = after === 2 ? ['RESOURCE_FAILURE', 'critical'] : ['RESOURCE_SHORT', 'high'];
+  return { code, severity, metric: 'mana', values: { cand: cost[1], cap: regen[1] } };
 }
 
-function buildWarnings(profile, resist, rawCur, rawCand, item) {
+// PoB keeps every skill on when Spirit runs out, so the numbers alone never show it. Only a shortage the item causes counts.
+function spiritShortage(rawCur, rawCand) {
+  const [before, after] = [num(rawCur, 'SpiritUnreserved'), num(rawCand, 'SpiritUnreserved')];
+  if (before === null || after === null) return null;
+  const quest = zero(rawCur, 'QuestSpiritMissing');
+  if (before + quest < -SPIRIT_EPS || after + quest >= -SPIRIT_EPS) return null;
+  return { missing: Math.ceil(-(after + quest) - SPIRIT_EPS), unverified: quest > 0 };
+}
+
+function buildWarnings(profile, resist, rawCur, rawCand, item, equipped) {
   const warnings = [];
   const off = profile.primary_offense;
-  if (off.current !== null && off.candidate !== null && off.current > SKILL_COLLAPSE && off.candidate <= SKILL_COLLAPSE) {
+  if (off.current !== null && off.current > SKILL_COLLAPSE && (off.candidate ?? 0) <= SKILL_COLLAPSE) {
     warnings.push({ code: 'MAIN_SKILL_INVALID', severity: 'critical', metric: 'primary_offense' });
   }
   for (const r of Object.values(resist.elements)) {
@@ -296,9 +332,14 @@ function buildWarnings(profile, resist, rawCur, rawCand, item) {
   if (hit.absolute_delta !== null && hit.absolute_delta < 0 && Math.abs(hit.percent_delta ?? 0) >= 0.5) {
     warnings.push({ code: 'MAX_HIT_DOWN', hidden: true });
   }
-  const mana = manaSustainLost(rawCur, rawCand);
-  if (mana) warnings.push({ code: 'RESOURCE_FAILURE', severity: 'critical', metric: 'mana', values: mana });
-  warnings.push(...attributeWarnings(rawCur, rawCand), ...equipWarnings(item, rawCur, rawCand));
+  const mana = manaWarning(rawCur, rawCand);
+  if (mana) warnings.push(mana);
+  const spirit = spiritShortage(rawCur, rawCand);
+  if (spirit) {
+    const [code, severity] = spirit.unverified ? ['SPIRIT_SHORTAGE_UNVERIFIED', 'high'] : ['SPIRIT_SHORTAGE', 'critical'];
+    warnings.push({ code, severity, metric: 'spirit', values: { cand: spirit.missing } });
+  }
+  warnings.push(...wearWarnings(item, rawCur, rawCand, equipped));
   const floor = num(rawCur, 'RequiredEHP') ?? num(rawCand, 'RequiredEHP');
   const ehp = profile.ehp;
   if (floor !== null && ehp.current !== null && ehp.candidate !== null && ehp.candidate < floor - 0.5 && floor - 0.5 <= ehp.current) {
@@ -317,6 +358,7 @@ function evaluateGuardrails(codes, resist, profile) {
     const maxHitLost = codes.has('MAX_HIT_DOWN') || resist.lost.some((el) => (profile[`${el}_max_hit`]?.absolute_delta ?? 0) < -0.5);
     add('RES_CAP_LOST', maxHitLost ? CAP_LOSS_DOWNGRADE_CEILING : SIDEGRADE_CEILING);
   }
+  if (codes.has('SPIRIT_SHORTAGE')) add('SPIRIT_SHORTAGE');
   if (codes.has('RES_DEFICIT_WORSENED')) {
     const material = resist.worsened.some((el) => ELEMENTAL.has(el) && (resist.elements[el].candidateDeficit ?? 0) >= RES_MATERIAL_DEFICIT_POINTS);
     add(material ? 'RES_DEFICIT_WORSENED_MATERIAL' : 'RES_DEFICIT_WORSENED');
@@ -429,8 +471,34 @@ function bandOf(score) {
   return 'MEANINGFUL_DOWNGRADE';
 }
 
+const DIRECTION_PCT = 1.0;
+const AILMENTS = ['Poison', 'Ignite', 'Bleed'];
+const pctChange = (before, after) => (before === null || after === null || Math.abs(before) <= OFFENSE_EPS ? null : (after / before - 1) * 100);
+const dotRate = (raw) => num(raw, 'TotalDotDPS') ?? AILMENTS.reduce((s, a) => s + zero(raw, `${a}DPS`), 0);
+
+// The scored number alone does not show which way the total damage went.
+function ailmentDisagrees(primary, rawCur, rawCand) {
+  if (primary.owner !== 'PLAYER') return false;
+  if (!AILMENTS.some((a) => zero(rawCur, `${a}DPS`) > OFFENSE_EPS || zero(rawCand, `${a}DPS`) > OFFENSE_EPS)) return false;
+  const hitPct = pctChange(zero(rawCur, 'TotalDPS'), zero(rawCand, 'TotalDPS'));
+  const moved = (pct) => pct !== null && Math.abs(pct) >= DIRECTION_PCT;
+  if (primary.perUse) {
+    // Per-use (showAverage) skills score the hit rate, which leaves the ailment/DoT rate out.
+    const totalPct = pctChange(zero(rawCur, 'TotalDPS') + dotRate(rawCur), zero(rawCand, 'TotalDPS') + dotRate(rawCand));
+    if (moved(totalPct) && (!moved(hitPct) || hitPct > 0 !== totalPct > 0)) return true;
+  }
+  if (primary.ailment && !primary.noHit) {
+    const share = (raw) => (zero(raw, 'CombinedDPS') > OFFENSE_EPS ? zero(raw, 'TotalDPS') / zero(raw, 'CombinedDPS') : 0);
+    const ailmentPct = pctChange(num(rawCur, `${primary.ailment}DPS`), num(rawCand, `${primary.ailment}DPS`));
+    const material = Math.max(share(rawCur), share(rawCand)) >= MATERIAL_HIT_SHARE;
+    if (material && moved(hitPct) && moved(ailmentPct) && hitPct > 0 !== ailmentPct > 0) return true;
+  }
+  return false;
+}
+
 function isPartial(profile, primary, rawCur, rawCand) {
   if (primary.unresolved || primary.confidence === 'low' || profile.primary_offense.missing) return true;
+  if (ailmentDisagrees(primary, rawCur, rawCand)) return true;
   if (profile.ehp.missing || profile.worst_max_hit.missing) return true;
   const totems = [num(rawCur, 'GroupTotemLimit'), num(rawCand, 'GroupTotemLimit')];
   return totems[0] !== null && totems[1] !== null && totems[0] !== totems[1];
@@ -452,11 +520,11 @@ function decideVerdict(rawScore, guardrails, partial, conflict) {
 }
 
 /** 50 = same as equipped; guardrail-only warning codes stay internal. */
-function judgeSlot({ buildInfo, baselineRaw, candidateRaw, item }) {
+function judgeSlot({ buildInfo, baselineRaw, candidateRaw, item, equipped }) {
   const primary = resolvePrimaryMetric(buildInfo, baselineRaw);
   const profile = buildMetricProfile(baselineRaw, candidateRaw, primary.field);
   const resist = analyzeResistances(baselineRaw, candidateRaw);
-  const warnings = buildWarnings(profile, resist, baselineRaw, candidateRaw, item);
+  const warnings = buildWarnings(profile, resist, baselineRaw, candidateRaw, item, equipped);
   const guardrails = evaluateGuardrails(new Set(warnings.map((w) => w.code)), resist, profile);
   const rawScore = scoreProfile(profile, resist);
   const partial = isPartial(profile, primary, baselineRaw, candidateRaw);
@@ -474,4 +542,4 @@ function judgeSlot({ buildInfo, baselineRaw, candidateRaw, item }) {
   };
 }
 
-module.exports = { judgeSlot, resolvePrimaryMetric, PUBLIC_VERDICT_ORDER };
+module.exports = { judgeSlot, spiritShortage, wearWarnings, resolvePrimaryMetric, PUBLIC_VERDICT_ORDER };

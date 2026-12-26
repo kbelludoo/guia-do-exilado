@@ -1,13 +1,19 @@
 @if (state.plan()?.bulk; as bulk) {
-  <div class="cx-head">
-    <div class="cx-main">
-      <span class="cx-n">1</span>
-      @if (bulk.image) {
-        <img [src]="bulk.image" alt="" class="ico" />
-      }
-      <span class="cx-name">{{ bulk.text | game }}</span>
-      @if (svc.reference(); as ref) {
-        @let v = svc.parts(ref.div);
+  <app-item-title>
+    @if (bulk.stack > 1) {
+      <button class="min-stock" [class.on]="bulk.minStock" [attr.aria-pressed]="bulk.minStock" (click)="state.toggleMinStock()" [title]="'price.cx.minStockHint' | t">
+        <i></i>{{ 'price.cx.minStock' | t: { n: bulk.stack } }}
+      </button>
+    }
+  </app-item-title>
+  @if (svc.reference(); as ref) {
+    @let v = svc.parts(ref.div);
+    <div class="cx-head">
+      <div class="cx-main">
+        <span class="cx-n">1</span>
+        @if (bulk.image) {
+          <img [src]="bulk.image" [alt]="bulk.text | game" [title]="bulk.text | game" class="ico" />
+        }
         <span class="cx-eq">⇄</span>
         <span class="cx-v">{{ v.n }}</span>
         @if (svc.image(v.id)) {
@@ -17,17 +23,16 @@
         @if (ref.change !== null) {
           <span class="ref-c" [class.up]="ref.change > 0" [class.down]="ref.change < 0">{{ ref.change > 0 ? '+' : '' }}{{ svc.num(ref.change) }}%</span>
         }
-      }
-    </div>
-    @if (svc.reference(); as ref) {
+      </div>
       @if (bulk.stack > 1) {
         @let w = svc.parts(ref.div * bulk.stack);
         <div class="cx-stack">
           {{ 'price.cx.stack' | t }}: <b>{{ bulk.stack }}</b> ⇄ <b>{{ w.n }}</b>
           @if (svc.image(w.id)) {
-            <img [src]="svc.image(w.id)" alt="" class="ico s" />
+            <img [src]="svc.image(w.id)" [alt]="w.text | game" [title]="w.text | game" class="ico s" />
+          } @else {
+            {{ w.text | game }}
           }
-          {{ w.text | game }}
         </div>
       }
       <div class="cx-src">
@@ -36,17 +41,10 @@
           <svg class="spark" viewBox="0 0 60 18" aria-hidden="true"><polyline [attr.points]="pts" /></svg>
         }
       </div>
-    }
-    @if (bulk.stack > 1) {
-      <button class="min-stock" [class.on]="bulk.minStock" [attr.aria-pressed]="bulk.minStock" (click)="state.toggleMinStock()" [title]="'price.cx.minStockHint' | t">
-        <i></i>{{ 'price.cx.minStock' | t: { n: bulk.stack } }}
-      </button>
-    }
-  </div>
-  @if (svc.reference(); as ref) {
+    </div>
     @if (ref.related.length) {
+      <span class="rel-t">{{ 'price.related' | t }}</span>
       <div class="rel">
-        <span class="rel-t">{{ 'price.related' | t }}</span>
         @for (x of ref.related; track x.name) {
           <span class="rel-i" [title]="x.name | game">
             @if (x.image) {

@@ -1,0 +1,110 @@
+<div class="box">
+  <div class="box-head">
+    <h3>{{ 'pob.up.w.title' | t }}</h3>
+    <button class="link-btn" (click)="s.resetWeights()"><app-icon name="undo" [size]="13" /> {{ 'pob.up.w.reset' | t }}</button>
+  </div>
+  <p class="box-sub">{{ 'pob.up.w.sub' | t }}</p>
+  @for (w of s.statWeights(); track w.stat) {
+    <div class="w-row">
+      <span class="w-name">{{ s.statLabel(w.stat, w.label) }}</span>
+      <input type="range" min="0" max="2" step="0.1" [ngModel]="w.weightMult" (ngModelChange)="s.setWeight(w.stat, $event)" [attr.aria-label]="s.statLabel(w.stat, w.label)" />
+      <input class="w-num" type="number" min="0" max="5" step="0.1" [ngModel]="w.weightMult" (ngModelChange)="s.setWeight(w.stat, $event)" [attr.aria-label]="s.statLabel(w.stat, w.label)" />
+      <button class="icon-btn" [disabled]="s.statWeights().length <= 1" (click)="s.removeWeight(w.stat)" [attr.aria-label]="'pob.up.w.remove' | t">×</button>
+    </div>
+  }
+  @if (s.statOptions().length) {
+    <div class="pair add">
+      <app-select [options]="s.statOptions()" [value]="s.addStatKey()" (valueChange)="s.addStatKey.set($any($event))" [placeholder]="'pob.up.w.pick' | t" />
+      <button class="btn small" [disabled]="!s.addStatKey()" (click)="s.addWeight()"><app-icon name="plus" [size]="14" /> {{ 'pob.up.w.add' | t }}</button>
+    </div>
+  }
+</div>
+
+<div class="box">
+  <h3>{{ 'pob.up.o.title' | t }}</h3>
+  <div class="o-grid">
+    <label class="field" [title]="'pob.up.pages.d' | t">
+      <span class="lbl">{{ 'pob.up.pages' | t }}</span>
+      <input type="number" min="1" max="10" [ngModel]="s.fetchPages()" (ngModelChange)="s.setPages($event)" />
+    </label>
+    <label class="field" [title]="'pob.up.o.minWeight.d' | t">
+      <span class="lbl">{{ 'pob.up.o.minWeight' | t }}</span>
+      <input type="number" min="0" step="0.1" [placeholder]="'pob.up.o.auto' | t" [ngModel]="s.minWeight()" (ngModelChange)="s.minWeight.set(s.numOrNull($event))" />
+    </label>
+    <div class="field" [title]="'pob.up.o.maxLevel.d' | t">
+      <span class="lbl">{{ 'pob.up.o.maxLevel' | t }}</span>
+      <div class="pair">
+        <input type="number" min="1" max="100" [placeholder]="'pob.up.noLimit' | t" [ngModel]="s.maxLevel()" (ngModelChange)="s.maxLevel.set(s.numOrNull($event))" [attr.aria-label]="'pob.up.o.maxLevel' | t" />
+        <button class="btn small" (click)="s.useBuildLevel()">{{ 'pob.up.o.buildLevel' | t }}</button>
+      </div>
+    </div>
+    @if (s.activeSlot()?.is_jewel) {
+      <div class="field">
+        <span class="lbl">{{ 'pob.up.o.jewelType' | t }}</span>
+        <app-select [options]="s.jewelTypeOptions()" [value]="s.jewelType()" (valueChange)="s.setJewelType($any($event))" [sort]="false" />
+      </div>
+    } @else {
+      <label class="field">
+        <span class="lbl">{{ 'pob.up.o.sockets' | t }}</span>
+        <input type="number" min="0" max="6" [placeholder]="'pob.up.noLimit' | t" [ngModel]="s.minSockets()" (ngModelChange)="s.minSockets.set(s.numOrNull($event))" />
+      </label>
+    }
+    @if (s.activeSlot()?.is_augmentable) {
+      <div class="field" [title]="'pob.up.o.runes.d' | t">
+        <span class="lbl">{{ 'pob.up.o.runes' | t }}</span>
+        <app-select [options]="s.behaviourOptions()" [value]="s.augmentBehaviour()" (valueChange)="s.augmentBehaviour.set($any($event))" [sort]="false" />
+      </div>
+    }
+    @if (s.activeSlot()?.is_amulet) {
+      <div class="field" [title]="'pob.up.o.anoint.d' | t">
+        <span class="lbl">{{ 'pob.up.o.anoint' | t }}</span>
+        <app-select [options]="s.behaviourOptions()" [value]="s.anointBehaviour()" (valueChange)="s.anointBehaviour.set($any($event))" [sort]="false" />
+      </div>
+    }
+  </div>
+  <div class="checks">
+    <label class="check"><input type="checkbox" [ngModel]="s.includeCorrupted()" (ngModelChange)="s.includeCorrupted.set($event)" /> {{ 'pob.up.o.corrupted' | t }}</label>
+    <label class="check"><input type="checkbox" [ngModel]="s.includeMirrored()" (ngModelChange)="s.includeMirrored.set($event)" /> {{ 'pob.up.o.mirrored' | t }}</label>
+    @if (s.slotUnique()) {
+      <label class="check" [title]="s.itemName(s.slotUnique())"><input type="checkbox" [ngModel]="s.onlyUnique()" (ngModelChange)="s.onlyUnique.set($event)" /> {{ 'pob.up.o.onlyUnique' | t }}</label>
+    }
+  </div>
+</div>
+
+<div class="box">
+  <h3>{{ 'pob.up.m.title' | t }}</h3>
+  <p class="box-sub">{{ 'pob.up.m.sub' | t }}</p>
+  <div class="pair">
+    <app-select [options]="s.modOptions()" [value]="s.modCandidate()" (valueChange)="s.modCandidate.set($any($event))" [placeholder]="'pob.up.m.pick' | t" />
+    <input class="m-min" type="number" [placeholder]="'pob.up.m.min' | t" [ngModel]="s.modMin()" (ngModelChange)="s.modMin.set(s.numOrNull($event))" [attr.aria-label]="'pob.up.m.min' | t" />
+  </div>
+  <div class="pair">
+    <button class="btn small" [disabled]="!s.modCandidate() || s.requiredMods().length >= s.maxConstraints" (click)="s.addConstraint('required')"><app-icon name="check" [size]="13" /> {{ 'pob.up.m.require' | t }}</button>
+    <button class="btn small" [disabled]="!s.modCandidate() || s.blockedMods().length >= s.maxConstraints" (click)="s.addConstraint('blocked')">× {{ 'pob.up.m.block' | t }}</button>
+  </div>
+  @if (s.requiredMods().length || s.blockedMods().length) {
+    <div class="chips">
+      @for (m of s.requiredMods(); track m.id) {
+        <span class="chip req">
+          <b>{{ 'pob.up.m.reqTag' | t }}</b> {{ m.text }}@if (m.min !== null && m.min !== undefined) { ≥ {{ m.min }} }
+          <button (click)="s.removeConstraint('required', m.id)" [attr.aria-label]="'pob.up.w.remove' | t">×</button>
+        </span>
+      }
+      @for (m of s.blockedMods(); track m.id) {
+        <span class="chip blk">
+          <b>{{ 'pob.up.m.blkTag' | t }}</b> {{ m.text }}@if (m.min !== null && m.min !== undefined) { ≥ {{ m.min }} }
+          <button (click)="s.removeConstraint('blocked', m.id)" [attr.aria-label]="'pob.up.w.remove' | t">×</button>
+        </span>
+      }
+    </div>
+  }
+</div>
+
+<div class="box wide url">
+  <h3>{{ 'pob.up.url.title' | t }}</h3>
+  <p class="box-sub">{{ 'pob.up.url.sub' | t }}</p>
+  <input type="url" placeholder="https://pathofexile2.com/trade/search/..." [ngModel]="s.pasteUrl()" (ngModelChange)="s.pasteUrl.set($event)" [attr.aria-label]="'pob.up.url.title' | t" />
+  <div class="acts-end">
+    <button class="btn small primary" [disabled]="s.searching() || !s.pasteUrl().trim()" (click)="linkSearch.emit()">{{ 'pob.up.url.run' | t }}</button>
+  </div>
+</div>

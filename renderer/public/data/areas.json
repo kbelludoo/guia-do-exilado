@@ -57,7 +57,7 @@
    "act": 1,
    "name": "Mausoleum of the Praetor",
    "levelMin": 7,
-   "levelMax": 7
+   "levelMax": 7.5
   },
   {
    "id": "g1_9",
@@ -75,8 +75,8 @@
    "id": "g1_11",
    "act": 1,
    "name": "Hunting Grounds",
-   "levelMin": 7,
-   "levelMax": 8
+   "levelMin": 7.5,
+   "levelMax": 8.5
   },
   {
    "id": "g1_12",
@@ -89,7 +89,7 @@
    "id": "g1_13_1",
    "act": 1,
    "name": "Ogham Farmlands",
-   "levelMin": 8,
+   "levelMin": 8.5,
    "levelMax": 9
   },
   {
@@ -130,8 +130,8 @@
    "id": "g2_2",
    "act": 2,
    "name": "Traitor's Passage",
-   "levelMin": 16.5,
-   "levelMax": 17.5
+   "levelMin": 16,
+   "levelMax": 17
   },
   {
    "id": "g2_3a",
@@ -142,56 +142,56 @@
    "id": "g2_3",
    "act": 2,
    "name": "Halani Gates",
-   "levelMin": 17.5,
-   "levelMax": 18.5
+   "levelMin": 17,
+   "levelMax": 18
   },
   {
    "id": "g2_4_1",
    "act": 2,
    "name": "Keth",
-   "levelMin": 18.5,
-   "levelMax": 19
+   "levelMin": 19.5,
+   "levelMax": 20
   },
   {
    "id": "g2_4_2",
    "act": 2,
    "name": "Lost City",
-   "levelMin": 19,
-   "levelMax": 20
+   "levelMin": 20,
+   "levelMax": 21
   },
   {
    "id": "g2_4_3",
    "act": 2,
    "name": "Buried Shrines",
-   "levelMin": 20,
-   "levelMax": 21
+   "levelMin": 21,
+   "levelMax": 22
   },
   {
    "id": "g2_5_1",
    "act": 2,
    "name": "Mastodon Badlands",
-   "levelMin": 21,
-   "levelMax": 21.5
+   "levelMin": 18,
+   "levelMax": 19
   },
   {
    "id": "g2_5_2",
    "act": 2,
    "name": "Bone Pits",
-   "levelMin": 21.5,
-   "levelMax": 22.5
+   "levelMin": 19,
+   "levelMax": 19.5
   },
   {
    "id": "g2_6",
    "act": 2,
    "name": "Valley of the Titans",
-   "levelMin": 22.5,
-   "levelMax": 23.5
+   "levelMin": 22,
+   "levelMax": 23
   },
   {
    "id": "g2_7",
    "act": 2,
    "name": "Titan Grotto",
-   "levelMin": 23.5,
+   "levelMin": 23,
    "levelMax": 24
   },
   {
@@ -206,14 +206,14 @@
    "act": 2,
    "name": "Path of Mourning",
    "levelMin": 25,
-   "levelMax": 26
+   "levelMax": 25
   },
   {
    "id": "g2_9_2",
    "act": 2,
    "name": "Spires of Deshar",
-   "levelMin": 26,
-   "levelMax": 27
+   "levelMin": 25,
+   "levelMax": 26
   },
   {
    "id": "g2_10_1",
@@ -227,13 +227,13 @@
    "act": 2,
    "name": "Mawdun Mine",
    "levelMin": 15.5,
-   "levelMax": 16.5
+   "levelMax": 16
   },
   {
    "id": "g2_12",
    "act": 2,
    "name": "The Dreadnought",
-   "levelMin": 27,
+   "levelMin": 26,
    "levelMax": 28.5
   },
   {
@@ -258,63 +258,63 @@
    "id": "g3_2_1",
    "act": 3,
    "name": "Infested Barrens",
-   "levelMin": 31,
-   "levelMax": 32
+   "levelMin": 30,
+   "levelMax": 31
   },
   {
    "id": "g3_2_2",
    "act": 3,
    "name": "Matlan Waterways",
-   "levelMin": 34,
-   "levelMax": 35
+   "levelMin": 33,
+   "levelMax": 34
   },
   {
    "id": "g3_4",
    "act": 3,
    "name": "Venom Crypts",
-   "levelMin": 30,
-   "levelMax": 31
+   "levelMin": 29,
+   "levelMax": 30
   },
   {
    "id": "g3_3",
    "act": 3,
    "name": "Jungle Ruins",
    "levelMin": 29,
-   "levelMax": 30
+   "levelMax": 29
   },
   {
    "id": "g3_5",
    "act": 3,
    "name": "Chimeral Wetlands",
-   "levelMin": 32,
-   "levelMax": 33
+   "levelMin": 31,
+   "levelMax": 32
   },
   {
    "id": "g3_6_1",
    "act": 3,
    "name": "Jiquani's Machinarium",
-   "levelMin": 33,
-   "levelMax": 33
+   "levelMin": 32,
+   "levelMax": 32
   },
   {
    "id": "g3_6_2",
    "act": 3,
    "name": "Jiquani's Sanctum",
-   "levelMin": 33,
-   "levelMax": 34
+   "levelMin": 32,
+   "levelMax": 33
   },
   {
    "id": "g3_7",
    "act": 3,
    "name": "Azak Bog",
-   "levelMin": 35,
-   "levelMax": 36
+   "levelMin": 34,
+   "levelMax": 35
   },
   {
    "id": "g3_8",
    "act": 3,
    "name": "Drowned City",
-   "levelMin": 36,
+   "levelMin": 35,
    "levelMax": 36
   },
   {
@@ -341,28 +341,28 @@
    "act": 3,
    "name": "Temple of Kopec",
    "levelMin": 37,
-   "levelMax": 38
+   "levelMax": 37
   },
   {
    "id": "g3_14",
    "act": 3,
    "name": "Utzaal",
-   "levelMin": 38,
-   "levelMax": 39
+   "levelMin": 37,
+   "levelMax": 38
   },
   {
    "id": "g3_16",
    "act": 3,
    "name": "Aggorat",
-   "levelMin": 39,
-   "levelMax": 40
+   "levelMin": 38,
+   "levelMax": 39
   },
   {
    "id": "g3_17",
    "act": 3,
    "name": "Black Chambers",
-   "levelMin": 40,
-   "levelMax": 41
+   "levelMin": 39,
+   "levelMax": 40
   },
   {
    "id": "g4_town",
@@ -374,35 +374,35 @@
    "id": "g4_1_1",
    "act": 4,
    "name": "Isle of Kin",
-   "levelMin": 41,
-   "levelMax": 41.5
+   "levelMin": 40,
+   "levelMax": 41
   },
   {
    "id": "g4_1_2",
    "act": 4,
    "name": "Volcanic Warrens",
-   "levelMin": 41.5,
-   "levelMax": 42
+   "levelMin": 41,
+   "levelMax": 41.5
   },
   {
    "id": "g4_2_1",
    "act": 4,
    "name": "Kedge Bay",
-   "levelMin": 42,
-   "levelMax": 42.5
+   "levelMin": 41.5,
+   "levelMax": 42
   },
   {
    "id": "g4_2_2",
    "act": 4,
    "name": "Journey's End",
-   "levelMin": 42.5,
-   "levelMax": 43
+   "levelMin": 42,
+   "levelMax": 42.5
   },
   {
    "id": "g4_3_1",
    "act": 4,
    "name": "Whakapanu Island",
-   "levelMin": 43,
+   "levelMin": 42.5,
    "levelMax": 43
   },
   {
@@ -410,13 +410,13 @@
    "act": 4,
    "name": "Singing Caverns",
    "levelMin": 43,
-   "levelMax": 43
+   "levelMax": 43.5
   },
   {
    "id": "g4_4_1",
    "act": 4,
    "name": "Eye of Hinekora",
-   "levelMin": 45,
+   "levelMin": 45.5,
    "levelMax": 46
   },
   {
@@ -424,7 +424,7 @@
    "act": 4,
    "name": "Halls of the Dead",
    "levelMin": 46,
-   "levelMax": 47
+   "levelMax": 46.5
   },
   {
    "id": "g4_4_3",
@@ -435,7 +435,7 @@
    "id": "g4_5_1",
    "act": 4,
    "name": "Abandoned Prison",
-   "levelMin": 43,
+   "levelMin": 43.5,
    "levelMax": 44
   },
   {
@@ -450,7 +450,7 @@
    "act": 4,
    "name": "Shrike Island",
    "levelMin": 44,
-   "levelMax": 45
+   "levelMax": 45.5
   },
   {
    "id": "g4_8a",
@@ -461,7 +461,7 @@
    "id": "g4_8b",
    "act": 4,
    "name": "Arastas",
-   "levelMin": 47,
+   "levelMin": 46.5,
    "levelMax": 47
   },
   {
@@ -469,7 +469,7 @@
    "act": 4,
    "name": "The Excavation",
    "levelMin": 47,
-   "levelMax": 48
+   "levelMax": 47
   },
   {
    "id": "g4_11_1a",
@@ -480,20 +480,27 @@
    "id": "g4_11_1b",
    "act": 4,
    "name": "Ngakanu",
-   "levelMin": 48,
-   "levelMax": 48
+   "levelMin": 47,
+   "levelMax": 47.5
   },
   {
    "id": "g4_11_2",
    "act": 4,
    "name": "Heart of the Tribe",
-   "levelMin": 49,
-   "levelMax": 49
+   "levelMin": 47.5,
+   "levelMax": 48
   },
   {
    "id": "g4_13",
    "act": 4,
    "name": "Plunder's Point"
+  },
+  {
+   "id": "g5_1",
+   "act": 5,
+   "name": "Oriath Harbour",
+   "levelMin": 49,
+   "levelMax": 49
   },
   {
    "id": "g5_town",
@@ -502,123 +509,116 @@
    "town": true
   },
   {
-   "id": "g5_1",
-   "act": 5,
-   "name": "Oriath Harbour",
-   "levelMin": 54,
-   "levelMax": 54
-  },
-  {
    "id": "g5_2",
    "act": 5,
    "name": "Slums of Theopolis",
-   "levelMin": 54,
-   "levelMax": 54
+   "levelMin": 49,
+   "levelMax": 49
   },
   {
    "id": "g5_3_1",
    "act": 5,
    "name": "The Cisterns",
-   "levelMin": 55,
-   "levelMax": 55
+   "levelMin": 50,
+   "levelMax": 50
   },
   {
    "id": "g5_4",
    "act": 5,
    "name": "Den of Pleasure",
-   "levelMin": 59,
-   "levelMax": 59
+   "levelMin": 54,
+   "levelMax": 54
   },
   {
    "id": "g5_5",
    "act": 5,
    "name": "Plaza of Patrons",
-   "levelMin": 55,
-   "levelMax": 55
+   "levelMin": 50,
+   "levelMax": 50
   },
   {
    "id": "g5_6",
    "act": 5,
    "name": "The Grand Arena",
-   "levelMin": 56,
-   "levelMax": 56
+   "levelMin": 51,
+   "levelMax": 51
   },
   {
    "id": "g5_7",
    "act": 5,
    "name": "Eternal Pantheon",
-   "levelMin": 56,
-   "levelMax": 56
+   "levelMin": 51,
+   "levelMax": 51
   },
   {
    "id": "g5_8_1",
    "act": 5,
    "name": "The Hallowed Tombs",
-   "levelMin": 56,
-   "levelMax": 56
+   "levelMin": 51,
+   "levelMax": 51
   },
   {
    "id": "g5_8_2",
    "act": 5,
    "name": "Blighted Crypt",
-   "levelMin": 58,
-   "levelMax": 58
+   "levelMin": 53,
+   "levelMax": 53
   },
   {
    "id": "g5_9",
    "act": 5,
    "name": "Gardens of Cecilia",
-   "levelMin": 57,
-   "levelMax": 57
+   "levelMin": 52,
+   "levelMax": 52
   },
   {
    "id": "g5_10",
    "act": 5,
    "name": "Fallen Estates",
-   "levelMin": 57,
-   "levelMax": 57
+   "levelMin": 52,
+   "levelMax": 52
   },
   {
    "id": "g5_11",
    "act": 5,
    "name": "Estate of the High Templar",
-   "levelMin": 58,
-   "levelMax": 58
+   "levelMin": 53,
+   "levelMax": 53
   },
   {
    "id": "g5_12",
    "act": 5,
    "name": "The Undercroft",
-   "levelMin": 58,
-   "levelMax": 58
+   "levelMin": 53,
+   "levelMax": 53
   },
   {
    "id": "g5_13",
    "act": 5,
    "name": "Cradle of the Nine",
-   "levelMin": 59,
-   "levelMax": 59
+   "levelMin": 54,
+   "levelMax": 54
   },
   {
    "id": "g5_14",
    "act": 5,
    "name": "The Procession Hall",
-   "levelMin": 59,
-   "levelMax": 59
+   "levelMin": 54,
+   "levelMax": 54
   },
   {
    "id": "g5_15",
    "act": 5,
    "name": "Noble Terraces",
-   "levelMin": 60,
-   "levelMax": 60
+   "levelMin": 55,
+   "levelMax": 55
   },
   {
    "id": "g5_16",
    "act": 5,
    "name": "Square of the Saviour",
-   "levelMin": 60,
-   "levelMax": 60
+   "levelMin": 55,
+   "levelMax": 55
   },
   {
    "id": "g6_town",
@@ -630,50 +630,50 @@
    "id": "g6_1",
    "act": 6,
    "name": "Corrupted Expanse",
-   "levelMin": 61,
-   "levelMax": 61
+   "levelMin": 56,
+   "levelMax": 56
   },
   {
    "id": "g6_2",
    "act": 6,
    "name": "Asala's Dream",
-   "levelMin": 61,
-   "levelMax": 61
+   "levelMin": 56,
+   "levelMax": 56
   },
   {
    "id": "g6_3",
    "act": 6,
    "name": "Doryani's Dream",
-   "levelMin": 62,
-   "levelMax": 62
+   "levelMin": 57,
+   "levelMax": 57
   },
   {
    "id": "g6_4",
    "act": 6,
    "name": "Tavakai's Dream",
-   "levelMin": 63,
-   "levelMax": 63
+   "levelMin": 58,
+   "levelMax": 58
   },
   {
    "id": "g6_5",
    "act": 6,
    "name": "Oriana's Dream",
-   "levelMin": 63,
-   "levelMax": 63
+   "levelMin": 58,
+   "levelMax": 58
   },
   {
    "id": "g6_6_1",
    "act": 6,
    "name": "Domain of the Beast",
-   "levelMin": 64,
-   "levelMax": 64
+   "levelMin": 59,
+   "levelMax": 59
   },
   {
    "id": "g6_6_2",
    "act": 6,
    "name": "Nexus of Nightmare",
-   "levelMin": 64,
-   "levelMax": 64
+   "levelMin": 59,
+   "levelMax": 59
   },
   {
    "id": "g_endgame_town",

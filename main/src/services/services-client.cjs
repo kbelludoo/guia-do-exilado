@@ -2,17 +2,22 @@
 // HTTP client for the Services Worker. The session token lives only in an encrypted cookie of its own partition and is never logged.
 const { net, session } = require('electron');
 const { dlog } = require('../app/debug-log.cjs');
+const { skewOf } = require('./vouch-reminders.cjs');
 const { ServiceError, codeOf, bodyOf, TOKEN_RE } = require('./services-model.cjs');
 
 const BASE_URL = 'https://guia-servicos.zahduk.workers.dev';
 const TOKEN_PARTITION = 'persist:guia-servicos';
 const TOKEN_COOKIE = 'gde_session';
 const TIMEOUT_MS = 10_000;
-const MAX_REPLY = 64 * 1024;
+// The fullest list (100 listings, every field at its limit) is about 270 KB.
+const MAX_REPLY = 512 * 1024;
 // The Worker keeps a session for 30 days.
 const TOKEN_DAYS = 30;
 
 let token = null;
+// ms to add to this computer's clock to get the server's; null before the first reply.
+let skew = null;
+const clockSkew = () => skew;
 
 // This partition never loads a page or sends a request, so the cookie is just encrypted storage.
 const tokenSession = () => session.fromPartition(TOKEN_PARTITION);
@@ -90,6 +95,7 @@ async function call(method, path, { body, auth = false } = {}) {
   let text;
   try {
     res = await net.fetch(BASE_URL + path, init);
+    skew = skewOf(res.headers.get('date'), Date.now()) ?? skew;
     text = await readCapped(res);
   } catch (err) {
     if (err instanceof ServiceError) throw err;
@@ -113,4 +119,4 @@ async function call(method, path, { body, auth = false } = {}) {
   throw new ServiceError(code);
 }
 
-Object.assign(exports, { BASE_URL, call, getToken, setToken, clearToken });
+Object.assign(exports, { BASE_URL, call, clockSkew, getToken, setToken, clearToken });

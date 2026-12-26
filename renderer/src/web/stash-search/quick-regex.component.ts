@@ -2,14 +2,13 @@ import { AfterViewInit, ChangeDetectionStrategy, Component, ElementRef, OnDestro
 import { bridge, type QuickRegexItem } from '../background/bridge';
 import { ConfigService } from '../background/config.service';
 import { TPipe } from '../i18n/i18n';
-import { IconComponent } from '../ui/icon.component';
 
 @Component({
   selector: 'app-quick-regex',
-  imports: [TPipe, IconComponent],
+  imports: [TPipe],
   changeDetection: ChangeDetectionStrategy.OnPush,
   styleUrls: ['../ui/overlay-menu.scss'],
-  styles: ':host { display: block; padding: 4px; user-select: none; }',
+  styles: ':host { display: block; padding: 3px; user-select: none; }',
   templateUrl: './quick-regex.component.html',
 })
 export class QuickRegexComponent implements AfterViewInit, OnDestroy {
@@ -40,7 +39,7 @@ export class QuickRegexComponent implements AfterViewInit, OnDestroy {
     const el = this.host.nativeElement as HTMLElement;
     this.ro = new ResizeObserver(() => {
       const menu = el.querySelector('.menu') as HTMLElement | null;
-      if (menu) bridge.regex.size(Math.ceil(menu.getBoundingClientRect().height) + 8);
+      if (menu) bridge.regex.size(Math.ceil(menu.getBoundingClientRect().height) + 6);
     });
     this.ro.observe(el);
   }
@@ -76,17 +75,6 @@ export class QuickRegexComponent implements AfterViewInit, OnDestroy {
       this.sub.set(it);
       this.sel.set(0);
     } else bridge.regex.pick(it.id, 0);
-  }
-
-  protected icon(name: string): string {
-    const n = name.toLowerCase();
-    if (/bota|boot|moviment|movement|speed/.test(n)) return 'steps';
-    if (/resist|armou?r|armadura|escudo|shield|defes/.test(n)) return 'shield';
-    if (/vida|life|heart/.test(n)) return 'heart';
-    if (/mana|spirit|esp[ií]rito/.test(n)) return 'drop';
-    if (/gema|gem|n[ií]vel|level|skill|habilidade/.test(n)) return 'spark';
-    if (/arma|weapon|bow|arco|besta|crossbow|sword|espada|dano|damage/.test(n)) return 'sword';
-    return 'bookmark';
   }
 
   protected short(text: string): string {

@@ -1,0 +1,71 @@
+// Left panel of Build do guia and Meu personagem, on top of the Stash Tracker sheet.
+.who {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 10px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--line);
+  > img {
+    flex: none;
+    width: 56px;
+    height: 56px;
+    border-radius: 50%;
+    object-fit: cover;
+    box-shadow: 0 0 0 1px var(--copper-dim), 0 0 14px rgba(0, 0, 0, 0.5);
+  }
+  > div {
+    min-width: 0;
+  }
+  h2 {
+    margin: 0 0 3px;
+    font: 600 var(--fs-lg) / 1.15 var(--font-title);
+    color: var(--copper-2);
+    overflow-wrap: anywhere;
+  }
+  small {
+    display: block;
+    color: var(--muted);
+    font-size: var(--fs-xs);
+    line-height: 1.45;
+  }
+  b {
+    color: var(--title);
+  }
+}
+
+.cap {
+  display: flex;
+  justify-content: space-between;
+  margin: 0 0 6px;
+  color: var(--muted);
+  font-size: var(--fs-xs);
+}
+
+.pair {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(7.4rem, 1fr));
+  gap: 6px;
+  margin-top: 8px;
+  .btn {
+    justify-content: center;
+    padding: 8px 6px;
+    font-size: var(--fs-xs);
+  }
+}
+
+.quit {
+  flex: none;
+  justify-content: center;
+  margin-top: 6px;
+  padding: 8px;
+  font-size: var(--fs-xs);
+  &.confirm {
+    border-color: var(--danger);
+    color: #ffd2cb;
+  }
+}
+
+.right > * {
+  flex: none;
+}

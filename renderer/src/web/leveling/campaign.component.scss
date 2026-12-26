@@ -57,6 +57,14 @@
   grid-template-rows: minmax(0, 1fr);
 }
 
+// Interface at 150% in the default window.
+@media (max-width: 1000px) {
+  .main {
+    grid-template-columns: minmax(14rem, 19rem) minmax(0, 1fr);
+    gap: 18px;
+  }
+}
+
 .toast {
   position: fixed;
   right: 24px;

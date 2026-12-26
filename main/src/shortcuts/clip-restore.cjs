@@ -4,60 +4,68 @@ const { clipboardSequence, clipboardHasFiles } = require('../app/win32.cjs');
 const shared = require('../app/shared.cjs');
 const { dlog } = require('../app/debug-log.cjs');
 const { looksLikeItem } = require('../app/item-text.cjs');
+const { readContents, writeContents, isEmpty } = require('./clip-content.cjs');
 
 // A second copy sent before the first arrived may land just after the restore; it is put back too within this time.
 const LATE_COPY_MS = 800;
 // A save never closed (window crashed mid-wait) is not reused past this.
 const STALE_MS = 15000;
-const EMPTY = Object.freeze({ text: '', html: '', rtf: '', image: null });
+// Reading the clipboard takes about 1 ms; one that does not answer must not hold the player's copy.
+const SAVE_WAIT_MS = 250;
 
 let session = null;
+let saving = null;
+// Copies asked for while the same save runs.
+let asked = 0;
+// The old text on its way back: a new save waits for it, or would take the item for the player's text.
+let restoring = null;
 
 function restoreEnabled() {
   return shared.config?.price?.restoreClipboard === true;
 }
 
-function readSafe(fn) {
+const readText = async () => (await clipboard.readText()) || '';
+
+// Item text already there counts as nothing, so a second check never puts back the first item.
+// Files copied in Explorer cannot be put back, so the restore is skipped for them.
+async function snapshot() {
+  await restoring;
+  const text = await readText();
+  if (looksLikeItem(text)) return { text: '', contents: {}, wasItem: true };
+  if (clipboardHasFiles()) return null;
+  const { contents, skipped } = await readContents();
+  return skipped && isEmpty(contents) ? null : { text, contents, wasItem: false };
+}
+
+async function snapshotInTime() {
+  let timer = null;
+  const late = new Promise((resolve) => {
+    timer = setTimeout(() => resolve(null), SAVE_WAIT_MS);
+  });
   try {
-    return fn();
-  } catch {
+    return await Promise.race([snapshot(), late]);
+  } catch (err) {
+    dlog('clipboard not saved', { msg: String(err?.message || err) });
     return null;
+  } finally {
+    clearTimeout(timer);
   }
 }
 
-// Item text already there counts as nothing, so a second check never puts back the first item.
-// Files or other formats copied elsewhere cannot be put back, so the restore is skipped for them.
-const SAVEABLE = /^(text\/plain|text\/html|text\/rtf|image\/png|image\/jpeg|image\/bmp)$/i;
-
-function snapshot() {
-  const text = readSafe(() => clipboard.readText()) || '';
-  if (looksLikeItem(text)) return { saved: EMPTY, wasItem: true };
-  const formats = readSafe(() => clipboard.availableFormats()) || [];
-  if (clipboardHasFiles() || formats.some((f) => !SAVEABLE.test(f))) return { unsafe: true };
-  const html = readSafe(() => clipboard.readHTML()) || '';
-  const rtf = readSafe(() => clipboard.readRTF()) || '';
-  const img = readSafe(() => clipboard.readImage());
-  const image = img && typeof img.isEmpty === 'function' && !img.isEmpty() ? img : null;
-  return { saved: { text, html, rtf, image }, wasItem: false };
-}
-
-function isEmpty(saved) {
-  return !saved.text && !saved.html && !saved.rtf && !saved.image;
-}
-
 function writeSaved(saved) {
+  const writing = putBack(saved).finally(() => {
+    if (restoring === writing) restoring = null;
+  });
+  restoring = writing;
+  return writing;
+}
+
+async function putBack(saved) {
   try {
-    if (isEmpty(saved)) clipboard.clear();
-    else {
-      const data = {};
-      if (saved.text) data.text = saved.text;
-      if (saved.html) data.html = saved.html;
-      if (saved.rtf) data.rtf = saved.rtf;
-      if (saved.image) data.image = saved.image;
-      clipboard.write(data);
-    }
+    await writeContents(saved.contents);
   } catch (err) {
     dlog('clipboard not restored', { msg: String(err?.message || err) });
+    return null;
   }
   return { seq: clipboardSequence(), text: saved.text };
 }
@@ -66,21 +74,47 @@ function inLateWindow(now = Date.now()) {
   return !!session && session.done && now < session.lateUntil;
 }
 
-// Right before the game is asked to copy; a press while a copy is still awaited keeps the first save.
-function beforeCopy() {
-  if (!restoreEnabled()) return;
+async function save() {
   const now = Date.now();
-  if (session && !session.done && now - session.at < STALE_MS) {
-    session = { ...session, expected: session.expected + 1 };
-    return;
-  }
-  const snap = snapshot();
-  if (snap.unsafe) {
+  const snap = await snapshotInTime();
+  if (!snap) {
     session = null;
     return;
   }
-  const saved = snap.wasItem && inLateWindow(now) ? session.saved : snap.saved;
-  session = { saved, at: now, startSeq: clipboardSequence(), expected: 1, done: false, lateUntil: 0 };
+  const saved = snap.wasItem && inLateWindow() ? session.saved : { text: snap.text, contents: snap.contents };
+  session = { saved, at: now, startSeq: clipboardSequence(), expected: asked, done: false, lateUntil: 0 };
+}
+
+const oneMoreCopy = () => {
+  if (session && !session.done) session = { ...session, expected: session.expected + 1 };
+};
+
+// Right before the game is asked to copy; a press while a copy is still awaited keeps the first save. Null = nothing to wait for.
+function beforeCopy() {
+  if (!restoreEnabled()) return null;
+  if (saving) {
+    asked++;
+    return saving;
+  }
+  if (session && !session.done && Date.now() - session.at < STALE_MS) {
+    oneMoreCopy();
+    return null;
+  }
+  asked = 1;
+  saving = save().finally(() => {
+    saving = null;
+  });
+  return saving;
+}
+
+// Sends the copy once the old clipboard is saved; a request dropped meanwhile leaves no save behind.
+function copySaved(send, stillWanted) {
+  const ready = beforeCopy();
+  if (!ready) return void send();
+  void ready.then(() => {
+    if (stillWanted()) send();
+    else if (session && !session.done) session = session.expected > 1 ? { ...session, expected: session.expected - 1 } : null;
+  });
 }
 
 // The saved clipboard may hold private text: kept only while a late copy can still come back.
@@ -98,25 +132,26 @@ function close(restore) {
   return restore ? writeSaved(s.saved) : null;
 }
 
-function stillHolds(seq, text) {
+async function stillHolds(seq, text) {
   const now = clipboardSequence();
   if (seq !== null && now !== null) return now === seq;
-  return (readSafe(() => clipboard.readText()) || '') === text;
+  return (await readText()) === text;
 }
 
 // The item text was read for the price or compare window: put the old clipboard back now, unless something was copied since.
-function afterItem(seq, text) {
+async function afterItem(seq, text) {
   if (!session || session.done) return null;
-  return close(stillHolds(seq, text));
+  const holds = await stillHolds(seq, text);
+  return session && !session.done ? close(holds) : null;
 }
 
 // No item came in time (or the copy was not used): restore only if the game left item text or emptied the clipboard.
-function afterNoItem() {
+async function afterNoItem() {
   if (!session || session.done) return null;
   const seq = clipboardSequence();
   if (seq !== null && seq === session.startSeq) return close(false);
-  const now = readSafe(() => clipboard.readText()) || '';
-  return close(now === '' || looksLikeItem(now));
+  const now = await readText();
+  return session && !session.done ? close(now === '' || looksLikeItem(now)) : null;
 }
 
 function lateCopyExpected() {
@@ -133,6 +168,8 @@ function takeLateCopy(text) {
 
 function resetClipRestore() {
   session = null;
+  saving = null;
+  restoring = null;
 }
 
-Object.assign(exports, { beforeCopy, afterItem, afterNoItem, lateCopyExpected, takeLateCopy, restoreEnabled, resetClipRestore, LATE_COPY_MS });
+Object.assign(exports, { beforeCopy, copySaved, afterItem, afterNoItem, lateCopyExpected, takeLateCopy, restoreEnabled, resetClipRestore, LATE_COPY_MS, SAVE_WAIT_MS });

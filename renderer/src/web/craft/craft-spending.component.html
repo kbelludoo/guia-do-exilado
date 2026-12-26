@@ -5,10 +5,9 @@
       <app-icon name="bag" [size]="20" /> <b>{{ usedCount() }}</b>
     </button>
     <span class="cost">
-      <app-icon name="coins" [size]="20" />
-      <b>{{ state.fmt(totalEx()) }} ex</b>
+      <b><app-craft-price [amount]="totalEx()" /></b>
       @if (totalDiv() >= 0.01) {
-        <small>{{ state.fmt(totalDiv()) }} div</small>
+        <small><app-craft-price [amount]="totalDiv()" orb="Divine Orb" /></small>
       }
     </span>
   </div>
@@ -23,7 +22,7 @@
           }
           <span class="un">{{ u.shown }}</span>
           <span class="uc">×{{ u.n }}</span>
-          <span class="up">{{ u.total === null ? ('craft.noPrice' | t) : state.fmt(u.total) + ' ex' }}</span>
+          <span class="up"><app-craft-price [amount]="u.total" /></span>
         </div>
       } @empty {
         <p class="muted">{{ 'craft.noUsed' | t }}</p>

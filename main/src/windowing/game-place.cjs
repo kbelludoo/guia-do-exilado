@@ -2,6 +2,8 @@
 // Fractions of the game window's inside (fx/fy 0..1), so it lands next to the game's panels at any resolution.
 const { screen } = require('electron');
 const { gameClientRect } = require('../app/win32.cjs');
+const shared = require('../app/shared.cjs');
+const { uiRect, uiRectIn, ultrawideMode } = require('./ultrawide.cjs');
 
 // e.g. 'top-right' puts the overlay's top right corner at (fx, fy).
 const ANCHORS = {
@@ -41,6 +43,29 @@ function gameBounds() {
   }
 }
 
+// Where the game draws its panels: the centred 16:9 area on an ultrawide screen (Settings > Overlays).
+function uiArea(rect) {
+  return uiRect(rect, ultrawideMode(shared.config));
+}
+
+// The same 16:9 area inside the display's work area (no taskbar).
+function uiWorkArea(display) {
+  return uiRectIn(display.bounds, display.workArea, ultrawideMode(shared.config));
+}
+
+// The game's side panel (inventory, stash) is this wide for its height.
+const PANEL_RATIO = 986 / 1600;
+
+// Where a card of width `w` goes to sit beside the panel under `point`. In windowed mode the panels follow the game's
+// window, not the screen's edge.
+function besidePanel(point, screenRect, w) {
+  const game = gameBounds();
+  const onGame = game && point.x >= game.x && point.x < game.x + game.width && point.y >= game.y && point.y < game.y + game.height;
+  const ui = uiArea(onGame ? game : screenRect);
+  const panel = Math.round(ui.height * PANEL_RATIO);
+  return { x: point.x - ui.x > ui.width / 2 ? ui.x + ui.width - panel - w : ui.x + panel, y: ui.y };
+}
+
 // Returns true when the game window was found (false = placed on the screen under the mouse).
 function placeOnGame(win, opts = {}) {
   if (!win || win.isDestroyed()) return false;
@@ -48,9 +73,9 @@ function placeOnGame(win, opts = {}) {
   const size = { width: opts.width ?? cur.width, height: opts.height ?? cur.height };
   const game = gameBounds();
   const display = game ? screen.getDisplayMatching(game) : screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
-  const ref = game || display.bounds;
+  const ref = uiArea(game || display.bounds);
   win.setBounds(placementRect(ref, size, opts, display.bounds));
   return !!game;
 }
 
-Object.assign(exports, { placeOnGame, gameBounds });
+Object.assign(exports, { placeOnGame, gameBounds, besidePanel, uiArea, uiWorkArea });

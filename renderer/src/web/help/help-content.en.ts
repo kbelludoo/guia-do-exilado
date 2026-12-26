@@ -40,14 +40,14 @@ export const HELP_EN: HelpSection[] = [
       { t: 'h', text: 'Open the app during a run' },
       {
         t: 'p',
-        text: 'With the game in focus, **hold** [[hk:guideHold]]. The Guide shows up on top of the game without pausing it. A quick tap on the key still works normally in the game. If you prefer a key you just press, pick one in **Open the Guide**, under **Start here → Start**. Clicking back on the game hides the Guide.',
+        text: 'With the game in focus, **hold** [[hk:guideHold]]. The Guide shows up on top of the game without pausing it. A quick tap on the key still works normally in the game. If you prefer a key you just press, pick one in **Open the Guide**, under **Start here → Hotkeys**. Clicking back on the game hides the Guide.',
       },
       { t: 'h', text: 'Closing and updating' },
       {
         t: 'list',
         items: [
           'The window **X** only hides the app. To quit, use **Quit** on the tray icon, next to the Windows clock.',
-          'When a new version is out, the footer shows a notice with an **Install** button. The same button is in **Settings → Version**.',
+          'When a new version is out, the footer shows a notice with an **Update now** button. The same button is in **Settings → Version**.',
           'Settings, saved searches, builds and notes stay after updating.',
         ],
       },
@@ -98,7 +98,7 @@ export const HELP_EN: HelpSection[] = [
       { t: 'h', text: 'HUD' },
       {
         t: 'p',
-        text: 'The current step also shows on top of the game, in a small panel called the **HUD**. Clicks go through the panel: only the buttons take the mouse. Drag it by the small square in the corner and close it with the X.',
+        text: 'The current step also shows on top of the game, in a small panel called the **HUD**. Clicks go through the panel: only the buttons take the mouse. Drag it by the picture of the act and close it with the X.',
       },
       { t: 'demo', demo: 'hud', caption: 'HUD in Act 2: area boss, permanent bonus, next destination, times and level (red when below the area level).' },
       { t: 'goto', label: 'Open the Campaign', route: '/campanha' },
@@ -125,7 +125,7 @@ export const HELP_EN: HelpSection[] = [
         t: 'list',
         items: [
           '**Create search**: pick what you want to find. The **Your search** panel shows what you marked, the ready Regex and the buttons to copy and save.',
-          '**My searches**: all your searches in one place, with **Copy**, **Trade** and **Edit**. The star adds the search to the quick menu ([[hk:regexMenu]]). Below are the vendor **Ready-made searches** for the campaign.',
+          '**My searches**: all your searches, split by category. Click one to copy it. The magnifier shows what it looks for, the star adds it to the quick menu ([[hk:regexMenu]]), and the three dots have **Edit**, **Rename** and **Delete**. Below are the vendor **Ready-made searches** for the campaign.',
         ],
       },
       { t: 'h', text: 'Tablets, Relics and Item bases' },
@@ -135,7 +135,7 @@ export const HELP_EN: HelpSection[] = [
       },
       {
         t: 'p',
-        text: 'The same search works for the stash and for trade: **Copy regex** takes it to the game and **Open on Trade** opens the site with the same choices.',
+        text: 'The same search works for the stash and for trade: **Copy** takes it to the game and **Trade** opens the site with the same choices.',
       },
       { t: 'h', text: 'Quick menu' },
       {
@@ -150,7 +150,7 @@ export const HELP_EN: HelpSection[] = [
       { t: 'demo', demo: 'f6', caption: 'Favorite searches for a Crossbow campaign.' },
       {
         t: 'tip',
-        text: '**Tip:** you can change how the quick menu works in **Settings → Regex and maps**, including which searches show up, closing the menu automatically and pasting the Regex into the game.',
+        text: '**Tip:** you can change how the quick menu works in **Settings → Regex and maps**, including which searches show up, closing the menu automatically and remembering your last choice.',
       },
       { t: 'goto', label: 'Open Regex', route: '/regex' },
     ],
@@ -166,25 +166,25 @@ export const HELP_EN: HelpSection[] = [
         t: 'p',
         text: 'You mark once the modifiers that hurt your build and the ones you are looking for, and Guia do Exilado uses those choices to build your stash and trade searches.',
       },
-      { t: 'h', text: 'Profile' },
-      { t: 'p', text: 'The profile has two parts:' },
+      { t: 'h', text: 'Search' },
+      {
+        t: 'p',
+        text: 'The screen opens with your search ready. Click **Copy** and paste it in the stash with Ctrl+F and Ctrl+V, or **Trade** to look for Waystones on the site with the same search. League, tier and price are only for Trade.',
+      },
+      { t: 'p', text: 'Click **Change modifiers** to choose what goes in the search:' },
       {
         t: 'list',
         items: [
-          '**Avoid modifiers**: give 1 to 3 skulls to the modifiers that hurt your build. The more skulls, the more dangerous the modifier.',
-          '**Look for modifiers**: give 1 to 3 stars to the modifiers you want to find, such as item quantity, rarity or monster pack size. If you want, set a minimum value.',
+          '**Want**: click once on the modifier you are looking for. On properties, such as rarity or monster pack size, you can also set a minimum value.',
+          "**Don't want**: click twice on the modifier that hurts your build.",
+          '**Clear**: click once more.',
         ],
       },
-      { t: 'p', text: 'You can create several profiles, for example one for each build or for each farming strategy.' },
-      { t: 'h', text: 'RegEx and Trade' },
+      { t: 'p', text: 'What you mark is kept in profiles. The three dots let you create others, for example one for each build or for each farming strategy.' },
+      { t: 'h', text: 'Map history and Sessions' },
       {
         t: 'p',
-        text: 'With the profile ready, the **RegEx** tab builds a stash search that hides dangerous Waystones and highlights the ones with what you are looking for. The **Trade** tab uses the same choices to look for Waystones on the trade site, with league, tier, price and corruption filters.',
-      },
-      { t: 'h', text: 'History' },
-      {
-        t: 'p',
-        text: 'Guia do Exilado keeps track of every map you run. Pick a map from the list to see its layout, its boss and how your runs went: how many times you ran it, the average time, the best time and how many runs had a death.',
+        text: 'Both screens are in the side menu, under **General**. Guia do Exilado keeps track of every map you run. In **Map history**, you see the average time, the best time and how many maps had a death. Click a map to see only that one, with its boss and every run you did. In **Sessions**, you see how each time you played went: how many maps you ran, how many per hour and where the time went.',
       },
       { t: 'h', text: 'Waystone panel' },
       {
@@ -248,24 +248,25 @@ export const HELP_EN: HelpSection[] = [
     blocks: [
       {
         t: 'p',
-        text: 'To work, it uses Path of Building 2 installed on your computer. You only need to import your build once.',
+        text: 'To work, it uses Path of Building 2 installed on your computer. Paste your character code once and update it when it changes.',
       },
       { t: 'h', text: 'How to use it' },
       {
         t: 'steps',
         items: [
           'Install Path of Building 2. Guia do Exilado finds it on its own; if it does not, point to the folder in **Settings → Integrations**.',
-          'In **My builds**, import your build from the Path of Building file, from the build code or from a pobb.in link. Before that, select your main damage skill in Path of Building.',
+          'In Path of Building 2, import your character and select your main damage skill. Then paste the code in the **Upgrader** (a pobb.in link or the file also works).',
           'In the game, hover over an item and press [[hk:pobCompare]]. A card shows a score and what gets better or worse.',
         ],
       },
       { t: 'demo', demo: 'upgrader', caption: 'Card for a bow with the "Pathfinder ice shot" build.' },
-      { t: 'p', text: 'Inside the app, the tool has two more sections:' },
+      { t: 'p', text: 'Inside the app, the tool has three tabs:' },
       {
         t: 'list',
         items: [
+          '**Gear**: shows your character stats and what it is wearing. Click the item you want to improve.',
           '**Compare item**: shows the full comparison, line by line, between the new item and the one you are using.',
-          '**Find upgrades**: looks on the trade site for items that improve your build and shows the score of each one.',
+          '**Find upgrades**: looks on the trade site for items that improve your character and shows the score of each one.',
         ],
       },
       { t: 'h', text: 'Reading the score' },
@@ -276,7 +277,7 @@ export const HELP_EN: HelpSection[] = [
       { t: 'h', text: 'My character' },
       {
         t: 'p',
-        text: 'To compare with what you really use, import your character in Path of Building 2, copy the code and paste it in **My character**. The Upgrader then uses it; paste again whenever your character changes. Without it, the **Guide build** is used.',
+        text: 'The Upgrader always compares with **your character**. Import it in Path of Building 2, copy the code and paste it in the **Upgrader** or in **My character**: it is the same in both. Paste it again when you level up or change an item.',
       },
       { t: 'tip', text: '**Tip:** the **My character** screen also shows what is missing to reach the current stage of the build you follow. In the Upgrader top bar you choose whether to rate the item for **Map** or **Boss**.' },
       { t: 'goto', label: 'Open the Upgrader', route: '/upgrader' },
@@ -305,7 +306,7 @@ export const HELP_EN: HelpSection[] = [
       {
         t: 'list',
         items: [
-          '**Estimated value**: for rare items, a price range based on the cheapest similar listings.',
+          '**Estimated value**: a price range based on the cheapest similar listings, with how much you can trust it.',
           '**Listings**: price, item level, seller and how long the item has been listed. The eye icon shows the listed item.',
           '**Whisper**: sends the ready-made message to the seller with one click.',
           '**Currency**: current poe.ninja price, value of the whole stack and price per unit.',
@@ -346,7 +347,6 @@ export const HELP_EN: HelpSection[] = [
           '**Gear and other items**: shortcuts to the Wiki, PoE2DB and Craft of Exile. With a build in the Upgrader, there is also a button to look for an upgrade.',
           '**Waystones**: the map rating, explained in the Maps section.',
           '**Gems**: the gem groups of your build, at the stage of your level. Use [[hk:gemSetPrev]] and [[hk:gemSetNext]] to switch groups and click a gem to search for it in the game.',
-          '**Emotions (Liquid Ire and the others)**: the amount goes straight to the Instill tool.',
         ],
       },
       { t: 'h', text: 'Other panels' },
@@ -387,6 +387,11 @@ export const HELP_EN: HelpSection[] = [
           '**Categories**: the left menu has Currency, Fragments, Runes, Essences, Gems, Delirium and more. The star saves an item to your **Favorites**.',
           '**Highlights**: the top shows the items in the spotlight right now, along with the league choice.',
           '**Change**: each item shows its current value, a small chart and how much the price changed in the last 7 days.',
+          '**Rates**: what each currency is worth now and how much was traded per hour.',
+          '**League start**: what went up and down the most in the first week of the last leagues.',
+          '**Flip**: what you can buy and sell for a gain in the in-game exchange.',
+          '**By name**: search a unique, gem, currency or base and see its average price.',
+          '**Gamble**: bases worth an Orb of Chance.',
           '**Converter**: converts values between currencies, for example how many Exalted Orbs a Divine Orb is worth.',
         ],
       },
@@ -418,7 +423,7 @@ export const HELP_EN: HelpSection[] = [
       },
       {
         t: 'tip',
-        text: '**One build:** your build is the same one the Upgrader, the gems and the tree ([[hk:passiveTree]]) use. If it has no Path of Building (Maxroll and most of Mobalytics), the Upgrader has no build.',
+        text: '**Guide build and My character:** the build you follow shows in the gems and the tree ([[hk:passiveTree]]). The Upgrader uses only **your character**.',
       },
       { t: 'goto', label: 'Open the Guides', route: '/guias' },
       { t: 'goto', label: 'Open Guide build', route: '/minha-build' },
@@ -429,7 +434,7 @@ export const HELP_EN: HelpSection[] = [
     icon: 'shield',
     title: 'Castles',
     short: "The league's faction war.",
-    intro: 'In the Conquerors of Wraeclast league, the Ezomyte, Maraketh and Karui factions fight over the castles of the atlas. The **Castles** button shows up in the top corner, next to Settings, while the war is on.',
+    intro: 'In the Conquerors of Wraeclast league, the Ezomyte, Maraketh and Karui factions fight over the castles of the atlas. The **Castles** button shows up in the side menu while the war is on.',
     blocks: [
       {
         t: 'list',
@@ -451,11 +456,38 @@ export const HELP_EN: HelpSection[] = [
     ],
   },
   {
+    id: 'templo',
+    icon: 'diamond',
+    title: 'Vaal Temple (beta)',
+    short: "Plan Atziri's temple before spending your cards.",
+    intro: "Build Atziri's temple here at your own pace, outside the game. It helps most when you don't know where to place a room, or when you want to plan the whole temple before you start. You don't need to memorise the rules: the app shows where each room fits and, when it doesn't fit, tells you why.",
+    blocks: [
+      {
+        t: 'list',
+        items: [
+          '**Build**: pick a room and click one of the lit tiles. You can save your layouts and copy a code so a friend can open the same temple in their app.',
+          '**My temple**: for when you are playing. Make the temple match yours, mark the cards and medallions you were given and click **Show where to place**. The app shows the order and the spot for each card.',
+          '**Ready layouts**: three finished temples, one to reach Atziri, one to farm the full temple and one with lots of Smithies. They all open step by step.',
+          '**Rooms and rules**: what each room gives at each tier and which rooms it works with.',
+        ],
+      },
+      {
+        t: 'p',
+        text: '**Example:** you were given a Path, a Garrison and a Smithy. Mark all three in My temple, click **Show where to place** and place them in the game in the order shown.',
+      },
+      {
+        t: 'tip',
+        text: '**Tip:** some rooms go away after the run. Click them in the app before the next round, and your temple stays the same as the one in the game.',
+      },
+      { t: 'goto', label: 'Open Vaal Temple', route: '/templo' },
+    ],
+  },
+  {
     id: 'ferramentas',
     icon: 'sliders',
     title: 'Tools',
     short: 'Small everyday tools.',
-    intro: 'Smaller features that help with everyday play. They live in the side menu: Craft and Instill in **Items**; Economy and Live search in **Market**; Macros, Alarms and Notes in **Tools**.',
+    intro: 'Smaller features that help with everyday play. They live in the side menu: Economy in **Featured**; Craft and Instill in **Items**; Live search, Macros, Alarms, Notes and Class wheel in **Tools**.',
     blocks: [
       { t: 'h', text: 'Macros' },
       {
@@ -471,7 +503,7 @@ export const HELP_EN: HelpSection[] = [
       { t: 'h', text: 'Instill' },
       {
         t: 'p',
-        text: 'Shows which passives you can make with your emotions. Type how many you have or hover over a stack in the game and press [[hk:omnikey]]. Then click a passive to search for it in the game.',
+        text: 'Look up a passive by name or effect and see the three emotions it needs. The order matters: follow the numbers 1, 2 and 3. **Find in game** finds the passive for you.',
       },
       { t: 'h', text: 'Alarms and Notes' },
       {
@@ -508,43 +540,6 @@ export const HELP_EN: HelpSection[] = [
         text: '**Tip:** **Interface scale** changes the size of the main window, and **General overlay size** changes every in-game panel at once.',
       },
       { t: 'goto', label: 'Open Settings', route: '/configuracoes' },
-    ],
-  },
-  {
-    id: 'problemas',
-    icon: 'info',
-    title: 'Common problems',
-    short: 'Common problems.',
-    intro: 'If something is not working, check the most common situations below and how to fix each one.',
-    blocks: [
-      {
-        t: 'faq',
-        items: [
-          {
-            q: 'The hotkeys do nothing',
-            a: 'The hotkeys only work with the game open on screen. If a red **!** shows at the top of the app, the game is running as administrator: open the game normally or open the Guide as administrator too. If another program uses the same key, change it in **Start here → Start**.',
-          },
-          { q: 'The panels do not show on top of the game', a: 'Set the game to **windowed** or **borderless fullscreen**. In regular fullscreen, Windows does not let anything show on top.' },
-          {
-            q: 'The footer does not show "Following your game"',
-            a: 'Go to **Settings → Integrations** and pick the Client.txt file, which is in the logs folder inside the game folder.',
-          },
-          {
-            q: 'The campaign guide does not move forward',
-            a: 'The guide moves forward when you enter the destination area. Enter an area further ahead so it can catch up, or use **Next step**.',
-          },
-          { q: 'Regex searches find nothing', a: 'Check that the **game language** in Settings is the same one you use in Path of Exile 2.' },
-          { q: 'The Upgrader does not find Path of Building 2', a: 'Point to the Path of Building 2 folder in **Settings → Integrations**.' },
-          {
-            q: 'The game freezes with the app open',
-            a: 'Turn on **Turn off hardware acceleration** in **Settings → General & interface** and restart the app.',
-          },
-          {
-            q: 'Windows warns about an "unrecognized app"',
-            a: 'This warning is common with independent programs. Click **More info** and then **Run anyway**.',
-          },
-        ],
-      },
     ],
   },
 ];

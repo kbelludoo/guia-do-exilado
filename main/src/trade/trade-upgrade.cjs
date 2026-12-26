@@ -26,8 +26,10 @@ function addUpgradeSearch(TradeClient, TradeError) {
       return !!err && err.status === 400 && /unknown sort key/i.test(String(err.message || ''));
     }
 
+    // "Query is too complex ... Logging in will increase this limit" is about size, not an expired login.
     _isLoginError(err) {
-      return !!err && (err.status === 401 || err.status === 403 || /logging in|log in|logged in/i.test(String(err.message || '')));
+      if (!err || this._isComplexityError(err)) return false;
+      return err.status === 401 || err.status === 403 || /logging in|log in|logged in/i.test(String(err.message || ''));
     }
 
     _pickCountSort(filters) {

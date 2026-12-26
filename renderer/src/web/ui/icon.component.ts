@@ -43,9 +43,11 @@ const PATHS: Record<string, string> = {
   database: 'M5 6c0-1.700 3.100-3 7-3s7 1.300 7 3-3.100 3-7 3-7-1.300-7-3zM5 6v6c0 1.700 3.100 3 7 3s7-1.300 7-3V6M5 12v6c0 1.700 3.100 3 7 3s7-1.300 7-3v-6',
   scroll: 'M8 4h10a2 2 0 0 1 2 2v1h-3M8 4a2 2 0 0 0-2 2v11a2 2 0 0 1-2 2h12a2 2 0 0 0 2-2V7M10 9h6M10 12.500h6',
   hammer: 'M12.500 6.500 17 2l5 5-4.500 4.500zM13 11 4.500 19.500a1.500 1.500 0 0 0 2 2L15 13M9.500 5.500 12 8',
-  wrench: 'M14.7 6.3a4 4 0 0 0-5.4 5.4L3.5 17.5l3 3 5.8-5.8a4 4 0 0 0 5.4-5.4l-2.4 2.4-2.6-.6-.6-2.6z',
   bell: 'M6 9a6 6 0 1 1 12 0c0 5 2 6.500 2 6.500H4S6 14 6 9zM10 19a2 2 0 0 0 4 0',
   hourglass: 'M7 3h10M7 21h10M8 3c0 5 4 6 4 9s-4 4-4 9M16 3c0 5-4 6-4 9s4 4 4 9',
+  user: 'M12 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM5 20c0-3.3 3-6 7-6s7 2.7 7 6',
+  userPlus: 'M15 19v-1a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v1M8.5 10a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7M19 8v6M22 11h-6',
+  userMinus: 'M15 19v-1a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v1M8.5 10a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7M17 8l5 5M22 8l-5 5',
   users: 'M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM3 20c0-3.300 2.700-6 6-6s6 2.700 6 6M16 4.300a3.500 3.500 0 0 1 0 6.400M18 14.200c1.800.800 3 2.600 3 4.800',
   coffee: 'M4 8h12v6a4 4 0 0 1-4 4H8a4 4 0 0 1-4-4zM16 9h1.500a2.500 2.500 0 0 1 0 5H16M7 3v2M10 3v2M13 3v2',
   coins: 'M9 4a5 3 0 1 0 0 6 5 3 0 0 0 0-6zM4 7v4c0 1.700 2.200 3 5 3M15 9a5 3 0 1 1 0 6M10 12v3c0 1.700 2.200 3 5 3s5-1.300 5-3v-6',
@@ -80,6 +82,8 @@ const PATHS: Record<string, string> = {
   pause: 'M8 5v14M16 5v14',
   play: 'M7 4.5v15l12-7.5z',
   reset: 'M4 12a8 8 0 1 0 2.4-5.7M4 4v4.5h4.5',
+  dots: 'M5 12h.01M12 12h.01M19 12h.01',
+  rotate: 'M4 11h10v10H4zM8 6h5a6 6 0 0 1 6 6M10.5 3.5 8 6l2.5 2.5',
   undo: 'M9 14L4 9l5-5M4 9h10.5a5.5 5.5 0 0 1 0 11H11',
   folder: 'M3 6.5h6l2 2h10V19H3z',
   paste: 'M9 4h6v3H9zM15 5.5h3V20H6V5.5h3',
@@ -108,6 +112,10 @@ const PATHS: Record<string, string> = {
   library: 'M5 4v16M9.5 4v16M14 5l4.5 14.5M3.5 20h17',
   bookmark: 'M6 3.5h12V21l-6-4.5L6 21z',
   sliders: 'M4 7h9M17 7h3M4 17h3M11 17h9M15 5v4M9 15v4',
+  eye: 'M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z',
+  eyeOff: 'M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM4 4l16 16',
+  chest: 'M3 9h18v11H3zM3 13h18M12 12v3M5 9V5h14v4',
+  cart: 'M2.5 4h2.6l2.3 11h10.4l2.2-8H5.8M9 20a1.2 1.2 0 1 0 0-.01M16.5 20a1.2 1.2 0 1 0 0-.01',
   bag: 'M5 8h14l-1 12H6zM9 8V6.5a3 3 0 0 1 6 0V8',
   castle: 'M4 21V9l2 1V6h2.5v2.5H11V5h2v3.5h2.5V6H18v4l2-1v12zM10 21v-4a2 2 0 0 1 4 0v4',
   scale: 'M12 4v16M8 20h8M5 7h14M12 4.5v2.5M5 7l-3 6a3 3 0 0 0 6 0zM19 7l-3 6a3 3 0 0 0 6 0z',
@@ -117,7 +125,7 @@ const PATHS: Record<string, string> = {
 @Component({
   selector: 'app-icon',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  template: `<svg [attr.width]="size()" [attr.height]="size()" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+  template: `<svg [attr.width]="size()" [attr.height]="size()" viewBox="0 0 24 24" [attr.fill]="filled() ? 'currentColor' : 'none'" stroke="currentColor"
     [attr.stroke-width]="stroke()" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path [attr.d]="d()" /></svg>`,
   styles: ':host{display:inline-flex;line-height:0}',
 })
@@ -125,5 +133,6 @@ export class IconComponent {
   readonly name = input.required<string>();
   readonly size = input(20);
   readonly stroke = input(1.6);
+  readonly filled = input(false);
   protected readonly d = computed(() => PATHS[this.name()] ?? '');
 }

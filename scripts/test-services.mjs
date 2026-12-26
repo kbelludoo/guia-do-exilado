@@ -1,8 +1,11 @@
 // Usage: npm run test:services
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
-import { createRequire } from 'node:module';
+import { createRequire, registerHooks } from 'node:module';
+import { installTsHarness, provide, requireMain } from './fixtures/test-harness.mjs';
 
+// The app imports TypeScript files without extension.
+registerHooks({ resolve: (spec, ctx, next) => next(/^\.\.?\/.*\/[^.]+$/.test(spec) && ctx.parentURL?.endsWith('.ts') ? spec + '.ts' : spec, ctx) });
 const require = createRequire(import.meta.url);
 const m = require('../main/src/services/services-model.cjs');
 const { setLang } = require('../main/src/app/lang.cjs');
@@ -97,10 +100,10 @@ await test('serviço: sem links, comandos ou menções', () => {
   badInput(() => m.validateService(svc({ details: 'http://golpe' })));
   badInput(() => m.validateService(svc({ needs: 'loja.net' })));
   badInput(() => m.validateService(bulk({ title: 'compra em site.com' })));
-  for (const d of ['loja.net', 'meusite.gg agora', 'bit.ly/x', 'bit . ly barato', 'entra no discord .gg/abc', 'discord . gg abc', 'chama @everyone', 'oi @here', 'vendo.shop']) {
+  for (const d of ['loja.net', 'meusite.gg agora', 'bit.ly/x', 'bit . ly barato', 'entra no discord .gg/abc', 'discord . gg abc', 'chama @everyone', 'oi @here', 'vendo.shop', 'meusite.pro', 'carry.ai barato', 'loja.de', 't . me/abc', 'T.me/abc', 'MEUSITE.ME', 'site.Me/abc', 'golpe.Shop?x=1', 'golpe.Shop:8080', 'golpe.Top#a']) {
     badInput(() => m.validateService(svc({ details: d })));
   }
-  for (const d of ['Feito. Me chama, 1.5 div', 'T15+ e ato 3.', 'Craft.Rápido', 'boss.']) {
+  for (const d of ['Feito. Me chama, 1.5 div', 'T15+ e ato 3.', 'Craft.Rápido', 'boss.', 'Mapa T15.Me passa', 'Ato 3 pronto.To online', 'chefe.Prontinho', 'boss.debaixo', 'Craft pronto.Pro mapa eu levo', 'Fechado.Ai te chamo', "I can't. Me and you"]) {
     assert.equal(m.validateService(svc({ details: d })).details, d);
   }
 });
@@ -280,6 +283,150 @@ await test('erros: código do servidor ou pelo status, texto nos dois idiomas', 
   assert.equal(pt, 'Abra o jogo para sussurrar.');
   assert.equal(en, 'Open the game to whisper.');
   for (const c of ['bad_input', 'login', 'banned', 'not_found', 'taken', 'limit', 'full_service', 'full_sell', 'too_soon', 'self', 'already', 'server', 'offline', 'busy', 'failed', 'cancelled']) assert.ok(m.errorText(c).length > 5, c);
+});
+
+await test('lista: categoria, busca e só quem está no horário', async () => {
+  const { filterItems } = await import('../renderer/src/web/services/services-view.ts');
+  const now = Date.UTC(2026, 11, 23, 15, 0);
+  const open = { days: 127, fromMin: 14 * 60, toMin: 16 * 60, tz: 0 };
+  const item = (id, type, title, character, schedule) => ({ id, type, title, character, owner: { name: 'dono' }, schedule });
+  const items = [item(1, 'boss', 'Arbiter of Ash', 'Martelo', open), item(2, 'boss', 'Simulacrum', 'Brasa', null), item(3, 'craft', 'Arco', 'Brasa', { ...open, fromMin: 18 * 60, toMin: 20 * 60 })];
+  const ids = (f) => filterItems(items, { type: '', query: '', nowOnly: false, ...f }, now).map((s) => s.id);
+  assert.deepEqual(ids({}), [1, 2, 3]);
+  assert.deepEqual(ids({ type: 'boss' }), [1, 2]);
+  assert.deepEqual(ids({ query: ' BRASA ' }), [2, 3]);
+  assert.deepEqual(ids({ nowOnly: true }), [1]);
+  assert.deepEqual(ids({ type: 'craft', nowOnly: true }), []);
+  assert.equal(items.length, 3);
+  assert.deepEqual(filterItems([item(4, 'boss', 'Pedra-guia grátis', 'Ação', null)], { type: '', query: 'gratis', nowOnly: false }, now).map((s) => s.id), [4]);
+  assert.deepEqual(filterItems([item(4, 'boss', 'Pedra-guia', 'Acao', null)], { type: '', query: 'AÇÃO', nowOnly: false }, now).map((s) => s.id), [4]);
+});
+
+await test('histórico: as estrelas aparecem aos 15 minutos sem ler a lista de novo', async () => {
+  const { ratable, tooSoon } = await import('../renderer/src/web/services/services-view.ts');
+  const MIN = 60 * 1000;
+  const r = { createdAt: 1e12, canVouch: false, vouched: false };
+  const at = (min, o = {}) => ratable({ ...r, ...o }, r.createdAt + min * MIN);
+  assert.deepEqual([tooSoon(r, r.createdAt + 14 * MIN), at(14)], [true, false]);
+  assert.deepEqual([tooSoon(r, r.createdAt + 15 * MIN), at(15)], [false, true]);
+  assert.equal(at(15, { vouched: true }), false);
+  assert.equal(at(14 * 24 * 60 + 1), false);
+  assert.equal(at(1, { canVouch: true }), true);
+});
+
+await test('lista grande do servidor cabe, e resposta sem fim continua recusada', async () => {
+  let body = '';
+  const headers = { date: 'Thu, 24 Dec 2026 12:00:00 GMT' };
+  const client = requireMain('services/services-client.cjs', { electron: { net: { fetch: async () => new Response(body, { headers }) }, session: {} }, real: ['services/services-model.cjs'] });
+  // 100 listings with every field full, in letters that take 3 bytes.
+  const full = { id: 123456789, kind: 'service', type: 'ascendancy', title: '€'.repeat(60), needs: '€'.repeat(80), details: '€'.repeat(300), owner: { id: '1'.repeat(20), name: '€'.repeat(80) }, character: '€'.repeat(23), amount: 999999.99, currency: 'exalted', extra: 'x'.repeat(400) };
+  body = JSON.stringify({ services: Array(100).fill(full) });
+  assert.ok(body.length > 64 * 1024);
+  assert.equal((await client.call('GET', '/v1/services')).services.length, 100);
+  body = JSON.stringify({ x: 'x'.repeat(1024 * 1024) });
+  await assert.rejects(client.call('GET', '/v1/services'), (e) => e.code === 'server');
+});
+
+await test('sair: sem resposta do servidor continua conectado e avisa; insistir sai só neste computador', async () => {
+  let token = '';
+  let answer = '';
+  const login = requireMain('services/services-login.cjs', {
+    electron: { app: {}, BrowserWindow: class {}, session: { fromPartition: () => ({ setPermissionRequestHandler() {}, clearStorageData: async () => {} }) } },
+    real: ['services/services-model.cjs'],
+    stubs: {
+      'services/services-client.cjs': {
+        BASE_URL: 'https://x.test',
+        getToken: async () => token,
+        clearToken: async () => (token = ''),
+        call: async () => {
+          if (answer) throw new m.ServiceError(answer);
+          return { ok: true };
+        },
+      },
+    },
+  });
+  const run = async (reply, anyway) => {
+    token = 'T';
+    answer = reply;
+    const code = await login.logout(anyway).then(() => '', (e) => e.code);
+    return [code, token];
+  };
+  assert.deepEqual(await run('', false), ['', '']);
+  assert.deepEqual(await run('login', false), ['', ''], 'o servidor já tinha encerrado a sessão');
+  for (const code of ['offline', 'busy', 'server']) {
+    assert.deepEqual(await run(code, false), ['logout', 'T'], code);
+    assert.deepEqual(await run(code, true), ['', ''], `${code}, de novo`);
+  }
+  assert.match(m.errorText('logout'), /só neste computador/);
+});
+
+await test('sair: só um segundo clique logo em seguida sai sem o servidor', async () => {
+  class ConfigService {}
+  class I18n {}
+  const asked = [];
+  const bridge = {
+    services: {
+      logout: async (anyway) => {
+        asked.push(anyway);
+        return anyway ? { ok: true, data: { loggedIn: false } } : { ok: false, code: 'logout', error: 'x' };
+      },
+    },
+  };
+  installTsHarness({ virtual: { '../background/bridge': { bridge }, '../background/config.service': { ConfigService }, '../i18n/i18n': { I18n } } });
+  provide(ConfigService, {});
+  provide(I18n, {});
+  const { ServicesState } = await import('../renderer/src/web/services/services.state.ts');
+  const state = new ServicesState();
+  const realNow = Date.now;
+  let clock = realNow();
+  Date.now = () => clock;
+  try {
+    await state.logout();
+    clock += 10_000;
+    await state.logout();
+    await state.logout();
+    clock += 3600_000;
+    await state.logout();
+  } finally {
+    Date.now = realNow;
+    state.stop();
+  }
+  assert.deepEqual(asked, [false, true, false, false]);
+});
+
+await test('avaliar não tira da mão os anúncios que estão na tela', async () => {
+  const Module = require('node:module');
+  const handlers = {};
+  const copied = [];
+  let asked = 0;
+  const service = { id: 1, kind: 'service', type: 'boss' };
+  const stubs = {
+    electron: { app: { getPath: () => '' }, ipcMain: { handle: (c, f) => (handlers[c] = f), on() {} }, clipboard: { writeText: (t) => copied.push(t) } },
+    '../host-files/store.cjs': { JsonStore: class { read() { return null; } write() {} } },
+    '../app/debug-log.cjs': { dlog() {} },
+    '../app/shared.cjs': {},
+    '../windowing/overlays.cjs': { send() {} },
+    '../app/win32.cjs': {},
+    '../trade/trade-ipc.cjs': {},
+    '../anoints/anoints-ipc.cjs': {},
+    './services-client.cjs': { call: async (_m, p) => (p.startsWith('/v1/services?') && asked++, {}), getToken: async () => null, clockSkew: () => 0 },
+    './services-login.cjs': { forgetOldLoginData() {} },
+    './services-model.cjs': { ...m, cleanServices: () => ({ services: [service] }), cleanRequests: () => [], needDealQty: () => 0, whisperFor: () => '@Ana oi' },
+  };
+  const load = Module._load;
+  Module._load = function (request, ...rest) {
+    return stubs[request] ?? load.call(this, request, ...rest);
+  };
+  try {
+    require('../main/src/services/services-ipc.cjs').registerServicesIpc();
+  } finally {
+    Module._load = load;
+  }
+  await handlers['services:list'](null, 'Standard', 'service', false);
+  assert.equal((await handlers['services:vouch'](null, 5, 5, '')).ok, true);
+  assert.deepEqual([(await handlers['services:request'](null, 1, 'copy')).ok, copied], [true, ['@Ana oi']]);
+  await handlers['services:list'](null, 'Standard', 'service', false);
+  assert.equal(asked, 2, 'a próxima lista vem do servidor, com a nota nova');
 });
 
 console.log(errors ? `\n${errors} de ${checked} teste(s) falharam.` : `serviços: ${checked} testes OK`);

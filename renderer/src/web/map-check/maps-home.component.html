@@ -1,0 +1,48 @@
+<section class="box">
+  <header class="hd">
+    <app-regex-item-pic class="medal" item="Waystone (Tier 15)" icon="map" />
+    <div class="ttl">
+      <h3>{{ 'mp.home.title' | t }}</h3>
+      <p>{{ (state.markedCount() ? 'mp.home.sub' : 'mp.home.empty') | t }}</p>
+    </div>
+    <button class="btn edit" [class.primary]="!state.markedCount()" (click)="state.editing.set(true)"><app-icon name="edit" [size]="15" /> {{ 'mp.home.edit' | t }}</button>
+  </header>
+
+  <div class="halves">
+    @for (s of sides(); track s.kind) {
+      <section class="half" [class.avoid]="s.kind === 'avoid'" [class.want]="s.kind === 'want'">
+        <div class="gh">
+          <h4>{{ 'rxb.' + s.kind | t }}</h4>
+          @if (s.kind === 'want' && s.rows.length > 1) {
+            <div class="seg2" role="group" [attr.aria-label]="'rxb.need' | t">
+              <button [class.on]="maps.searchPrefs().all" [attr.aria-pressed]="maps.searchPrefs().all" (click)="maps.setSearchPrefs({ all: true })">{{ 'rxb.need.all' | t }}</button>
+              <button [class.on]="!maps.searchPrefs().all" [attr.aria-pressed]="!maps.searchPrefs().all" (click)="maps.setSearchPrefs({ all: false })">{{ 'rxb.need.any' | t }}</button>
+            </div>
+          }
+          <app-select class="prof" [compact]="true" [options]="s.options" [value]="s.profile" (valueChange)="state.chooseProfile(s.kind, $any($event))" [title]="'map.v.profile' | t" />
+        </div>
+        <div class="lines">
+          <ul>
+            @for (r of s.rows; track r.id) {
+              <li [title]="r.example">
+                <span class="mk" aria-hidden="true">{{ s.kind === 'want' ? '✓' : '✕' }}</span>
+                <span>@for (p of r.parts; track $index) {<span [class.num]="p.num">{{ p.t }}</span>}@if (r.min) {<span class="num"> ≥ {{ r.min }}%</span>}</span>
+              </li>
+            } @empty {
+              <li class="none">{{ 'mp.none' | t }}</li>
+            }
+          </ul>
+        </div>
+      </section>
+    }
+  </div>
+
+  <footer class="ft">
+    <app-maps-filters />
+    <app-maps-actions class="acts" [lens]="true" />
+    @if (state.moreOpen()) {
+      <app-maps-more-filters class="wide" />
+    }
+    <app-maps-regex-box class="wide" [code]="state.regexOpen()" />
+  </footer>
+</section>

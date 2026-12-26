@@ -7,6 +7,7 @@ const fs = require('fs');
 const path = require('path');
 const { pipeline } = require('stream');
 const { tr } = require('../app/lang.cjs');
+const { fileType } = require('../app/file-types.cjs');
 
 const PAGE = `<!doctype html>
 <html lang="pt-BR"><head><meta charset="utf-8"><title>Guia do Exilado - OBS</title>
@@ -36,11 +37,13 @@ const PAGE = `<!doctype html>
   var layers = {};
   var live = {};
   var size = { w: 16, h: 9 };
-  /* Nobody clicks in OBS: the drag handles and close buttons of the HUD, timer and notes are left out. */
+  /* Nobody clicks in OBS: the close button of the HUD and the buttons of open capsules are left out. */
   var LIVE_RULES = [
-    'app-hud .grip, app-hud .hclose, app-widget-alarm .grip, app-widget-alarm .close, app-widget-note .grip, app-widget-note .close { display: none !important; }',
+    'app-hud .hclose, app-widget-alarm .acts, app-widget-note .acts { display: none !important; }',
     /* A canvas is not replayed: the tree sends a copy of its drawing as an image that only OBS shows. */
     'app-tree-overlay .obs-frame { display: block !important; }',
+    /* The whiteboard toolbar stays on the streamer's screen; only the drawing goes on stream. */
+    'app-whiteboard .wb-bar { display: none !important; }',
     /* rrweb keeps the live page paused, freezing fade-ins at opacity 0; "body" beats its own later rule. */
     'html.rrweb-paused body *, html.rrweb-paused body *::before, html.rrweb-paused body *::after { animation-play-state: running !important; }',
   ];
@@ -169,7 +172,7 @@ const PAGE = `<!doctype html>
   var es = new EventSource('obs-api/events?key=' + encodeURIComponent(key));
   /* Every connection starts clean: windows of an earlier run of the app (same names) must not stay on screen. */
   es.addEventListener('ver', function (e) {
-    if (e.data !== '13') return location.reload();
+    if (e.data !== '15') return location.reload();
     for (var n in layers) drop(n);
   });
   es.addEventListener('screen', function (e) { size = JSON.parse(e.data); fit(); });
@@ -331,9 +334,7 @@ class ObsServer {
     }
     const file = path.normalize(path.join(root, rel));
     if (!file.startsWith(root + path.sep) || !fs.existsSync(file) || !fs.statSync(file).isFile()) return void res.writeHead(404).end();
-    const ext = path.extname(file).toLowerCase();
-    const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.png': 'image/png', '.webp': 'image/webp', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.woff': 'font/woff', '.ico': 'image/x-icon' };
-    res.writeHead(200, { 'Content-Type': types[ext] || 'application/octet-stream', 'Cache-Control': APP_FILES_CACHE });
+    res.writeHead(200, { 'Content-Type': fileType(file), 'Cache-Control': APP_FILES_CACHE });
     pipeFile(file, res);
   }
 
@@ -377,7 +378,7 @@ class ObsServer {
     }
     if (url.pathname === '/obs-api/events') {
       res.writeHead(200, { 'Content-Type': 'text/event-stream', Connection: 'keep-alive' });
-      res.write('event: ver\ndata: 13\n\n');
+      res.write('event: ver\ndata: 15\n\n');
       if (this.screen) res.write(`event: screen\ndata: ${JSON.stringify(this.screen)}\n\n`);
       for (const [name, l] of this.layers) {
         res.write(`event: layer\ndata: ${JSON.stringify(this.meta(name, l))}\n\n`);

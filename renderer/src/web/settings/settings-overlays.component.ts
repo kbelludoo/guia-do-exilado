@@ -11,6 +11,7 @@ import { FollowService } from '../builds/follow/follow.service';
 import { ToolsService } from '../tools/tools.service';
 import { SettingsAppearanceComponent } from './settings-appearance.component';
 import { SettingsBehaviorComponent } from './settings-behavior.component';
+import { SettingsDisplayComponent } from './settings-display.component';
 
 // --- slot: gems ---
 type GemsBlock = 'gems';
@@ -20,6 +21,13 @@ import { treeSettingsActions, type TreeSettingsActions } from '../passive-tree/t
 type TreeBlock = 'tree';
 interface Block {
   treeActions?: TreeSettingsActions;
+}
+
+// --- slot: whiteboard ---
+import { whiteboardSettingsActions, type WhiteboardSettingsActions } from '../whiteboard/whiteboard-settings';
+type WhiteboardBlock = 'whiteboard';
+interface Block {
+  wbActions?: WhiteboardSettingsActions;
 }
 
 // --- slot: stash ---
@@ -32,6 +40,9 @@ interface Block {
 // --- slot: runes ---
 type RunesBlock = 'runes';
 
+// --- slot: rewards ---
+import { RewardsScanSettingsComponent } from '../rewards-scan/rewards-scan-settings.component';
+
 // --- slot: follow ---
 type FollowBlock = 'follow';
 
@@ -40,7 +51,10 @@ import { ACCOUNT_RE } from '../castles/castles-data';
 import { CastlesService } from '../castles/castles.service';
 type CastlesBlock = 'castles';
 
-type BlockId = 'hud' | 'layouts' | 'item' | 'map' | 'compare' | 'price' | 'alarm' | 'note' | GemsBlock | TreeBlock | StashBlock | RunesBlock | FollowBlock | CastlesBlock;
+// --- slot: treq ---
+type TreqBlock = 'treq';
+
+type BlockId = 'hud' | 'layouts' | 'item' | 'map' | 'compare' | 'price' | 'alarm' | 'note' | GemsBlock | TreeBlock | StashBlock | RunesBlock | FollowBlock | CastlesBlock | TreqBlock | WhiteboardBlock;
 interface Block {
   id: BlockId;
   icon: string;
@@ -55,7 +69,7 @@ const NOTICE_TEST_MS = 13_000;
 
 @Component({
   selector: 'app-settings-overlays',
-  imports: [TPipe, IconComponent, SelectComponent, NgTemplateOutlet, SettingsAppearanceComponent, SettingsBehaviorComponent],
+  imports: [TPipe, IconComponent, SelectComponent, NgTemplateOutlet, SettingsAppearanceComponent, SettingsBehaviorComponent, SettingsDisplayComponent, RewardsScanSettingsComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { style: 'display: contents' },
   templateUrl: './settings-overlays.component.html',
@@ -98,6 +112,9 @@ export class SettingsOverlaysComponent {
     // --- slot: tree ---
     tree: { id: 'tree', icon: 'branch', title: 'treeov.title', treeActions: treeSettingsActions() },
 
+    // --- slot: whiteboard ---
+    whiteboard: { id: 'whiteboard', icon: 'edit', title: 'wb.title', wbActions: whiteboardSettingsActions() },
+
     // --- slot: stash ---
     stash: { id: 'stash', icon: 'bag', title: 'stashov.title', ctl: new StashSettings() },
 
@@ -109,6 +126,9 @@ export class SettingsOverlaysComponent {
 
     // --- slot: castles ---
     castles: { id: 'castles', icon: 'shield', title: 'castles.set.title' },
+
+    // --- slot: treq ---
+    treq: { id: 'treq', icon: 'coins', title: 'treq.set.title' },
   };
   private readonly open = signal<ReadonlySet<BlockId>>(new Set());
 
@@ -143,6 +163,12 @@ export class SettingsOverlaysComponent {
     const bad = !!v && !ACCOUNT_RE.test(v);
     this.accountBad.set(bad);
     if (!bad) this.cfg.patch('castles', { account: v });
+  }
+
+  // --- slot: treq --- (empty = the default reply, which follows the interface language)
+  protected setTreqText(key: 'waitText' | 'thanksText', ev: Event): void {
+    const v = (ev.target as HTMLInputElement).value.replace(/[\r\n]+/g, ' ').trim().slice(0, 120);
+    this.cfg.patch('tradeRequests', { [key]: v });
   }
 
   protected readonly posOptions = computed<SelectOption[]>(() => [

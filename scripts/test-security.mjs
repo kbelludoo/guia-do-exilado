@@ -7,7 +7,7 @@ import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 const { PobTrust, READ_ONLY_METHODS } = require('../main/src/pob/pob-trust.cjs');
 const { PobWorker } = require('../main/src/pob/pob-worker.cjs');
-const { isAllowedNavigation, isTrustedSender, sanitizeConfig, sanitizeStoredConfig, isValidGameTitle, stripTestEnv, redactSecrets, assertLiveSocketUrl, liveCookieHeader} = require('../main/src/app/security.cjs');
+const { isAllowedNavigation, isTrustedSender, sanitizeConfig, sanitizeStoredConfig, isValidGameTitle, stripTestEnv, redactSecrets, assertLiveSocketUrl, liveCookieHeader, externalHttpsUrl} = require('../main/src/app/security.cjs');
 const { matchGame, setExtraTitle } = require('../main/src/app/win32.cjs');
 
 let checked = 0;
@@ -175,6 +175,15 @@ test('game focus: a short or invalid extra title never turns other windows into 
   assert.equal(matchGame('Chrome_WidgetWin_1', 'GeForce NOW', () => true), '', "the Guide's own window");
   setExtraTitle('');
 });
+test('game focus: an editor showing a file named after the game is not the game', () => {
+  for (const [cls, title] of [
+    ['Chrome_WidgetWin_1', 'Path of Exile 2 build.md - Visual Studio Code'],
+    ['OpusApp', 'Path of Exile 2 Guide.docx - Word'],
+    ['Chrome_WidgetWin_1', 'Path of Exile 2 - Obsidian v1.5'],
+  ]) assert.equal(matchGame(cls, title), '', title);
+  assert.equal(matchGame('POEWindowClass', 'Path of Exile 2'), 'classe+título');
+  assert.equal(matchGame('SomeClass', 'Path of Exile 2'), 'só título');
+});
 test('config from disk: same rules, never anything but an object', () => {
   for (const raw of [null, 1, 'x', true, []]) assert.deepEqual(sanitizeStoredConfig(raw), {}, JSON.stringify(raw));
   const legit = { lang: 'en', log: { file: 'D:\\Steam\\Path of Exile 2\\logs\\Client.txt', character: 'Abc' }, obs: { enabled: true, key: '0123456789abcdef0123456789abcdef' }, pob: { pobPath: 'C:\\PoB2', profiles: [{ id: 'a', xmlPath: 'C:\\PoB2\\Builds\\a.xml' }] }, window: { gameTitle: 'GeForce NOW' }, hud: { enabled: true }, hotkeys: { omnikey: 'CapsLock' } };
@@ -185,6 +194,17 @@ test('config from disk: same rules, never anything but an object', () => {
 test('config: other sections pass untouched', () => {
   const cfg = { hud: { enabled: true, scale: 1 }, price: { enabled: true } };
   assert.deepEqual(sanitizeConfig(cfg, {}), cfg);
+});
+test('config: trade request replies are one short plain line', () => {
+  const prev = { tradeRequests: { card: false, notify: true, sound: true, waitText: '', thanksText: '' } };
+  const legit = { card: true, notify: false, sound: true, waitText: 'um minuto', thanksText: 'valeu!', pos: { x: 1, y: 2 }, pinned: true };
+  assert.deepEqual(sanitizeConfig({ tradeRequests: legit }, prev).tradeRequests, legit);
+  const bad = sanitizeConfig({ tradeRequests: { card: 'no', notify: 1, waitText: 'oi\n/kick Fulano\u0007', thanksText: 'x'.repeat(500) } }, prev).tradeRequests;
+  assert.deepEqual([bad.card, bad.notify, bad.sound], [false, true, true], 'bad flags keep the previous value');
+  assert.equal(bad.waitText, 'oi/kick Fulano');
+  assert.equal(bad.thanksText.length, 120);
+  assert.equal(sanitizeConfig({ tradeRequests: { waitText: ['x'] } }, {}).tradeRequests.waitText, '');
+  assert.equal(sanitizeConfig({ tradeRequests: 'x' }, {}).tradeRequests.card, true);
 });
 
 // --- PoB folders ---
@@ -204,6 +224,18 @@ test('PoB: only the verified discovery pick is trusted', () => {
   u.trustDiscovery({ selected: { path: 'D:\\Saved', source: 'saved', identity_status: 'verified' } });
   assert.equal(u.isTrusted(fake), false, 'unverified pick');
   assert.equal(u.isTrusted('D:\\Saved'), false, 'page-sent pick');
+});
+test('PoB: a verified manifest outside the install folders still asks', () => {
+  const env = { APPDATA: 'C:\\Users\\x\\AppData\\Roaming', USERPROFILE: 'C:\\Users\\x' };
+  const t = new PobTrust(memStore(), async () => false);
+  const forged = 'C:\\Users\\x\\Downloads\\PathOfBuilding-PoE2';
+  t.trustDiscovery({ selected: { path: forged, source: 'standard', identity_status: 'verified' } }, env);
+  t.trustDiscovery({ selected: { path: 'C:\\Users\\x\\Desktop\\PoB', source: 'shortcut', identity_status: 'verified' } }, env);
+  assert.equal(t.isTrusted(forged), false, 'Downloads');
+  assert.equal(t.isTrusted('C:\\Users\\x\\Desktop\\PoB'), false, 'shortcut');
+  const real = 'C:\\Users\\x\\AppData\\Roaming\\Path of Building Community (PoE2)';
+  t.trustDiscovery({ selected: { path: real, source: 'standard', identity_status: 'verified' } }, env);
+  assert.equal(t.isTrusted(real), true, 'APPDATA install');
 });
 test('PoB: an empty folder is not a free pass', async () => {
   assert.equal(await new PobTrust(memStore(), async () => true).allow(''), false);
@@ -236,6 +268,13 @@ test('PoB: an unknown folder needs the player to confirm, once', async () => {
   assert.equal(await yes.allow('E:\\PoB'), true);
   assert.equal(asked, 2);
   assert.ok(new PobTrust(store, async () => false).isTrusted('E:\\PoB'), 'saved for the next start');
+});
+test('links opened in the browser: only plain https', () => {
+  assert.equal(externalHttpsUrl('https://www.pathofexile.com/trade2'), 'https://www.pathofexile.com/trade2');
+  assert.equal(externalHttpsUrl('HTTPS://Example.com/a b'), 'https://example.com/a%20b');
+  for (const bad of ['http://example.com', 'file:///C:/Windows/System32/calc.exe', 'javascript:alert(1)', 'https://user:pw@evil.example', 'https://user@evil.example', 'https:', 'https//x', '', null, 42, { href: 'https://x.com' }]) {
+    assert.equal(externalHttpsUrl(bad), '', String(bad));
+  }
 });
 test('PoB: discovery and validation never boot Lua', () => {
   for (const m of ['discover_pob', 'validate_pob']) assert.ok(READ_ONLY_METHODS.has(m));

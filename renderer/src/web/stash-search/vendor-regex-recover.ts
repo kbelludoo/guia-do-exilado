@@ -1,5 +1,6 @@
 // Only used when rebuilding gives back exactly the same text, so a search is never "customized" into something different.
-import type { SavedVendorSel } from '../background/models';
+import type { SavedString, SavedVendorSel } from '../background/models';
+import { SEARCH_LIMIT } from './regex';
 import { LEGACY_CLASS_PATTERNS, type RegexLang, VENDOR_CLASSES, VENDOR_GROUPS, atLeast, atMost, buildVendorRegex, optPattern } from './vendor-regex';
 
 /** Longer texts are not vendor searches made by Create (the game limit is 250). */
@@ -62,9 +63,11 @@ function readTerms(terms: string[], lang: RegexLang): Omit<SavedVendorSel, 'modM
   return sel;
 }
 
-// Old class patterns become the current ones, so the saved search reopens (and is saved back updated).
+const escapeRx = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/** Old patterns become the current ones (each whole "a|b" piece of a quoted term), so the saved search reopens and pastes right. */
 const upgradeLegacy = (text: string): string =>
-  Object.entries(LEGACY_CLASS_PATTERNS).reduce((t, [from, to]) => t.replace(new RegExp(`(?<=["|])${from}(?=["|])`, 'g'), to), text);
+  Object.entries(LEGACY_CLASS_PATTERNS).reduce((t, [from, to]) => t.replace(new RegExp(`(?<=["|])${escapeRx(from)}(?=["|])`, 'g'), to), text);
 
 export function recoverVendorSel(text: string): SavedVendorSel | null {
   const clean = upgradeLegacy(text.trim());
@@ -80,4 +83,39 @@ export function recoverVendorSel(text: string): SavedVendorSel | null {
     }
   }
   return null;
+}
+
+// The shield classes were one pattern before ("m: esc"); comparing without them tells which language a saved search was made in.
+const SHIELD_PIECES = new Set(['m: esc', 'm: (esc|tarj)', 'm: escudos t', 'm: escudos-', 'm: tarj']);
+const shape = (text: string): string =>
+  (quotedTerms(text) ?? []).map((t) => [...new Set(pieces(t).map((p) => (SHIELD_PIECES.has(p) ? '#' : p)))].join('|')).join(' ');
+
+/** A saved search with the current patterns (F6 and "copy" paste the saved text as it is). Hand-written text only gets the old patterns swapped. */
+export function refreshSavedText(text: string, sel?: SavedVendorSel): string {
+  const fixed = refreshWithin(text, sel);
+  // Over the game limit the old text is kept: a longer fix would be cut by the game.
+  return fixed.length > SEARCH_LIMIT && fixed.length > text.length ? text : fixed;
+}
+
+function refreshWithin(text: string, sel?: SavedVendorSel): string {
+  const upgraded = upgradeLegacy(text);
+  if (!sel) return upgraded;
+  for (const lang of LANGS) {
+    const built = buildVendorRegex({ ...sel, classes: new Set(sel.classes), options: new Set(sel.options), lang }).text;
+    if (built === upgraded || shape(built) === shape(upgraded)) return built;
+  }
+  return upgraded;
+}
+
+/** The saved searches with old patterns fixed, or null when none changed. */
+export function refreshSavedSearches(saved: readonly SavedString[]): SavedString[] | null {
+  let changed = false;
+  const out = saved.map((s) => {
+    const sel = !s.kind && s.sel && !('mods' in s.sel) ? s.sel : undefined;
+    const variants = s.variants.map((v) => refreshSavedText(v, s.variants.length === 1 ? sel : undefined));
+    if (variants.every((v, i) => v === s.variants[i])) return s;
+    changed = true;
+    return { ...s, variants };
+  });
+  return changed ? out : null;
 }

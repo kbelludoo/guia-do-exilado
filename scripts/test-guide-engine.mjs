@@ -175,6 +175,36 @@ test('on the last step, a waypoint back to an old act does not end it', () => {
   assert.equal(e.finished(), false);
 });
 
+test('a finished campaign stays finished when the player logs in and visits a town, an old act or a Trial', () => {
+  for (const visit of ['g4_town', 'g3_10_airlock', 'g1_town', 'g2_3', 'g6_town']) {
+    const { app, e, go, id } = open({ step: 'a6-05', finished: true, initial: 'g_endgame_town' });
+    app.login();
+    go(visit);
+    assert.equal(id(), 'a6-05', visit);
+    assert.equal(e.finished(), true, visit);
+    go('g_endgame_town', visit);
+    assert.equal(e.finished(), true, visit);
+    const reopened = open({ step: 'a6-05', finished: true, initial: visit });
+    assert.equal(reopened.e.finished(), true, `app opened in ${visit}`);
+  }
+});
+
+test('a finished campaign starts over for a new character at the Riverbank, by the restart button or by a picked step', () => {
+  const s = open({ step: 'a6-05', finished: true, initial: 'g_endgame_town' });
+  s.app.login();
+  s.go('g1_1');
+  assert.equal(s.id(), 'a1-01');
+  assert.equal(s.e.finished(), false);
+  s.go('g1_town');
+  assert.equal(s.id(), 'a1-02');
+  const r = open({ step: 'a6-05', finished: true });
+  r.e.reset();
+  assert.deepEqual([r.id(), r.e.finished()], ['a1-01', false]);
+  const p = open({ step: 'a6-05', finished: true });
+  p.e.goTo('a3-01');
+  assert.deepEqual([p.id(), p.e.finished()], ['a3-01', false]);
+});
+
 test('next() on the last step marks it finished; going back clears it', () => {
   const { e } = open({ step: 'a6-05' });
   e.next();

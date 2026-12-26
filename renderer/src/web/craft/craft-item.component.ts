@@ -7,6 +7,8 @@ import { modText } from './craft-engine';
 import { CraftRevealComponent } from './craft-reveal.component';
 import { CraftState } from './craft.state';
 
+const MAX_REPEAT = 500;
+
 @Component({
   selector: 'app-craft-item',
   host: { style: 'display: contents' },
@@ -19,8 +21,11 @@ export class CraftItemComponent {
   protected readonly i18n = inject(I18n);
   protected readonly state = inject(CraftState);
 
-  protected setRepeat(v: string): void {
-    this.state.repeat.set(Math.max(1, Math.min(500, Math.round(Number(v)) || 1)));
+  protected setRepeat(field: HTMLInputElement): void {
+    const n = Math.max(1, Math.min(MAX_REPEAT, Math.round(Number(field.value)) || 1));
+    this.state.repeat.set(n);
+    // Same value as before (-5 -> 1 when it was 1) would leave the typed text in the field.
+    field.value = String(n);
   }
 
   protected async copyItem(): Promise<void> {

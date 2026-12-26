@@ -1,21 +1,15 @@
 @let v = state.verdict();
 <div class="map-mods" (mouseenter)="state.interactive(true)" (mouseleave)="state.interactive(false)">
   @for (m of v.wanted; track m.id) {
-    <button class="mm" [class]="'rank-' + m.rank" (click)="cycle(m.id)" [title]="'map.clickHint' | t">
+    <button class="mm" [class]="'rank-' + m.rank" (click)="avoid(m.id)" [title]="'map.clickHint' | t">
       <span class="dot"></span>
-      <span class="mm-label"><span class="stars">{{ stars(m.interest ?? 0) }}</span> {{ m.label }}</span>
-      @if (m.value) {
-        <span class="mm-val">{{ m.value }}</span>
-      }
+      <span class="mm-label"><span class="stars">{{ stars(m.interest ?? 0) }}</span> <ng-container [ngTemplateOutlet]="label" [ngTemplateOutletContext]="{ $implicit: m }" /></span>
     </button>
   }
   @for (m of v.rest; track m.id) {
-    <button class="mm" [class]="'rank-' + m.rank" (click)="cycle(m.id)" [title]="'map.clickHint' | t">
+    <button class="mm" [class]="'rank-' + m.rank" (click)="avoid(m.id)" [title]="'map.clickHint' | t">
       <span class="dot"></span>
-      <span class="mm-label">{{ m.label }}</span>
-      @if (m.value) {
-        <span class="mm-val">{{ m.value }}</span>
-      }
+      <span class="mm-label"><ng-container [ngTemplateOutlet]="label" [ngTemplateOutletContext]="{ $implicit: m }" /></span>
     </button>
   }
   @for (u of mp.unknown; track $index) {
@@ -23,3 +17,9 @@
   }
   <p class="hint">{{ 'map.clickHint' | t }}</p>
 </div>
+
+<ng-template #label let-m>
+  @for (g of modLabel(m.label, m.value); track $index) {
+    <span>{{ g.t }}</span>
+  }
+</ng-template>

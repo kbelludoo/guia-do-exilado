@@ -1,0 +1,58 @@
+@let p = pair();
+@let it = item();
+<header>
+  @if (h.itemIcon(id()); as src) {
+    <img [src]="src" alt="" />
+  }
+  <div>
+    <b>{{ h.name(id()) }}</b>
+    @if (p) {
+      <small>{{ hits(p) }}</small>
+    } @else if (it) {
+      @let price = h.price(it.p, it.id);
+      <small>{{ 'eco2.now' | t }}: <app-eco-amount [text]="price.text" [src]="price.icon" [name]="price.alt" /></small>
+    }
+  </div>
+</header>
+
+@if (p) {
+  @let src = h.itemIcon(p.cur);
+  @let cur = h.name(p.cur);
+  <div class="deal">
+    <div>
+      <span>{{ 'eco2.flip.buyAt' | t }}</span>
+      <b><app-eco-amount [text]="eco.fmt(p.buy)" [src]="src" [name]="cur" /></b>
+    </div>
+    <i>→</i>
+    <div>
+      <span>{{ 'eco2.flip.sellAt' | t }}</span>
+      <b><app-eco-amount [text]="eco.fmt(p.sell)" [src]="src" [name]="cur" /></b>
+    </div>
+    <i>=</i>
+    <div>
+      <span>{{ 'eco2.flip.gain' | t }}</span>
+      <b class="up"><app-eco-amount [text]="'+' + eco.fmt(p.sell - p.buy)" [src]="src" [name]="cur" /></b>
+    </div>
+  </div>
+}
+
+@if (it) {
+  <h4>{{ 'eco2.flip.week' | t }}</h4>
+  @if (series().length) {
+    <app-eco-chart [series]="series()" [volumes]="it.sv.slice(-series().length)" [change]="it.c7" [hoursPerPoint]="12" [format]="format" />
+  } @else {
+    <p class="muted small">{{ 'eco2.noChart' | t }}</p>
+  }
+  <div class="facts">
+    <span>24h <b [class.up]="(it.c24 ?? 0) > 0" [class.down]="(it.c24 ?? 0) < 0">{{ h.pct(it.c24) }}</b></span>
+    <span>7d <b [class.up]="(it.c7 ?? 0) > 0" [class.down]="(it.c7 ?? 0) < 0">{{ h.pct(it.c7) }}</b></span>
+    <span [class]="'verdict v-' + it.verdict">{{ 'eco2.verdict.' + it.verdict | t }}</span>
+  </div>
+}
+
+@if (loops().length) {
+  <h4>{{ 'eco2.flip.withItem' | t }}</h4>
+  @for (l of loops(); track $index) {
+    <div class="loop"><app-eco-route [loop]="l" /> <b class="up">{{ h.pct(l.gain) }}</b></div>
+  }
+}

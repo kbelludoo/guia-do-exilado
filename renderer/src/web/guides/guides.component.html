@@ -1,21 +1,44 @@
-<div class="guides-body">
-  @if (!state.guide()) {
-    <app-page-head [tabs]="tabs()" [active]="activeTab()" (select)="selectTab($event)">
-      <input class="head-search" type="search" [value]="state.query()" (input)="state.query.set($any($event.target).value)" [placeholder]="'guides.search' | t" />
-    </app-page-head>
-
+@if (!state.guide()) {
+  <div class="page">
     <app-guide-filters />
 
-    <div class="lib">
-      @for (g of filtered(); track g.id) {
-        <app-guide-card [g]="g" />
-      } @empty {
+    <div class="scroll">
+      @if (!state.hasFilter() && reading(); as r) {
+        <section class="now">
+          <header>
+            <h2>{{ 'guides.now' | t }}</h2>
+            <span>{{ 'guides.now.part' | t: { n: r.at + 1, total: r.g.chapters.length } }}</span>
+          </header>
+          <div class="in">
+            <div class="pic" aria-hidden="true">
+              @if (r.g.cover) {
+                <img [src]="r.g.cover" alt="" />
+              } @else {
+                <app-icon name="book" [size]="34" [stroke]="1" />
+              }
+            </div>
+            <div>
+              <h3>{{ state.loc(r.g.title) }}</h3>
+              <p>{{ 'guides.now.at' | t: { t: state.loc(r.g.chapters[r.at].title) } }}</p>
+              <div class="bar"><i [style.width.%]="((r.at + 1) / r.g.chapters.length) * 100"></i></div>
+            </div>
+            <button type="button" class="btn primary" (click)="state.open(r.g)"><app-icon name="book" [size]="16" /> {{ 'guides.continue' | t }}</button>
+          </div>
+        </section>
+      }
+
+      <div class="cards">
+        @for (g of filtered(); track g.id) {
+          <app-guide-card [g]="g" />
+        }
+      </div>
+      @if (!filtered().length) {
         <p class="empty">{{ emptyKey() | t }}</p>
       }
     </div>
-
-    <p class="lib-note">{{ (filtered().length === 1 ? 'guides.count.one' : 'guides.count') | t: { n: filtered().length } }}</p>
-  } @else {
+  </div>
+} @else {
+  <div class="guides-body">
     @let g = state.guide()!;
     <div class="rtop">
       <button class="back" (click)="back()"><app-icon name="arrowLeft" [size]="16" /> {{ 'guides.back' | t }}</button>
@@ -71,5 +94,5 @@
       <app-guide-chapter />
       </div>
     </div>
-  }
-</div>
+  </div>
+}

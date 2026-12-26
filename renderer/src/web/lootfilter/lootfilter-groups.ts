@@ -21,7 +21,7 @@ export interface FilterGroup {
 
 const GROUPS: { id: string; section: string; icon: string; subs: string[] }[] = [
   { id: 'currency', section: 'rewards', icon: 'coins', subs: ['main'] },
-  { id: 'specialcur', section: 'rewards', icon: 'gift', subs: ['campaigncur', 'emotions', 'catalysts', 'omens', 'essences'] },
+  { id: 'specialcur', section: 'rewards', icon: 'gift', subs: ['campaigncur', 'emotions', 'catalysts', 'omens', 'essences', 'wombgifts'] },
   { id: 'sockets', section: 'rewards', icon: 'spark', subs: ['main'] },
   { id: 'gems', section: 'rewards', icon: 'gem', subs: ['lineage', 'uncut', 'othergems'] },
   { id: 'uniques', section: 'rewards', icon: 'star', subs: ['main'] },
@@ -43,6 +43,7 @@ const RULES: [string, string, string][] = [
   ['currency->omen', 'specialcur', 'omens'],
   ['currency->essence', 'specialcur', 'essences'],
   ['currency->splinter', 'maps', 'splinters'],
+  ['specialcurrency->wombgifts', 'specialcur', 'wombgifts'],
   ['currency', 'currency', 'main'],
   ['sockets', 'sockets', 'main'],
   ['gems->lineage', 'gems', 'lineage'],
@@ -100,6 +101,13 @@ function placeOf(type: string): { group: string; sub: string; unknown: boolean }
 }
 
 export const groupLabelKey = (type: string) => `lf.cat.${placeOf(type).group}`;
+
+// '' where the category is a single list, or the kind is unknown.
+export function subLabelKey(type: string): string {
+  const place = placeOf(type);
+  const single = (GROUPS.find((g) => g.id === place.group)?.subs.length ?? 0) < 2;
+  return place.unknown || single ? '' : `lf.sub.${place.sub}`;
+}
 
 export function buildGroups(view: LootfilterView): FilterGroup[] {
   const parts = new Map<string, Map<string, FilterSubGroup>>();

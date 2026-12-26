@@ -1,7 +1,9 @@
 import { ChangeDetectionStrategy, Component, computed, inject, input, output } from '@angular/core';
 import type { FollowStage } from '../../../../../ipc/models';
 import { I18n, TPipe } from '../../i18n/i18n';
-import { diffStages, previousStage } from './follow-stage';
+import { IconComponent } from '../../ui/icon.component';
+import { FollowGemData } from './card/follow-gem-data';
+import { diffStages, lastLevel } from './follow-stage';
 
 const MAX_LEVEL = 100;
 
@@ -12,32 +14,35 @@ interface StageView {
   user: number | null;
   range: string;
   summary: string;
+  icon: string;
   done: boolean;
   skipped: boolean;
 }
 
-// Vertical timeline of the stages; skip and level tools show on the picked or hovered stage.
+// Stages as rows of the left panel: the gem that arrives there, the levels, and what to do with it.
 @Component({
   selector: 'app-follow-stages',
-  imports: [TPipe],
+  imports: [TPipe, IconComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <ol class="tl" [attr.aria-label]="'follow.stages' | t">
+    <ol [attr.aria-label]="'follow.stages' | t">
       @for (s of views(); track s.id; let i = $index) {
-        <li class="es" [class.done]="s.done" [class.skipped]="s.skipped" [class.cur]="i === current() && level() != null" [class.sel]="i === selected()">
-          <span class="dot" aria-hidden="true"></span>
+        <li class="es" [class.skipped]="s.skipped" [class.sel]="i === selected()">
+          @if (s.icon) {
+            <img [src]="s.icon" alt="" loading="lazy" />
+          } @else {
+            <app-icon class="noimg" name="route" [size]="18" />
+          }
           <div class="bd">
-            <button type="button" class="pick" [attr.aria-pressed]="i === selected()" (click)="pick.emit(i)">
-              <span class="t" [title]="s.title">{{ s.title || ('follow.stage.n' | t: { n: i + 1 }) }}</span>
+            <button type="button" class="pick" [attr.aria-pressed]="i === selected()" [title]="s.title ? s.title + ' · ' + s.summary : s.summary" (click)="pick.emit(i)">
+              <span class="t">{{ s.title || ('follow.stage.n' | t: { n: i + 1 }) }}</span>
               @if (i === current() && level() != null) {
                 <span class="you">{{ 'follow.stage.you' | t }}</span>
               }
             </button>
-            @if (s.range) {
-              <small>{{ s.range }}</small>
-            }
-            <small class="c">{{ s.skipped ? ('follow.stage.skippedNote' | t) : s.summary }}</small>
-            @if (s.start == null || s.user != null) {
+            @if (s.skipped) {
+              <small>{{ 'follow.stage.skippedNote' | t }}</small>
+            } @else if (s.start == null || (s.user != null && i === selected())) {
               <label class="ask" [class.need]="s.start == null">
                 <span>{{ 'follow.stage.from' | t }}</span>
                 <input
@@ -50,18 +55,23 @@ interface StageView {
                   (change)="commit(s.id, s.user, $any($event.target))"
                 />
               </label>
+            } @else {
+              <small>{{ s.range }}</small>
             }
-            <button
-              type="button"
-              class="skip"
-              [disabled]="!s.skipped && lastKept()"
-              [attr.aria-pressed]="s.skipped"
-              [title]="(s.skipped ? 'follow.stage.unskipTip' : 'follow.stage.skipTip') | t"
-              (click)="setSkip.emit({ id: s.id, skipped: !s.skipped })"
-            >
-              {{ (s.skipped ? 'follow.stage.unskip' : 'follow.stage.skip') | t }}
-            </button>
           </div>
+          @if (s.done) {
+            <app-icon class="check" name="check" [size]="15" />
+          }
+          <button
+            type="button"
+            class="skip"
+            [disabled]="!s.skipped && lastKept()"
+            [attr.aria-pressed]="s.skipped"
+            [title]="(s.skipped ? 'follow.stage.unskipTip' : 'follow.stage.skipTip') | t"
+            (click)="setSkip.emit({ id: s.id, skipped: !s.skipped })"
+          >
+            {{ (s.skipped ? 'follow.stage.unskip' : 'follow.stage.skip') | t }}
+          </button>
         </li>
       }
     </ol>
@@ -70,8 +80,11 @@ interface StageView {
 })
 export class FollowStagesComponent {
   private readonly i18n = inject(I18n);
+  private readonly gems = inject(FollowGemData);
   readonly stages = input.required<readonly FollowStage[]>();
   readonly starts = input.required<readonly (number | null)[]>();
+  // The stage each one is compared with (-1 = none).
+  readonly bases = input.required<readonly number[]>();
   readonly current = input(-1);
   readonly selected = input(0);
   readonly level = input<number | null>(null);
@@ -85,21 +98,28 @@ export class FollowStagesComponent {
   protected readonly views = computed<StageView[]>(() => {
     const list = this.stages();
     const starts = this.starts();
+    const bases = this.bases();
     const lv = this.level();
     return list.map((s, i) => {
       const start = starts[i] ?? null;
+      const prev = list[bases[i]] ?? null;
       return {
         id: s.id,
         title: s.title.trim(),
         start,
         user: s.userLevel,
         range: this.range(start, this.nextStart(list, starts, i)),
-        summary: this.summary(previousStage(list, i), s),
+        summary: this.summary(prev, s),
+        icon: this.icon(prev, s),
         done: !s.skipped && lv != null && start != null && start <= lv && i !== this.current(),
         skipped: !!s.skipped,
       };
     });
   });
+
+  constructor() {
+    this.gems.load();
+  }
 
   // The field always ends showing what was kept: a bad number goes back to the old level.
   protected commit(id: string, old: number | null, el: HTMLInputElement): void {
@@ -124,7 +144,16 @@ export class FollowStagesComponent {
 
   private range(start: number | null, next: number | null): string {
     if (start == null) return '';
-    return next != null ? this.i18n.t('follow.stage.range', { a: start, b: next }) : this.i18n.t('follow.stage.level', { n: start });
+    const last = lastLevel(start, next);
+    return last != null ? this.i18n.t('follow.stage.range', { a: start, b: last }) : this.i18n.t('follow.stage.level', { n: start });
+  }
+
+  // The skill that arrives in the stage, else its first one.
+  private icon(prev: FollowStage | null, cur: FollowStage): string {
+    const skills = cur.groups.flatMap((g) => g.gems).filter((g) => !g.support);
+    const added = prev ? diffStages(prev, cur).addedGems : [];
+    const gem = skills.find((g) => added.includes(g.name)) ?? skills[0];
+    return gem ? gem.icon || this.gems.icon(gem.name) : '';
   }
 
   // "2 skills · 3 supports" for the first stage, then what changed from the stage before.

@@ -1,62 +1,65 @@
+@use './hud-shared' as hud;
+
 /* Sticks to the bottom of the window: with more lines it grows upwards. */
 :host {
   display: flex;
   flex-direction: column;
   justify-content: flex-end;
   height: 100vh;
-  padding: 3px;
+  padding: 3px 3px 4px 7px;
   user-select: none;
   background: transparent;
 }
 
 .panel {
   position: relative;
-  border-radius: 9px;
-  border: 1px solid #5a4733;
-  background: var(--overlay-bg);
-  box-shadow: inset 0 1px 0 rgba(255, 220, 180, 0.08);
-  padding: 6px 8px 0;
-  &::before {
-    content: '';
-    position: absolute;
-    left: 15%;
-    right: 15%;
-    top: -1px;
-    height: 1px;
-    background: linear-gradient(90deg, transparent, var(--copper-2), transparent);
-  }
+  display: flex;
+  flex-direction: column;
+  margin-left: 46px;
+  min-height: 118px;
+  padding: 9px 11px 8px 64px;
+  border: 1px solid #7d5a39;
+  border-radius: 11px;
+  background:
+    radial-gradient(190px 150px at 0 50%, rgba(201, 120, 55, 0.2), rgba(201, 120, 55, 0.05) 55%, transparent),
+    #1a1613;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.6);
+  color: #fff;
+  font-family: var(--font-body);
+  text-shadow: 0 1px 2px #000;
   &.dragging {
-    border-color: var(--copper-2);
+    border-color: #c08a58;
   }
+  // The medal is taller than a one-line strip, so the strip leaves room for its name plate.
   &.bar {
-    padding: 0 34px 0 0;
-    .grip {
-      right: 4px;
+    display: block;
+    margin: 0 0 25px 40px;
+    min-height: 0;
+    padding: 0 28px 0 62px;
+    background:
+      radial-gradient(230px 90px at 0 50%, rgba(201, 120, 55, 0.22), rgba(201, 120, 55, 0.05) 55%, transparent),
+      #1a1613;
+    app-hud-medal {
+      --medal: 88px;
+      left: -40px;
     }
     .hclose {
-      top: auto;
-      bottom: 4px;
+      position: absolute;
+      top: 4px;
+      right: 5px;
     }
   }
 }
 
-.grip {
+app-hud-medal {
   position: absolute;
-  top: 4px;
-  right: 32px;
-  width: 24px;
-  height: 24px;
-  display: grid;
-  place-items: center;
-  border: 1px solid #3b3026;
-  border-radius: 5px;
-  background: rgba(255, 255, 255, 0.03);
+  left: -46px;
+  top: calc(50% - var(--medal, 100px) / 2);
+  z-index: 1;
   cursor: grab;
   touch-action: none;
-  fill: #9a8a76;
   &:hover {
-    fill: var(--copper-2);
-    border-color: var(--copper-dim);
+    --ring: #f0a765;
   }
   &:active {
     cursor: grabbing;
@@ -64,172 +67,170 @@
 }
 
 .hclose {
-  position: absolute;
-  top: 4px;
-  right: 4px;
-  width: 24px;
-  height: 24px;
+  flex: none;
   display: grid;
   place-items: center;
-  border: 1px solid #3b3026;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: none;
   border-radius: 5px;
-  background: rgba(255, 255, 255, 0.03);
-  color: #9a8a76;
-  font-size: 18px;
+  background: transparent;
+  color: #a99c8a;
+  font-size: 20px;
   line-height: 1;
   cursor: pointer;
   &:hover {
     color: #fff;
-    border-color: var(--copper-dim);
-  }
-}
-
-.where {
-  font-family: var(--font-title);
-  font-size: 21px;
-  font-weight: 700;
-  letter-spacing: 0.04em;
-  color: #a9c9f5;
-  text-shadow: 0 1px 2px #000;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  padding: 0 30px 2px;
-  text-align: center;
-}
-
-.main {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  padding-bottom: 6px;
-}
-
-.chev {
-  width: 20px;
-  height: 46px;
-  flex: none;
-  display: grid;
-  place-items: center;
-  border: none;
-  background: transparent;
-  color: #d8ccbb;
-  cursor: pointer;
-  border-radius: 5px;
-  &:hover:not(:disabled) {
-    color: #fff;
     background: rgba(255, 255, 255, 0.08);
   }
-  &:disabled {
-    opacity: 0.2;
-    cursor: default;
-  }
+}
+
+.top {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 20px;
+  margin-bottom: 3px;
+  font-size: 15px;
+}
+.where {
+  @include hud.area;
+  flex: 1;
+  // Long names take a second line instead of being cut.
+  white-space: normal;
+}
+.lvl {
+  flex: none;
+  @include hud.level;
 }
 
 .info {
-  flex: 1;
-  min-width: 0;
   display: flex;
-  flex-direction: column;
-  gap: 1px;
-  padding: 0 2px;
+  flex-wrap: wrap;
+  gap: 4px 16px;
 }
-
 .line {
   display: flex;
   align-items: center;
-  gap: 7px;
-  font-family: var(--font-body);
-  font-size: 23px;
-  font-weight: 600;
-  color: #ffffff;
-  text-shadow: 0 1px 2px #000;
-  line-height: 1.22;
+  gap: 6px;
   min-width: 0;
-  > span:last-child {
-    white-space: nowrap;
+  max-width: 100%;
+  font-size: 16px;
+  font-weight: 500;
+  line-height: 21px;
+  app-icon {
+    flex: none;
+  }
+  &.objective,
+  &.bonus,
+  &.rw {
+    flex: 0 0 100%;
+  }
+  // Long reward lists wrap item by item instead of being cut at the panel's edge.
+  &.rw {
+    flex-wrap: wrap;
+    font-size: 15.5px;
+    color: #f3ebe0;
+  }
+  &.bonus {
+    color: #f0c58a;
+  }
+  &.opt {
+    color: #cbb8f5;
+  }
+}
+.objective {
+  .title {
+    display: -webkit-box;
+    -webkit-line-clamp: 3;
+    -webkit-box-orient: vertical;
     overflow: hidden;
-    text-overflow: ellipsis;
+    font-size: 19px;
+    font-weight: 600;
+    line-height: 24px;
   }
   em {
     font-style: normal;
     color: #ff9a3c;
   }
+  .opt-tag {
+    font-style: italic;
+    font-size: 0.8em;
+    margin-right: 5px;
+    color: #a99ad0;
+  }
+}
+.opt-ic {
+  color: #a98be8;
+}
+.opt-text,
+.dest-name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.opt-rw {
+  flex: none;
+  flex-wrap: nowrap;
+  font-size: 15px;
+  color: #f3ebe0;
+}
+.pin {
+  color: #7fb2f0;
+}
+.dest-name {
+  font-weight: 600;
+  color: #ffc57e;
+}
+
+.vendor-tip {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 7px;
+  padding: 4px 9px;
+  border: 1px solid #3f3024;
+  border-radius: 7px;
+  background: rgba(201, 138, 82, 0.1);
+  color: #e6dccf;
+  font-size: 15px;
   app-icon {
     flex: none;
+    color: var(--copper-2);
   }
-  .obj-ic {
-    color: #ff9a3c;
+  span {
+    flex: 1;
+    min-width: 0;
   }
-  .pin {
-    color: #7fb2f0;
-  }
-  .dest-name {
-    color: #ffc57e;
-  }
-  &.rw {
-    font-family: var(--font-body);
-    font-size: 20px;
-    color: #f3ebe0;
-  }
-  &.bonus {
-    font-size: 20px;
-    color: #f0c58a;
-    margin: 1px 0;
-  }
-  &.opt {
-    .opt-text {
-      flex: 0 1 auto;
-      min-width: 0;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-    }
-    .opt-rw {
-      flex: none;
-      flex-wrap: nowrap;
-      gap: 0 6px;
-      font-size: 17px;
-      color: #f3ebe0;
-    }
-    font-size: 20px;
-    color: #cbb8f5;
-    .opt-ic {
-      color: #a98be8;
-    }
+  kbd {
+    @include hud.key;
   }
 }
 
 .muted {
   color: #c9bdad;
-  flex: none;
 }
-
 .alarms {
   display: flex;
   flex-wrap: wrap;
-  justify-content: center;
-  gap: 6px 16px;
-  border-top: 1px solid #3a3027;
-  padding: 5px 4px 3px;
-  font-size: 19px;
+  gap: 4px 16px;
+  padding-top: 6px;
+  font-size: 15px;
 }
-
 .footer {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  justify-content: center;
-  gap: 11px;
-  border-top: 1px solid #3a3027;
-  padding: 4px 4px 5px;
-  font-size: 19px;
+  gap: 5px 9px;
+  margin-top: auto;
+  padding-top: 7px;
+  font-size: 15px;
   white-space: nowrap;
 }
-
 .f-item {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
   color: #e6dccf;
   app-icon {
     color: #c9b9a4;
@@ -242,150 +243,36 @@
   &.paused strong {
     color: #b4a899;
   }
-  &.alarm {
-    app-icon {
-      color: var(--copper-2);
-    }
-    .muted {
-      color: #b4a899;
-      max-width: 9em;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-    }
-    &.ringing {
-      color: #8fb6e6;
-      animation: alarmBlink 0.9s ease-in-out infinite;
-      strong,
-      app-icon {
-        color: #8fb6e6;
-      }
-    }
-  }
-  &.lvl-ok {
-    color: var(--ok);
-  }
-  &.lvl-edge {
-    color: var(--edge);
-  }
-  &.lvl-warn {
-    color: var(--warn);
-  }
-  &.lvl-danger {
-    color: var(--danger);
-  }
-  &[class*='lvl-'] strong {
-    color: inherit;
-  }
 }
-
-.vsep {
-  width: 1px;
-  height: 15px;
-  background: #4a3d30;
-}
-
-button.route {
-  border: none;
-  background: transparent;
-  cursor: pointer;
-  color: #ffad5c;
-  padding: 1px 6px;
-  border-radius: 4px;
-  font: inherit;
+.alarm {
   app-icon {
-    color: #ffad5c;
+    color: var(--copper-2);
   }
-  &:hover {
-    background: rgba(255, 173, 92, 0.12);
-    color: #ffd0a0;
+  .muted {
+    max-width: 9em;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
+  &.ringing {
+    @include hud.ringing;
+  }
+}
+
+.nav {
+  display: flex;
+  gap: 4px;
+  margin-left: auto;
+}
+.chev,
+.route {
+  @include hud.nav-button;
 }
 
 .waiting {
-  padding: 8px 10px 12px;
-  text-align: center;
+  padding: 26px 10px;
   color: #c9bdad;
-  font-size: 18px;
+  font-size: 16px;
 }
 
-// Long reward lists wrap item by item instead of being cut at the panel's edge.
-.rw-line {
-  min-width: 0;
-}
-
-.line.objective {
-  align-items: flex-start;
-  > app-icon {
-    margin-top: 5px;
-  }
-  > span.title {
-    white-space: normal;
-    display: -webkit-box;
-    -webkit-line-clamp: 2;
-    -webkit-box-orient: vertical;
-  }
-}
-
-.line.opt .opt-tag {
-  flex: none;
-  font-size: 14px;
-  font-weight: 500;
-  font-style: italic;
-  letter-spacing: 0.02em;
-  color: #9c8cc4;
-}
-
-.vendor-tip {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin: 6px 2px 2px;
-  padding: 7px 10px;
-  border-radius: 9px;
-  border: 1px solid #5a4733;
-  background: linear-gradient(180deg, rgba(120, 84, 40, 0.28), rgba(60, 40, 20, 0.28));
-}
-.vt-ic {
-  color: var(--copper-2);
-  flex: none;
-}
-.vt-text {
-  display: flex;
-  flex-direction: column;
-  flex: 1;
-  min-width: 0;
-  strong {
-    color: #f0c58a;
-    font-size: 0.95rem;
-    font-weight: 600;
-  }
-  span {
-    color: #cdbfab;
-    font-size: 0.9rem;
-  }
-}
-.vendor-tip kbd {
-  flex: none;
-  font: inherit;
-  font-size: 0.85rem;
-  color: #f0c58a;
-  border: 1px solid #7a5a35;
-  background: rgba(0, 0, 0, 0.35);
-  border-radius: 6px;
-  padding: 2px 8px;
-}
-
-.objective .opt-tag {
-  font-style: italic;
-  font-size: 0.8em;
-  color: #a99ad0;
-  margin-right: 6px;
-  white-space: nowrap;
-}
-
-@keyframes alarmBlink {
-  50% {
-    opacity: 0.35;
-  }
-}
+@include hud.blink;

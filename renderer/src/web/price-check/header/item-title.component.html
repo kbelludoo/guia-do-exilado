@@ -1,16 +1,18 @@
-@if (state.plan(); as p) {
-  @if (p.mode !== 'search') {
-    <div class="ihead">
-      <div class="ititle">
-        <div class="iname" [class]="rarityClass()">
-          {{ headTitle() | game }}
-        </div>
-        @if (p.subtitle && headTitle() === p.title) {
-          <div class="ibase">{{ p.subtitle | game }}</div>
-        } @else if (p.subtitleLevel) {
-          <div class="ibase">{{ 'price.gemLevelN' | t: { n: p.subtitleLevel } }}</div>
-        }
-      </div>
+@if (state.head(); as h) {
+  <div class="ihead">
+    <span class="pic" [class.gem]="h.tone === 'gem'">
+      @if (image() && image() !== broken()) {
+        <img [src]="image()" alt="" (error)="broken.set(image())" />
+      } @else {
+        <svg viewBox="0 0 80 80" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M40 10l26 15v30L40 70 14 55V25z" /><path d="M14 25l26 15 26-15M40 40v30" opacity="0.6" /></svg>
+      }
+    </span>
+    <div class="ix">
+      <div class="iname" [class.long]="(h.name | game).length > LONG_NAME" [title]="h.name | game">{{ h.name | game }}</div>
+      @if (h.base) {
+        <div class="ibase">{{ h.base | game }}</div>
+      }
+      <div class="ichips"><ng-content /></div>
     </div>
-  }
+  </div>
 }

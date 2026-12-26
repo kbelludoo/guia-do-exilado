@@ -1,7 +1,7 @@
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import type { Castle } from '../../../../ipc/types';
 import { I18n, TPipe } from '../i18n/i18n';
-import { ACCOUNT_RE, castleTier, enemyNeighbours, inDanger } from './castles-data';
+import { ACCOUNT_RE, castleTier, enemyNeighbours, inDanger, isSafe } from './castles-data';
 import { CastlesShieldComponent } from './castles-shield';
 import { CastlesService } from './castles.service';
 
@@ -26,7 +26,7 @@ export class CastlesMineComponent {
     this.svc.mine().map((c) => {
       const enemies = enemyNeighbours(c, this.svc.byIndex()).length;
       const near = enemies === 0 ? this.i18n.t('castles.mine.noEnemies') : this.i18n.t(enemies === 1 ? 'castles.mine.enemiesOne' : 'castles.mine.enemies', { n: enemies });
-      return { c, tier: castleTier(c.commanders), danger: inDanger(c), sub: `${near} · ${this.i18n.t('castles.strength', { n: Math.round(c.strength * 100) })}` };
+      return { c, tier: castleTier(c.commanders), danger: inDanger(c), safe: isSafe(c), sub: `${near} · ${this.i18n.t('castles.strength', { n: Math.round(c.strength * 100) })}` };
     }),
   );
 

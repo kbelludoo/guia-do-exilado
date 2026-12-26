@@ -1,0 +1,59 @@
+<p class="muted note">{{ 'eco2.gamble.note' | t }}</p>
+
+<div class="bar">
+  <app-eco-search-box [(value)]="text" />
+</div>
+
+@if (loading()) {
+  <p class="empty">{{ 'eco2.loading' | t }}</p>
+} @else if (failed()) {
+  <p class="empty">{{ 'eco2.gamble.failed' | t }}</p>
+} @else {
+  <div class="panel">
+    <table class="t">
+      <thead>
+        <tr>
+          <th>{{ 'eco2.gamble.base' | t }}</th>
+          <th>{{ 'eco2.gamble.becomes' | t }}</th>
+          <th class="num">{{ 'eco2.gamble.unique' | t }}</th>
+          <th class="num">{{ 'eco2.gamble.cost' | t }}</th>
+          <th></th>
+        </tr>
+      </thead>
+      <tbody>
+        @for (r of rows(); track r.base) {
+          @let c = costs()[r.base];
+          <tr>
+            <td>{{ baseName(r.base) }}</td>
+            <td>
+              <app-eco-item [src]="r.uniques[0].icon" [name]="eco.nm(r.uniques[0].name)">
+                @if (r.uniques.length > 1) {
+                  <span class="muted small">{{ (r.uniques.length === 2 ? 'eco2.gamble.other' : 'eco2.gamble.others') | t: { n: r.uniques.length - 1 } }}</span>
+                }
+              </app-eco-item>
+            </td>
+            <td class="num">
+              <b><app-eco-amount [text]="eco.fmt(r.best)" [src]="divIcon()" [name]="eco.nm('Divine Orb')" /></b>
+            </td>
+            <td class="num">
+              @if (c?.price; as p) {
+                <app-eco-amount [text]="eco.fmt(p.amount)" [src]="curIcon(p.currency)" [name]="curName(p.currency)" />
+              } @else if (c?.error; as err) {
+                <span class="muted small">{{ err }}</span>
+                <button class="btn small" (click)="cost(r.base)">{{ 'eco2.gamble.retry' | t }}</button>
+              } @else {
+                <button class="btn small" (click)="cost(r.base)" [disabled]="c?.busy" [attr.aria-busy]="c?.busy || null">{{ (c?.busy ? 'eco2.loading' : 'eco2.gamble.see') | t }}</button>
+              }
+            </td>
+            <td class="num"><button class="btn small buy" (click)="openBase(r.base)"><app-icon name="cart" [size]="14" /> {{ 'eco2.trade' | t }}</button></td>
+          </tr>
+        } @empty {
+          <tr>
+            <td colspan="5" class="empty">{{ 'eco.none' | t }}</td>
+          </tr>
+        }
+      </tbody>
+    </table>
+  </div>
+  <p class="muted small">{{ 'eco2.gamble.foot' | t }}</p>
+}

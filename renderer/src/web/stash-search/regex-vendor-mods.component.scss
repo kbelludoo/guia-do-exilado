@@ -1,0 +1,18 @@
+.block .chips {
+  padding: 3px 8px;
+}
+
+.hot-tag {
+  align-self: center;
+  padding: 1px 8px;
+  border: 1px solid #7a5a35;
+  border-radius: 999px;
+  color: #e8c48f;
+  font-size: var(--fs-xs);
+}
+
+.none {
+  margin: 0;
+  padding: 8px;
+  color: var(--muted);
+}

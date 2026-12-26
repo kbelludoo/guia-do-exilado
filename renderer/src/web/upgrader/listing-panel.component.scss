@@ -1,0 +1,81 @@
+:host {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.spirit {
+  margin: 0;
+  color: var(--danger);
+  font-size: var(--fs-sm);
+
+  &.maybe {
+    color: var(--warn);
+  }
+}
+
+.btn {
+  justify-content: center;
+  font-size: var(--fs-sm);
+}
+
+.big {
+  padding: 9px 16px;
+
+  img {
+    width: 20px;
+    height: 20px;
+    object-fit: contain;
+  }
+}
+
+.acts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
+  gap: 8px;
+}
+
+.links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  font-size: var(--fs-sm);
+
+  span {
+    color: var(--ok);
+  }
+
+  .bad {
+    color: var(--danger);
+  }
+}
+
+.all {
+  align-self: flex-start;
+}
+
+.grp {
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+
+  h4 {
+    margin: 0 0 2px;
+    color: var(--copper-2);
+    font-size: var(--fs-sm);
+  }
+
+  div {
+    display: flex;
+    justify-content: space-between;
+    gap: var(--space-md);
+  }
+}
+
+.t-positive b {
+  color: var(--ok);
+}
+
+.t-negative b {
+  color: var(--danger);
+}

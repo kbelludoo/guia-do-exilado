@@ -1,5 +1,6 @@
 import { FIXED_STATS, LOCAL_TWINS } from './fixed-stats';
 import { STAT_WORDINGS, type StatWording, type StatWordingOption } from './stat-wordings';
+import { MULTILINE_WORDINGS } from './stat-extra';
 import { isEe2Category } from '../filters/item-classes';
 
 // Ways an item line can be written on the trade site: numbers as "#", fixed numbers kept, and the game's alternate wordings.
@@ -21,15 +22,27 @@ const NEGATED: [RegExp, string][] = [
 // Key of a trade site stat text ("+#% to Fire Resistance" -> "#% to fire resistance").
 export const tradeKey = (t: string): string => t.replace(/\+#/g, '#').replace(/\s+/g, ' ').trim().toLowerCase();
 
+// Same for the item and the site.
+export function normalizeStat(text: string): { key: string; values: number[] } {
+  const values: number[] = [];
+  const t = text.replace(/[+-]?\d+(?:\.\d+)?/g, (m) => {
+    values.push(parseFloat(m));
+    return '#';
+  });
+  return { key: tradeKey(t), values };
+}
+
 export type StatIndex = Map<string, Map<string, { id: string; text: string }>>;
 
-// The site has "Has # Charm Slot" in singular; the item has "Has 2 Charm Slots": if not found, tries with each word in singular.
+// The site has "Has # Charm Slot" in singular; the item has "Has 2 Charm Slots": if not found, tries with each word in singular, then with all of them.
 export function findStat(index: StatIndex, key: string, types: string[]): { id: string; text: string; type: string } | null {
   const words = key.split(' ');
+  const singular = words.map((w) => (w.length > 3 && w.endsWith('s') && !w.includes('#') ? w.slice(0, -1) : w));
   const tries = [key];
-  words.forEach((w, i) => {
-    if (w.length > 3 && w.endsWith('s') && !w.includes('#')) tries.push([...words.slice(0, i), w.slice(0, -1), ...words.slice(i + 1)].join(' '));
+  singular.forEach((w, i) => {
+    if (w !== words[i]) tries.push([...words.slice(0, i), w, ...words.slice(i + 1)].join(' '));
   });
+  if (tries.length > 2) tries.push(singular.join(' '));
   for (const k of tries) {
     const m = index.get(k);
     if (!m) continue;
@@ -117,11 +130,30 @@ export function addStatEntry(byType: Map<string, TradeStatRef>, type: string, en
   }
 }
 
+// A stat the site marks with "(Local)"; `text` is without the mark, the way the item writes it.
+export interface LocalStat {
+  type: string;
+  text: string;
+  id: string;
+}
+
+// The global stat keeps the text and remembers its local version. Where the site only has the local one (attack speed from a corruption), it answers for the text.
+export function linkLocals(index: StatIndex, locals: LocalStat[], localById: Map<string, string>): void {
+  for (const l of locals) {
+    const key = tradeKey(l.text);
+    const byType = index.get(key) ?? new Map<string, TradeStatRef>();
+    const global = byType.get(l.type);
+    if (global) localById.set(global.id, l.id);
+    else index.set(key, byType.set(l.type, { id: l.id, text: l.text }));
+  }
+}
+
 // The item the line comes from: EE2 picks between ids that share a text by its category, rarity or unique name.
 export interface StatContext {
   itemClass: string;
   rarity: string;
   name: string;
+  base?: string;
 }
 
 export interface StatHit {
@@ -151,13 +183,18 @@ function pickOption(w: StatWording, opts: StatWordingOption[], type: string, ctx
   const cls = ctx?.itemClass ?? '';
   if (w.strat === 'with-ref') return first((o) => typeof o.test === 'string' && o.test === ctx?.name, any);
   if (w.strat === 'only-type') return first((o) => typeof o.test === 'object' && type in o.test && isEe2Category(cls, o.test[type]), any);
+  // "Overseer Tablet": its own version of the mod. "An additional ..." reads the same in both versions, so both are searched.
+  const own = opts.find((o) => typeof o.test === 'string' && / /.test(o.test) && !!ctx?.base?.includes(o.test));
+  if (own) return own.value === undefined ? [own] : [own, ...opts.filter(any)];
   if (w.strat === 'select') return first((o) => typeof o.test === 'string' && isEe2Category(cls, o.test), (o) => typeof o.test === 'string' && o.test === ctx?.rarity, any);
   return first((o) => typeof o.test === 'string' && isEe2Category(cls, o.test), any);
 }
 
+const wordingOf = (key: string): StatWording | undefined => STAT_WORDINGS.get(key) ?? MULTILINE_WORDINGS.get(key);
+
 // Like EE2 (stats.ndjson matchers): the game's own wording and, when the site has the text on several ids, the one for this item.
 function findWording(key: string, types: string[], ctx: StatContext | undefined, siteText: (id: string) => string | undefined): StatHit | null {
-  const w = STAT_WORDINGS.get(key);
+  const w = wordingOf(key);
   if (!w) return null;
   for (const type of types) {
     const opts = w.opts.filter((o) => o.ids[type]?.some((id) => siteText(id) !== undefined));
@@ -182,7 +219,7 @@ export function matchLine(index: StatIndex, siteText: (id: string) => string | u
     if (!hit) continue;
     const values = c.values.length || hit.value === undefined ? c.values : [hit.value];
     // A game wording is keyed by the site's text, as the pseudo mods and the summing of equal mods expect.
-    const key = STAT_WORDINGS.has(c.key) ? tradeKey(hit.text) : c.key;
+    const key = wordingOf(c.key) ? tradeKey(hit.text) : c.key;
     return { hit, key, values: hit.negate ? values.map((v) => -v) : values };
   }
   return null;

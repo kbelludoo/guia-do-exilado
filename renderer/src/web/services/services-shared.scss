@@ -20,11 +20,8 @@
     align-items: center;
     gap: 8px;
     margin: 0;
-    font-family: var(--font-title);
-    font-size: var(--fs-md);
-    font-weight: 600;
-    letter-spacing: 0.06em;
-    color: var(--title);
+    font: 600 var(--fs-md) / 1.1 var(--font-title);
+    color: var(--copper-2);
     app-icon {
       color: var(--copper);
     }
@@ -144,95 +141,6 @@ p.small {
   }
 }
 
-// Category chips, filters and the table of the Services and Market screens.
-.chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.cat-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  padding: 6px 12px;
-  border: 1px solid var(--line-2);
-  border-radius: 10px;
-  background: rgba(36, 32, 28, 0.7);
-  color: var(--text-2);
-  font-family: var(--font-body);
-  font-size: var(--fs-sm);
-  cursor: pointer;
-  transition: border-color var(--dur), color var(--dur), background var(--dur);
-  app-icon {
-    color: var(--copper-dim);
-  }
-  .n {
-    color: var(--muted);
-    font-size: var(--fs-xs);
-    font-variant-numeric: tabular-nums;
-  }
-  &:hover {
-    border-color: var(--copper-dim);
-    color: var(--text);
-  }
-  &.on {
-    border-color: var(--copper);
-    background: #2e231a;
-    color: var(--copper-2);
-    app-icon {
-      color: var(--copper-2);
-    }
-  }
-}
-
-.filters {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 10px;
-}
-
-.search {
-  flex: 1 1 18rem;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-  padding: 0 12px;
-  border: 1px solid var(--line-2);
-  border-radius: 10px;
-  background: var(--panel);
-  color: var(--muted);
-  &:focus-within {
-    border-color: var(--copper-dim);
-  }
-  input {
-    flex: 1;
-    min-width: 0;
-    padding: 8px 0;
-    border: 0;
-    outline: 0;
-    background: none;
-    color: var(--text);
-    font-family: var(--font-body);
-    font-size: var(--fs-sm);
-  }
-}
-
-.toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  color: var(--text-2);
-  font-size: var(--fs-sm);
-  cursor: pointer;
-  user-select: none;
-  input {
-    accent-color: var(--copper);
-  }
-}
-
 .seg {
   display: inline-flex;
   flex-wrap: wrap;
@@ -258,44 +166,54 @@ p.small {
   }
 }
 
+// Table of Serviços and Mercado.
 .table {
   container-type: inline-size;
-  overflow: hidden;
-  border: 1px solid var(--line);
+  min-height: 0;
+  overflow: auto;
+  border: 1px solid var(--glass-line);
   border-radius: 14px;
-  background: rgba(28, 25, 22, 0.6);
+  background: var(--glass);
 }
 
 .tr {
   display: grid;
   align-items: center;
-  gap: 12px;
-  padding: 11px 16px;
-  border-top: 1px solid var(--line);
-  &:first-child {
-    border-top: 0;
-  }
+  gap: 10px;
+  padding: 6px 12px 6px 14px;
+  font-size: var(--fs-sm);
   > * {
     min-width: 0;
   }
 }
 
 .th {
-  background: rgba(36, 32, 28, 0.7);
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  padding-block: 10px;
+  border-bottom: 1px solid var(--line);
+  background: #221d19;
   color: var(--muted);
   font-size: var(--fs-xs);
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+  font-weight: 600;
 }
 
-.row {
+.tr.row {
+  flex-wrap: nowrap;
+  border: 0;
+  border-radius: 0;
+  background: rgba(0, 0, 0, 0.16);
   cursor: pointer;
   transition: background var(--dur-fast);
+  &.z {
+    background: var(--zebra);
+  }
   &:hover {
-    background: rgba(201, 138, 82, 0.06);
+    background: rgba(201, 138, 82, 0.09);
   }
   &.sel {
-    background: rgba(201, 138, 82, 0.1);
+    background: rgba(201, 138, 82, 0.16);
   }
   &:focus-visible {
     outline: 2px solid var(--copper);
@@ -306,25 +224,14 @@ p.small {
 .item {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 11px;
   min-width: 0;
-}
-
-.ico {
-  display: grid;
-  flex: none;
-  place-items: center;
-  width: 42px;
-  height: 42px;
-  border: 1px solid var(--line-2);
-  border-radius: 10px;
-  background: radial-gradient(circle at 50% 35%, #2f2820, #1c1916);
-  color: var(--copper-2);
 }
 
 .name {
   color: var(--title);
   font-weight: 600;
+  line-height: 1.3;
   overflow-wrap: anywhere;
 }
 
@@ -334,20 +241,30 @@ p.small {
 }
 
 .qty {
-  display: inline-flex;
-  align-items: baseline;
-  gap: 4px;
+  b {
+    display: block;
+    color: var(--title);
+    line-height: 1.3;
+    font-variant-numeric: tabular-nums;
+  }
+  small {
+    color: var(--muted);
+    font-size: var(--fs-xs);
+  }
 }
 
-.qty b {
-  color: var(--title);
-  font-size: var(--fs-md);
-  font-variant-numeric: tabular-nums;
+.go {
+  display: flex;
+  justify-content: flex-end;
+  .btn {
+    padding: 6px 12px;
+    font-size: var(--fs-xs);
+  }
 }
 
-.qty span {
-  color: var(--muted);
-  font-size: var(--fs-xs);
+.row-note {
+  padding: 6px 16px;
+  justify-content: flex-end;
 }
 
 .own {

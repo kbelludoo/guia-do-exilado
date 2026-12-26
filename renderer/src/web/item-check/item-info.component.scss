@@ -2,20 +2,16 @@
   display: block;
   padding: 4px;
   user-select: none;
+  --over: 48px;
   --r0: #f3ede4;
   --r1: #6fe08a;
-  --r2: #ffa04d;
-  --r3: #ff5a48;
-  --r4: #f26bff;
 }
 
 .lang-err {
   display: flex;
   flex-direction: column;
   gap: 4px;
-  padding: 12px 14px;
-  font-size: var(--fs-sm);
-  color: #f1e6d6;
+  margin-left: 0;
 }
 
 .lang-err b {

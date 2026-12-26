@@ -1,0 +1,174 @@
+<div class="page">
+  <aside class="left">
+    <section class="box side">
+      <div class="bx-h mid">
+        <h3>{{ 'sess.list' | t }}</h3>
+        @if (list().length) {
+          <span class="m">{{ list().length }}</span>
+        }
+        @if (svc.sessions().length) {
+          <button class="del" (click)="clear()" [title]="'sess.clear' | t" [attr.aria-label]="'sess.clear' | t"><app-icon name="trash" [size]="15" /></button>
+        }
+      </div>
+
+      <div class="tabs">
+        @for (r of rows(); track r.s.id) {
+          <div class="tb" [class.sel]="selected()?.id === r.s.id">
+            <button class="pick" (click)="pick(r.s.id)" [attr.aria-pressed]="selected()?.id === r.s.id">
+              @if (r.maps) {
+                <img [src]="icon(r.topLevel)" alt="" loading="lazy" />
+              } @else {
+                <span class="noimg"><app-icon name="clock" [size]="18" /></span>
+              }
+              <span class="txt">
+                <span class="nm">{{ day(r.s) }}</span>
+                <span class="sub" [class.here]="svc.isOpen(r.s)">{{ hours(r.s) }}</span>
+              </span>
+              <span class="v">{{ mapCount(r.maps) }}</span>
+            </button>
+          </div>
+        }
+      </div>
+
+      <p class="tip">{{ 'sess.tip' | t }}</p>
+      <div class="go">
+        <button class="btn" [disabled]="!list().length" (click)="exportCsv()"><app-icon name="download" [size]="15" /> {{ 'sess.csv' | t }}</button>
+        @if (svc.csvFailed()) {
+          <span class="xs bad note">{{ 'sess.csv.fail' | t }}</span>
+        } @else if (svc.lastCsv() && csvDone()) {
+          <span class="xs muted note">{{ 'sess.csv.done' | t }}</span>
+        }
+      </div>
+    </section>
+  </aside>
+
+  <div class="right">
+    @if (selected(); as s) {
+      @if (sum(); as m) {
+        <section class="box hero">
+          <div class="bx-h">
+            <h3>{{ day(s) }}, {{ hours(s) }}</h3>
+            <span class="notes">
+              @if (s.character) {
+                <span>{{ s.character }}</span>
+              }
+              @if (s.level) {
+                <span>{{ 'sess.level' | t: { n: s.level } }}</span>
+              }
+              @if (s.levels > 0) {
+                <span class="ok">{{ levelsUp(s.levels) }}</span>
+              }
+            </span>
+          </div>
+
+          <div class="sum-row">
+            <div class="total">
+              <div class="big" [title]="'sess.maps' | t">
+                {{ m.maps }}
+                @if (m.maps) {
+                  <img [src]="icon(row().topLevel)" alt="" />
+                }
+              </div>
+              <div class="eq">{{ pace(m.perHour) }}</div>
+            </div>
+            @if (delta(); as d) {
+              <div class="delta" [class.down]="d < 0">
+                <b><app-icon [name]="d > 0 ? 'trendUp' : 'trendDown'" [size]="16" /> {{ deltaText(d) }}</b>
+                <small>{{ 'sess.prev' | t }}</small>
+              </div>
+            } @else if (delta() === 0) {
+              <div class="delta same">
+                <b><app-icon name="minus" [size]="16" /> {{ deltaText(0) }}</b>
+                <small>{{ 'sess.prev' | t }}</small>
+              </div>
+            }
+            @if (chart(); as c) {
+              <app-run-chart [data]="c" [from]="hour(c.from)" [to]="hour(c.to)" />
+            } @else {
+              <span class="chart-note">{{ 'hist.chart.first' | t }}</span>
+            }
+          </div>
+
+          <div class="kinds">
+            <div class="fact">
+              <span class="pic"><app-icon name="clock" [size]="20" /></span>
+              <span class="k">{{ 'sess.total' | t }}</span>
+              <b>{{ dur(m.played) }}</b>
+            </div>
+            @for (p of timePics; track p.kind) {
+              <div class="fact" [title]="'sess.share' | t: { n: shares()?.[p.kind] ?? 0 }">
+                <span class="pic"><img [src]="p.img" alt="" /></span>
+                <span class="k">{{ 'sess.time.' + p.kind | t }}</span>
+                <b>{{ dur(s.time[p.kind]) }}</b>
+              </div>
+            }
+            @if (s.time.other >= 1) {
+              <div class="fact" [title]="'sess.share' | t: { n: shares()?.other ?? 0 }">
+                <span class="pic"><app-icon name="compass" [size]="20" /></span>
+                <span class="k">{{ 'sess.time.other' | t }}</span>
+                <b>{{ dur(s.time.other) }}</b>
+              </div>
+            }
+            <div class="fact">
+              <span class="pic" [class.bad]="s.deaths"><app-icon name="skull" [size]="20" /></span>
+              <span class="k">{{ 'sess.deaths' | t }}</span>
+              <b [class.bad]="s.deaths">{{ s.deaths }}</b>
+            </div>
+          </div>
+        </section>
+
+        <section class="box tbl-wrap">
+          @if (m.maps) {
+            <div class="tools">
+              <input type="text" [placeholder]="'sess.search' | t" [attr.aria-label]="'sess.search' | t" [value]="query()" (input)="query.set($any($event.target).value)" />
+              <span class="grow"></span>
+              @if (m.fastest && m.slowest) {
+                <span class="xs muted">{{ 'sess.extremes' | t: { avg: clock(m.avgSecs), fast: name(m.fastest), fastT: clock(m.fastest.secs), slow: name(m.slowest), slowT: clock(m.slowest.secs) } }}</span>
+              }
+            </div>
+            <div class="scroll" #list>
+              <table>
+                <thead>
+                  <tr>
+                    <th>{{ 'sess.col.map' | t }}</th>
+                    <th class="n">{{ 'sess.col.level' | t }}</th>
+                    <th class="n">{{ 'sess.deaths' | t }}</th>
+                    <th class="n">{{ 'sess.col.time' | t }}</th>
+                    <th class="n sort">{{ 'sess.col.hour' | t }} ▾</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  @for (r of table(); track $index) {
+                    <tr>
+                      <td class="it"><img [src]="icon(r.level)" alt="" loading="lazy" />{{ name(r) }}</td>
+                      <td class="n">{{ r.level }}</td>
+                      <td class="n">
+                        @if (r.deaths) {
+                          <span class="dead"><app-icon name="skull" [size]="15" />{{ r.deaths }}</span>
+                        } @else {
+                          <span class="muted">0</span>
+                        }
+                      </td>
+                      <td class="n"><b>{{ clock(r.secs) }}</b></td>
+                      <td class="n muted">{{ hour(r.at) }}</td>
+                    </tr>
+                  } @empty {
+                    <tr>
+                      <td colspan="5" class="muted empty-row">{{ 'atlas.none' | t }}</td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+          } @else {
+            <p class="hint">{{ 'sess.noMaps' | t }}</p>
+          }
+        </section>
+      }
+    } @else {
+      <section class="box hero">
+        <p class="hint">{{ 'sess.none' | t }}</p>
+      </section>
+    }
+  </div>
+</div>

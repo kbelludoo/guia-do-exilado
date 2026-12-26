@@ -154,6 +154,15 @@ export function bestPick(totals: readonly PickTotal[]): string | null {
   return best ? best.name : null;
 }
 
+// How much the best total is above the next one, in Divine; null with nothing to compare it to.
+export function leadOver(totals: readonly PickTotal[]): number | null {
+  const priced = totals.map((t) => t.total).filter((v): v is number => v !== null).sort((a, b) => b - a);
+  if (priced.length < 2) return null;
+  const lead = priced[0] - priced[1];
+  // 3 x 0.1 and 0.3 are a tie.
+  return lead < 1e-9 ? 0 : lead;
+}
+
 // `rates` = units of each currency per Divine; unknown rate = null (shown in Divine).
 export function toCore(div: number | null, rates: Readonly<Record<string, number>>, core: string): number | null {
   if (div === null || !Number.isFinite(div)) return null;

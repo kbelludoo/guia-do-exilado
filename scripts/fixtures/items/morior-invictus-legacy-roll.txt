@@ -1,0 +1,32 @@
+Item Class: Body Armours
+Rarity: Unique
+Morior Invictus
+Grand Regalia
+--------
+Quality: +20% (augmented)
+Armour: 797 (augmented)
+Evasion Rating: 723 (augmented)
+Energy Shield: 219 (augmented)
+--------
+Requires: Level 65, 41 Str, 41 Dex, 41 Int
+--------
+Sockets: S S S S 
+--------
+Item Level: 84
+--------
++225 to maximum Life (rune)
+5% increased maximum Life (rune)
+--------
+{ Unique Modifier — Armour, Evasion, Energy Shield }
+265(300-400)% increased Armour, Evasion and Energy Shield
+{ Unique Modifier }
++14(10-14) to Spirit per Socket filled
+{ Unique Modifier }
++12(10-13)% to Chaos Resistance per Socket filled
+{ Unique Modifier }
+10.7(8-12) Life Regeneration per second per Socket filled
+--------
+The Unblinking Eye did not cower and wail.
+They stood against the end.
+--------
+Corrupted

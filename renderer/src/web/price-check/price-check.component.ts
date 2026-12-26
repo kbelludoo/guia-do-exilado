@@ -1,11 +1,13 @@
 import { AfterViewInit, ChangeDetectionStrategy, Component, ElementRef, HostListener, OnDestroy, effect, inject, signal } from '@angular/core';
 import { bridge } from '../background/bridge';
 import { TPipe } from '../i18n/i18n';
+import { IconComponent } from '../ui/icon.component';
 import { ActionBarComponent } from './action-bar/action-bar.component';
 import { PriceEstimateComponent } from './action-bar/price-estimate.component';
 import { ResultOptionsComponent } from './action-bar/result-options.component';
 import { ItemFiltersComponent } from './filters/item-filters.component';
 import { StatListComponent } from './filters/stat-list.component';
+import { GameTextService } from './game-text.service';
 import { ItemTitleComponent } from './header/item-title.component';
 import { PriceTopbarComponent } from './header/price-topbar.component';
 import { AugmentEditorComponent } from './item-editor/augment-editor.component';
@@ -28,6 +30,7 @@ interface AiEvalSummary {
 @Component({
   selector: 'app-price-check',
   imports: [
+    IconComponent,
     TPipe,
     PriceTopbarComponent,
     ItemTitleComponent,
@@ -78,6 +81,7 @@ export class PriceCheckComponent implements AfterViewInit, OnDestroy {
     });
     // Warm-up so the first check does not wait for the network; a failure here is reported again by the check itself.
     void this.svc.prepare().catch(() => null);
+    inject(GameTextService).prepare();
   }
 
   ngAfterViewInit(): void {
@@ -116,9 +120,19 @@ export class PriceCheckComponent implements AfterViewInit, OnDestroy {
 
   // Timers, not animation frames: the window is still hidden and hidden pages skip frames. The second one runs after the
   // change detection that draws the item and the loading rows, so the size sent is about the final one.
+  private readonly revealTimers = new Set<ReturnType<typeof setTimeout>>();
+
+  private later(fn: () => void): void {
+    const id = setTimeout(() => {
+      this.revealTimers.delete(id);
+      fn();
+    });
+    this.revealTimers.add(id);
+  }
+
   private reveal(token: number): void {
-    setTimeout(() =>
-      setTimeout(() => {
+    this.later(() =>
+      this.later(() => {
         this.sendSize();
         this.entering.set(true);
         bridge.price.ready(token);
@@ -127,6 +141,8 @@ export class PriceCheckComponent implements AfterViewInit, OnDestroy {
   }
 
   ngOnDestroy(): void {
+    this.revealTimers.forEach((id) => clearTimeout(id));
+    this.revealTimers.clear();
     this.unsub?.();
     this.ro?.disconnect();
   }

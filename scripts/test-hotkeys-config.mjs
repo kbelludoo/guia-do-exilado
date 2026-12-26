@@ -9,12 +9,13 @@ const { ok, same, throwsNot, done } = collector('atalhos');
 const require = createRequire(import.meta.url);
 
 const ConfigToken = class ConfigService {};
+const I18nToken = class I18n {};
 // What the field tells main: true while it waits for a key (ESC must not hide the Guide then).
 const keyCaptures = [];
 installTsHarness({
   virtual: {
     '../background/config.service': { ConfigService: ConfigToken },
-    '../i18n/i18n': { TPipe: class {} },
+    '../i18n/i18n': { TPipe: class {}, I18n: I18nToken },
     '../background/bridge': { bridge: { env: { keyCapture: (on) => keyCaptures.push(on) } } },
   },
   only: {
@@ -59,6 +60,7 @@ function field(name, hotkeys = DEFAULT_HOTKEYS, single = false) {
     },
   };
   provide(ConfigToken, cfg);
+  provide(I18nToken, { t: (k) => k });
   const c = new HotkeyFieldComponent();
   c.name = () => name;
   c.single = () => single;
@@ -99,6 +101,8 @@ for (const [label, e] of [
   ['Ctrl+V', ev('v', { ctrl: true })],
   ['Ctrl+F', ev('f', { ctrl: true })],
   ['Ctrl+A', ev('a', { ctrl: true })],
+  // Regression: Alt+F4 was saved, and the game could no longer be closed with it.
+  ['Alt+F4', ev('F4', { alt: true })],
   ['só Ctrl', ev('Control', { ctrl: true })],
   ['só Shift', ev('Shift', { shift: true })],
   ['só Alt', ev('Alt', { alt: true })],
@@ -128,9 +132,9 @@ for (const [label, e] of [
   const { c, cfg } = field('priceCheck');
   c.capture(e);
   same(cfg.config().hotkeys.priceCheck, DEFAULT_HOTKEYS.priceCheck, `campo: ${label} (símbolo) não é salvo`);
-  ok(c.refused(), `campo: ${label} pede letra ou número`);
+  same(c.reason(), 'settings.hk.symbol', `campo: ${label} pede letra ou número`);
   c.capture(ev('d', { alt: true }));
-  same([cfg.config().hotkeys.priceCheck, c.refused()], ['Alt+D', false], `campo: depois de ${label}, Alt+D salva e o aviso some`);
+  same([cfg.config().hotkeys.priceCheck, c.reason()], ['Alt+D', ''], `campo: depois de ${label}, Alt+D salva e o aviso some`);
 }
 same(press('runeshape', ev('!', { ctrl: true, shift: true, code: 'Digit1' })).value, 'Ctrl+Shift+1', 'campo: Ctrl+Shift+1 salva o número, não o !');
 same(press('runeshape', ev('+', { ctrl: true, shift: true, code: 'Equal' })).value, 'Ctrl+Shift+=', 'campo: Ctrl+Shift+= salva o =, não o +');
@@ -139,9 +143,20 @@ same(press('runeshape', ev('/', { ctrl: true, alt: true, code: 'KeyQ' })).value,
   const { c } = field('priceCheck');
   c.capture(ev("'", { alt: true, code: 'Backquote' }));
   c.capture(ev('Alt', { alt: true }));
-  same(c.refused(), false, 'campo: apertar só o Alt depois de um símbolo volta a pedir a tecla');
+  same(c.reason(), '', 'campo: apertar só o Alt depois de um símbolo volta a pedir a tecla');
 }
 same(['Alt+=', 'Ctrl+-'].map((k) => press('runeshape', ev(k.slice(-1), { [k.startsWith('Alt') ? 'alt' : 'ctrl']: true })).value), ['Alt+=', 'Ctrl+-'], 'campo: = e - continuam aceitos');
+// Regression: these were ignored with no word about why.
+for (const [label, e, why] of [
+  ['letra sozinha', ev('a'), 'settings.hk.needMod'],
+  ['Shift+letra', ev('A', { shift: true }), 'settings.hk.needMod'],
+  ['Ctrl+C', ev('c', { ctrl: true }), 'settings.hk.reserved'],
+  ['Alt+F4', ev('F4', { alt: true }), 'settings.hk.reserved'],
+]) {
+  const { c } = field('runeshape');
+  c.capture(e);
+  same(c.reason(), why, `campo: ${label} diz o motivo`);
+}
 for (const k of ['Escape', 'Backspace', 'Delete']) same(press('passiveTree', ev(k)).value, '', `campo: ${k} apaga o atalho`);
 same(press('guideHold', ev('Escape')).value, 'Escape', 'campo: ESC vira a tecla de segurar do Guia');
 for (const k of ['Backspace', 'Delete']) same(press('guideHold', ev(k)).value, '', `campo: ${k} apaga a tecla de segurar`);
@@ -424,6 +439,41 @@ for (const sent of ['Ctrl+Alt+C', 'ctrl + c', 'CTRL+V', 'Ctrl+A']) {
   c.setWaiting(true);
   c.ngOnDestroy();
   same(keyCaptures.at(-1), false, 'sair da tela com o campo esperando libera o ESC');
+}
+
+{
+  const st = { visible: true, pinned: false, down: false, taps: 0, others: [] };
+  const escape = requireMain('shortcuts/escape-key.cjs', {
+    electron: { globalShortcut, BrowserWindow: { getFocusedWindow: () => null } },
+    real: ['app/shared.cjs'],
+    stubs: {
+      'app/win32.cjs': { foregroundInfo: () => fg, isKeyDown: () => st.down, sendKeyTap: () => st.taps++, vkOf: () => 0x1b },
+      'shortcuts/guide-keys.cjs': { guideHoldKey: () => 'Escape', hasModifier: () => false },
+      'windowing/overlay-exclusive.cjs': { closeUnpinned: () => st.others },
+      'windowing/macro-menu.cjs': { isMacroOpen: () => false },
+      'windowing/regex-menu.cjs': { isRegexOpen: () => false },
+      'windowing/item-window.cjs': { isItemVisible: () => false },
+      'windowing/price-window.cjs': { isPriceVisible: () => false },
+      'windowing/compare-window.cjs': { isCompareVisible: () => st.visible, isComparePinned: () => st.pinned, hideCompare: () => (st.visible = false) },
+    },
+  });
+  shared.config = { ...base, window: { escMenu: true, escHoldMs: 60 } };
+  const esc = async (holdMs) => {
+    st.down = holdMs > 0;
+    escape.onEscHotkey();
+    await new Promise((r) => setTimeout(r, holdMs));
+    st.down = false;
+    await new Promise((r) => setTimeout(r, 50));
+  };
+  await esc(0);
+  same([st.visible, st.taps], [false, 0], 'Esc rápido fecha o comparador e não chega ao jogo');
+  await esc(0);
+  same(st.taps, 1, 'Esc rápido sem comparador vai para o jogo');
+  Object.assign(st, { visible: true, pinned: true });
+  await esc(0);
+  same([st.visible, st.taps], [true, 2], 'comparador fixado ignora o Esc rápido');
+  await esc(120);
+  same(st.visible, false, 'Esc segurado abre o Guia sem o comparador por cima');
 }
 
 done();

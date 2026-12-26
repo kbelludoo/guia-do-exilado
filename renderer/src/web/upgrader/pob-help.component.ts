@@ -8,7 +8,6 @@ import { IconComponent } from '../ui/icon.component';
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <section class="help">
-      <h2><app-icon name="help" [size]="22" /> {{ 'pob.nav.help' | t }}</h2>
       <p>{{ 'pob.help.what' | t }}</p>
 
       <h3>{{ 'pob.help.stepsTitle' | t }}</h3>
@@ -38,23 +37,9 @@ import { IconComponent } from '../ui/icon.component';
       display: flex;
       flex-direction: column;
       gap: var(--space-sm);
-      padding: var(--space-lg) var(--space-xl);
-      border: 1px solid var(--line);
-      border-radius: var(--radius);
-      background: var(--panel);
       color: var(--text-2);
       font-size: var(--fs-md);
       line-height: 1.6;
-    }
-    h2 {
-      display: flex;
-      align-items: center;
-      gap: var(--space-sm);
-      margin: 0;
-      font-family: var(--font-title);
-      font-size: var(--fs-xl);
-      font-weight: 400;
-      color: var(--title);
     }
     h3 {
       margin: var(--space-md) 0 0;

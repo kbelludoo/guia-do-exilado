@@ -1,99 +1,142 @@
-import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, ElementRef, Injector, afterNextRender, computed, inject, signal, viewChild } from '@angular/core';
+import { DataService } from '../background/data.service';
 import { I18n, TPipe } from '../i18n/i18n';
-import { SelectComponent, SelectOption } from '../ui/select.component';
-import { AtlasMap, MapTrackerService, bossLabel } from './map-tracker.service';
 import { IconComponent } from '../ui/icon.component';
-import { SlideIndicatorDirective } from '../ui/slide-indicator.directive';
+import { DEAD, activeFilter, capital, clock, dayLabel, filterRuns, finishedRuns, hourLabel, lastVsAvg, levelChips, mapRows, runChart, runStats, waystoneIcon } from './history-view';
+import { AtlasMap, MapTrackerService, bossLabel } from './map-tracker.service';
+import { RunChartComponent } from './run-chart.component';
 
-function fmt(secs: number): string {
-  const m = Math.floor(secs / 60);
-  const s = secs % 60;
-  return `${m}:${String(s).padStart(2, '0')}`;
-}
+const MAX_ROWS = 400;
 
-// Layout images are optional: renderer/public/atlas/<id>.webp.
 @Component({
   selector: 'app-atlas',
-  imports: [TPipe, IconComponent, SelectComponent, SlideIndicatorDirective],
+  imports: [TPipe, IconComponent, RunChartComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './atlas.component.html',
-  styleUrl: './atlas.component.scss',
+  styleUrls: ['../patrimony/patrimony.component.scss', './history.scss'],
 })
 export class AtlasComponent {
-  protected tracker = inject(MapTrackerService);
-
-  protected readonly filter = signal('');
-  protected readonly picked = signal<string | null>(null);
-  protected readonly follow = signal(true);
-  protected readonly minLevel = signal(0);
-  protected readonly levels = [0, 65, 70, 75, 80];
   private i18n = inject(I18n);
-  protected readonly levelOptions = computed<SelectOption[]>(() => this.levels.map((l) => ({ value: l, label: l ? l + '+' : this.i18n.t('atlas.all') })));
-  private readonly missing = signal<ReadonlySet<string>>(new Set());
+  private injector = inject(Injector);
+  private host = inject<ElementRef<HTMLElement>>(ElementRef);
+  private data = inject(DataService);
+  protected readonly tracker = inject(MapTrackerService);
 
-  protected readonly list = computed(() => {
-    const q = this.filter().trim().toLowerCase();
-    return this.tracker
-      .maps()
-      .filter((m) => !q || m.name.toLowerCase().includes(q) || (m.boss ?? '').toLowerCase().includes(q));
+  protected readonly query = signal('');
+  protected readonly follow = signal(true);
+  // '' = every map.
+  private readonly picked = signal('');
+  private readonly filter = signal('');
+  private readonly list = viewChild<ElementRef<HTMLElement>>('list');
+
+  protected readonly DEAD = DEAD;
+  protected readonly clock = clock;
+  protected readonly icon = waystoneIcon;
+  protected readonly capital = capital;
+
+  private readonly runs = computed(() => finishedRuns(this.tracker.maps(), this.tracker.runs()));
+  protected readonly allStats = computed(() => runStats(this.runs()));
+  protected readonly done = computed(() => mapRows(this.tracker.maps(), this.runs()));
+  private readonly todo = computed(() => {
+    const done = new Set(this.done().map((r) => r.map.id));
+    return this.tracker.maps().filter((m) => !done.has(m.id));
+  });
+  protected readonly shownDone = computed(() => this.done().filter((r) => this.matches(r.map)));
+  protected readonly shownTodo = computed(() => this.todo().filter((m) => this.matches(m)));
+
+  protected readonly open = computed<AtlasMap | null>(() => {
+    const here = this.tracker.current();
+    if (this.follow() && here) return here;
+    return this.tracker.maps().find((m) => m.id === this.picked()) ?? null;
   });
 
-  protected readonly selected = computed<AtlasMap | null>(() => {
-    const cur = this.tracker.current();
-    if (this.follow() && cur) return cur;
-    const id = this.picked();
-    return this.tracker.maps().find((m) => m.id === id) ?? cur ?? this.tracker.maps()[0] ?? null;
+  // Runs of the open map (or of all), before the level filter.
+  protected readonly scope = computed(() => {
+    const map = this.open();
+    return map ? this.runs().filter((r) => r.mapId === map.id) : this.runs();
   });
+  protected readonly levels = computed(() => levelChips(this.scope()));
+  protected readonly deathRuns = computed(() => filterRuns(this.scope(), DEAD).length);
+  protected readonly active = computed(() => activeFilter(this.filter(), this.scope()));
+  private readonly filtered = computed(() => filterRuns(this.scope(), this.active()));
 
-  protected readonly stats = computed(() => {
-    const m = this.selected();
-    return m ? this.tracker.statsOf(m.id, this.minLevel()) : null;
+  protected readonly stats = computed(() => runStats(this.filtered()));
+  protected readonly chart = computed(() => runChart(this.filtered()));
+  protected readonly lastRun = computed(() => {
+    const runs = this.filtered();
+    const diff = lastVsAvg(runs);
+    return diff === null ? null : { diff, at: runs[runs.length - 1].at };
   });
-
-  protected readonly recent = computed(() => {
-    const m = this.selected();
-    return m
-      ? this.tracker
-          .runs()
-          .filter((r) => r.mapId === m.id && r.secs > 0)
-          .slice(-8)
-          .reverse()
-      : [];
-  });
-
-  protected fmt = fmt;
-  protected bossLabel = bossLabel;
+  protected readonly mapTable = computed(() => mapRows(this.tracker.maps(), this.filtered()).filter((r) => this.matches(r.map)));
+  protected readonly runTable = computed(() => this.filtered().slice(-MAX_ROWS).reverse());
 
   protected pick(id: string): void {
     this.picked.set(id);
+    this.filter.set('');
     this.follow.set(false);
+    this.toTop();
   }
 
-  protected mapImg(m: AtlasMap): string | null {
-    const f = `atlas/${m.id}.webp`;
-    return this.missing().has(f) ? null : f;
+  // The table goes away with the clicked name in it: the focus moves to the same map in the list.
+  protected openRow(id: string): void {
+    this.pick(id);
+    afterNextRender(() => this.host.nativeElement.querySelector<HTMLElement>('.tb.sel .pick')?.focus(), { injector: this.injector });
   }
 
-  protected bossImg(m: AtlasMap): string | null {
-    if (!m.boss) return null;
-    const f = `atlas/boss-${bossLabel(m.boss).toLowerCase().replace(/[^a-z0-9]+/g, '-')}.webp`;
-    return this.missing().has(f) ? null : f;
+  // Turning it off stays on the map that is on screen.
+  protected setFollow(on: boolean): void {
+    if (!on) this.picked.set(this.open()?.id ?? '');
+    this.follow.set(on);
   }
 
-  protected imgFailed(f: string): void {
-    this.missing.update((s) => new Set(s).add(f));
+  protected setFilter(id: string): void {
+    this.filter.set(this.active() === id ? '' : id);
+    this.toTop();
   }
 
-  protected deathRate(): string {
-    const s = this.stats();
-    return s && s.runs ? `${Math.round((s.deathRuns / s.runs) * 100)}%` : '0%';
+  protected times(n: number): string {
+    return n === 1 ? this.i18n.t('atlas.times.one') : this.i18n.t('atlas.times', { n });
   }
 
-  protected date(ts: number): string {
-    return new Date(ts).toLocaleDateString(this.i18n.locale(), { day: '2-digit', month: '2-digit' });
+  protected name(m: AtlasMap): string {
+    return this.data.gameName(m.name, 'areas');
+  }
+
+  protected boss(m: AtlasMap): string {
+    return m.boss ? bossLabel(m.boss) : this.i18n.t('atlas.noBoss');
+  }
+
+  protected range(c: { min: number; max: number }): string {
+    return this.i18n.t('atlas.level', { n: c.min === c.max ? c.min : `${c.min}–${c.max}` });
+  }
+
+  protected day(ms: number): string {
+    return dayLabel(this.i18n, ms);
+  }
+
+  protected when(ms: number): string {
+    return `${this.day(ms)}, ${hourLabel(this.i18n, ms)}`;
+  }
+
+  protected vsAvg(diff: number): string {
+    if (!diff) return this.i18n.t('atlas.same');
+    return this.i18n.t(diff < 0 ? 'atlas.faster' : 'atlas.slower', { t: clock(Math.abs(diff)) });
+  }
+
+  protected signed(diff: number): string {
+    return `${diff > 0 ? '+' : diff < 0 ? '−' : ''}${clock(Math.abs(diff))}`;
   }
 
   protected clear(): void {
     if (confirm(this.i18n.t('atlas.clearConfirm'))) this.tracker.clear();
+  }
+
+  private matches(m: AtlasMap): boolean {
+    const q = this.query().trim().toLowerCase();
+    return !q || m.name.toLowerCase().includes(q) || this.name(m).toLowerCase().includes(q) || (m.boss ?? '').toLowerCase().includes(q);
+  }
+
+  private toTop(): void {
+    this.list()?.nativeElement.scrollTo({ top: 0 });
   }
 }

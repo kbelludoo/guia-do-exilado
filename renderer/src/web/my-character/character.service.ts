@@ -16,11 +16,12 @@ export class CharacterService {
   readonly info = computed(() => this.cfg.config().character ?? null);
   readonly active = computed(() => !!this.pob.characterProfile());
 
-  readonly pastedDate = computed(() => {
-    const at = this.info()?.pastedAt;
+  readonly pastedDate = computed(() => this.formatDate(this.info()?.pastedAt ?? 0));
+
+  formatDate(at: number): string {
     if (!at) return '';
     return new Date(at).toLocaleString(this.i18n.locale(), { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
-  });
+  }
 
   // Level from Client.txt well past the pasted code's level: the code is old.
   readonly stale = computed<{ now: number; code: number } | null>(() => {

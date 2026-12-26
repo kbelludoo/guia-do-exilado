@@ -5,8 +5,8 @@ const { tr } = require('../app/lang.cjs');
 const MESSAGES = {
   empty: ['Cole um código do PoB ou o link de uma build.', 'Paste a PoB code or a build link.'],
   unsupported: [
-    'Esse link não é de um site aceito. Use pobb.in, poe.ninja, Maxroll, Mobalytics, PoE Vault, poe2db, pastebin ou rentry, ou cole o código do PoB.',
-    'This link is not from a supported site. Use pobb.in, poe.ninja, Maxroll, Mobalytics, PoE Vault, poe2db, pastebin or rentry, or paste the PoB code.',
+    'Esse link não é de um site aceito. Use pobb.in, pob.codes, poe.ninja, Maxroll, Mobalytics, PoE Vault, poe2db, pastebin ou rentry, ou cole o código do PoB.',
+    'This link is not from a supported site. Use pobb.in, pob.codes, poe.ninja, Maxroll, Mobalytics, PoE Vault, poe2db, pastebin or rentry, or paste the PoB code.',
   ],
   network: [
     'Não foi possível abrir a build agora. Confira a internet e tente de novo.',

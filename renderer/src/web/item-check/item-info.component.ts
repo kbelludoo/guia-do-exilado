@@ -1,5 +1,7 @@
-import { AfterViewInit, ChangeDetectionStrategy, Component, ElementRef, Injector, OnDestroy, afterNextRender, effect, inject } from '@angular/core';
+import { AfterViewInit, ChangeDetectionStrategy, Component, ElementRef, OnDestroy, inject } from '@angular/core';
 import { bridge } from '../background/bridge';
+import { DataService } from '../background/data.service';
+import { ItemArtService } from './item-art.service';
 import { ItemInfoState } from './item-info.state';
 import { ItemLangService } from './item-lang.service';
 import { ItemTilesComponent } from './item-tiles.component';
@@ -13,16 +15,18 @@ import { TPipe } from '../i18n/i18n';
   providers: [ItemInfoState],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './item-info.component.html',
-  styleUrl: './item-info.component.scss',
+  styleUrls: ['./shared.scss', './item-info.component.scss'],
 })
 export class ItemInfoComponent implements AfterViewInit, OnDestroy {
   private host = inject(ElementRef<HTMLElement>);
   private lang = inject(ItemLangService);
-  private injector = inject(Injector);
   protected readonly state = inject(ItemInfoState);
 
   constructor() {
     document.body.classList.add('hud-mode');
+    inject(ItemArtService).load();
+    // Read while the window is still hidden, so the first Portuguese item doesn't wait for the lists.
+    if (inject(DataService).namesMode() === 'pt') void this.lang.load();
     this.state.unsub = bridge.item.onShow((text) => {
       this.state.expanded.set(false);
       this.state.raw.set(text);
@@ -34,13 +38,6 @@ export class ItemInfoComponent implements AfterViewInit, OnDestroy {
         });
       }
     });
-    // The ResizeObserver misses a Waystone/other switch with the same card height, so the map flag goes stale.
-    effect(() => {
-      this.state.raw();
-      this.state.mapInfo();
-      this.state.expanded();
-      afterNextRender(() => this.sendSize(), { injector: this.injector });
-    });
   }
 
   ngAfterViewInit(): void {
@@ -51,7 +48,7 @@ export class ItemInfoComponent implements AfterViewInit, OnDestroy {
 
   private sendSize(): void {
     const el = (this.host.nativeElement as HTMLElement).querySelector('.card') as HTMLElement | null;
-    if (el) bridge.item.size(Math.ceil(el.getBoundingClientRect().height) + 8, !!this.state.mapInfo());
+    if (el) bridge.item.size(Math.ceil(el.getBoundingClientRect().height) + 8);
   }
 
   ngOnDestroy(): void {

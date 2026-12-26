@@ -1,0 +1,21 @@
+Item Class: Support Gems
+Rarity: Gem
+Romira's Requital
+--------
+Support, Lineage, Minion
+Category: Loyalty
+--------
+Requires: Level 65 (unmet)
+Support Requirements: +5 Int
+--------
+Supports Skills that create damageable Companions. Minions created by Supported Skills take a portion of Hit damage you would otherwise have taken, but have lowered maximum Life. A percentage of the redirected damage is Recouped by you as Life.
+--------
+10% of Damage you take from Hits is taken from Supported Companions' Life before you
+You Recoup 200% of Damage taken from Supported Minions' Life this way as Life
+Minions from Supported Skills have 30% less maximum Life
+--------
+"Come, my faithful wife," he crooned. "Sit. Eat. I wanted to
+reward you for your loyalty. I even cooked this myself..."
+She looked 'round for her sons, but hers was the only chair.
+--------
+Place into a Skill's Support Gem socket in the Skills Panel to apply its effects to that Skill. You cannot have multiple Support Gems of the same Category socketed within one Skill.

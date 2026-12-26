@@ -93,6 +93,29 @@ for (const [label, text] of [
     same(store.read(), JSON.parse(text), `store: JSON válido não-objeto (${text}) volta como está`);
   }
 }
+// Regression: a config holding null or [] opened the app from zero with a good copy beside it.
+for (const text of ['42', '"texto"', 'true', '[]', 'null']) {
+  const { dir } = newStore();
+  const problems = [];
+  const store = new JsonStore(dir, 'config', (p) => problems.push(p), { objectOnly: true });
+  store.write({ v: 1 });
+  store.write({ v: 2 });
+  fs.writeFileSync(store.file, text);
+  same(store.read(), { v: 1 }, `store da config: ${text} volta para a cópia`);
+  same(problems.map((p) => [p.kind, p.restored]), [['corrupt', true]], `store da config: ${text} avisa`);
+  const aside = fs.readdirSync(dir).filter((f) => /^config\.corrupt-/.test(f));
+  same(aside.map((f) => fs.readFileSync(path.join(dir, f), 'utf8')), [text], `store da config: ${text} fica guardado`);
+}
+{
+  // Regression: saving the same content again replaced the copy with the current file.
+  const { store } = newStore();
+  store.write({ v: 1 });
+  store.write({ v: 2 });
+  ok(store.write({ v: 2 }) === true, 'store: gravar igual devolve true');
+  same(JSON.parse(fs.readFileSync(store.backup, 'utf8')), { v: 1 }, 'store: gravar igual não troca a cópia');
+  store.write({ v: 3 });
+  same(JSON.parse(fs.readFileSync(store.backup, 'utf8')), { v: 2 }, 'store: mudança de verdade troca a cópia');
+}
 {
   const { store, problems } = newStore();
   store.write({ ok: 1 });
@@ -114,12 +137,166 @@ for (const [label, text] of [
   ok(store.write({ x: 1 }) === false, 'store: não grava por cima de uma pasta');
 }
 
+{
+  // An antivirus holding the file for a moment: the save waits instead of warning that the progress may be lost.
+  const { store, problems } = newStore();
+  store.write({ v: 1 });
+  const rename = fs.renameSync;
+  let left = 2;
+  fs.renameSync = (...args) => {
+    if (left-- > 0) throw Object.assign(new Error('locked'), { code: 'EPERM' });
+    return rename(...args);
+  };
+  ok(store.write({ v: 2 }) === true, 'store: arquivo preso por um instante grava mesmo assim');
+  fs.renameSync = rename;
+  same([store.read(), problems], [{ v: 2 }, []], 'store: sem aviso de erro');
+}
+
+// ---------- JsonStore.save: the campaign progress, written without holding the main thread ----------
+{
+  const { store, problems, dir } = newStore('state');
+  const sync = ['writeFileSync', 'renameSync', 'copyFileSync', 'readFileSync', 'existsSync'];
+  const real = sync.map((k) => fs[k]);
+  let used = 0;
+  sync.forEach((k, i) => (fs[k] = (...args) => (used++, real[i](...args))));
+  const first = store.save({ v: 1 });
+  same(store.read(), { v: 1 }, 'save: quem lê antes do fim recebe o dado novo');
+  void store.save({ v: 2 });
+  const last = store.save({ v: 3 });
+  same([await first, await last], [true, true], 'save: devolve true');
+  same([await store.save({ v: 3 }), await store.save({ v: 4 })], [true, true], 'save: gravar igual devolve true');
+  sync.forEach((k, i) => (fs[k] = real[i]));
+  same(used, 0, 'save: nenhuma chamada que segura o app');
+  same(JSON.parse(fs.readFileSync(store.file, 'utf8')), { v: 4 }, 'save: o último dado fica no arquivo');
+  same(JSON.parse(fs.readFileSync(store.backup, 'utf8')), { v: 3 }, 'save: a cópia guarda a versão anterior (a do meio nem foi gravada)');
+  same(fs.readdirSync(dir).sort(), ['state.bak.json', 'state.json'], 'save: não sobra arquivo temporário');
+  same(problems, [], 'save: sem problema');
+}
+{
+  // Closing the app in the middle of a save: the newest data reaches the disk and the older one never comes back.
+  const { store } = newStore('state');
+  await store.save({ v: 1 });
+  const slow = store.save({ v: 2 });
+  void store.save({ v: 3 });
+  store.flush();
+  same(JSON.parse(fs.readFileSync(store.file, 'utf8')), { v: 3 }, 'flush: o dado mais novo já está no disco');
+  await slow;
+  await new Promise((r) => setTimeout(r, 50));
+  same(store.read(), { v: 3 }, 'flush: a gravação antiga não volta por cima');
+  store.write({ v: 4 });
+  store.flush();
+  same(store.read(), { v: 4 }, 'flush: sem nada pendente não muda nada');
+  // The rename of the older save was already with the system, and only happens after the newer write.
+  const rename = fs.promises.rename;
+  let queued;
+  const waiting = new Promise((r) => (queued = r));
+  let go;
+  fs.promises.rename = (...args) => new Promise((r) => ((go = () => r(rename(...args))), queued()));
+  const late = store.save({ v: 5 });
+  await waiting;
+  store.write({ v: 6 });
+  // Straight over the file, a power cut in the middle would leave half of it.
+  const writeSync = fs.writeFileSync;
+  const direct = [];
+  fs.writeFileSync = (file, ...rest) => (direct.push(file === store.file), writeSync(file, ...rest));
+  go();
+  await late;
+  fs.writeFileSync = writeSync;
+  same(direct.includes(true), false, 'save: o dado mais novo volta por um arquivo temporário');
+  // Closing the app right when the rename is done: what it wrote is the newest and stays.
+  fs.promises.rename = async (...args) => {
+    await rename(...args);
+    store.flush();
+  };
+  await store.save({ v: 7 });
+  same(JSON.parse(fs.readFileSync(store.file, 'utf8')), { v: 7 }, 'flush: logo depois da gravação não traz a versão anterior de volta');
+  store.write({ v: 6 });
+  fs.promises.rename = rename;
+  same(JSON.parse(fs.readFileSync(store.file, 'utf8')), { v: 6 }, 'write: uma gravação antiga que termina depois não fica por cima');
+}
+{
+  const { store, problems } = newStore('state');
+  const rename = fs.promises.rename;
+  fs.promises.rename = async () => {
+    throw Object.assign(new Error('cheio'), { code: 'ENOSPC' });
+  };
+  same(await store.save({ v: 1 }), false, 'save: falha devolve false');
+  fs.promises.rename = rename;
+  same(problems.map((p) => [p.kind, p.error]), [['write', 'ENOSPC']], 'save: falha avisa');
+  ok((await store.save({ v: 1 })) === true, 'save: a próxima grava de novo');
+  // The older save lands after write() and the newer data cannot go back: the next save must not think it is there.
+  const lateStore = newStore('state').store;
+  let release;
+  const reached = new Promise((r) => {
+    fs.promises.rename = (...args) => new Promise((done) => ((release = () => done(rename(...args))), r()));
+  });
+  const old = lateStore.save({ v: 1 });
+  await reached;
+  lateStore.write({ v: 2 });
+  const renameSync = fs.renameSync;
+  const writeFileSync = fs.writeFileSync;
+  fs.renameSync = fs.writeFileSync = () => {
+    throw Object.assign(new Error('cheio'), { code: 'ENOSPC' });
+  };
+  release();
+  same(await old, false, 'save: não conseguiu devolver o dado mais novo');
+  [fs.renameSync, fs.writeFileSync, fs.promises.rename] = [renameSync, writeFileSync, rename];
+  await lateStore.save({ v: 2 });
+  same(JSON.parse(fs.readFileSync(lateStore.file, 'utf8')), { v: 2 }, 'save: depois dessa falha a próxima grava mesmo');
+  const circular = {};
+  circular.self = circular;
+  same([await store.save(circular), store.read()], [false, { v: 1 }], 'save: dado que não vira texto não estraga o arquivo');
+}
+
+// ---------- Broken items (main/src/host-files/config-items.cjs) ----------
+const { openConfig } = require('../main/src/host-files/config-items.cjs');
+const good = { id: 'u1', name: 'Minha', category: 'Vendedor', variants: ['"x"'] };
+{
+  const { store, dir, problems } = newStore();
+  const macro = { id: 'm1', label: 'Oi', command: '/oi' };
+  const sel = { classes: ['bow'], options: [], modMode: 'any', moveSpeed: 0, minItemLevel: 0, maxReqLevel: 0 };
+  const damaged = {
+    version: 6,
+    regex: { seeded: true, saved: [null, good, { id: 'a', name: 'sem lista' }, 'texto', { ...good, id: 'u2', variants: ['"y"', 5], sel: 'x' }, { ...good, id: 'u3', sel }] },
+    macros: { items: [null, macro, { id: 'm2' }] },
+    mapInfo: { farmProfiles: { a: null, b: { interest: {}, mins: {} } }, profiles: { c: 3 } },
+  };
+  const text = JSON.stringify(damaged);
+  fs.writeFileSync(store.file, text);
+  const cfg = openConfig(store);
+  same(cfg.regex.saved, [good, { ...good, id: 'u2', variants: ['"y"'] }, { ...good, id: 'u3', sel }], 'item estragado: buscas boas ficam');
+  same(cfg.macros.items, [macro], 'item estragado: macro boa fica');
+  same([cfg.mapInfo.farmProfiles, cfg.mapInfo.profiles], [{ b: { interest: {}, mins: {} } }, {}], 'item estragado: perfis bons ficam');
+  const kept = () => fs.readdirSync(dir).filter((f) => /^config\.corrupt-/.test(f));
+  same(kept().map((f) => fs.readFileSync(path.join(dir, f), 'utf8')), [text], 'item estragado: o arquivo original fica guardado');
+  same(openConfig(store), cfg, 'item estragado: abrir de novo dá o mesmo');
+  same(kept().length, 1, 'item estragado: guarda uma cópia só');
+  same(problems.map((p) => p.kind), ['items'], 'item estragado: avisa uma vez');
+}
+{
+  const { store, problems } = newStore();
+  fs.writeFileSync(store.file, JSON.stringify({ version: 22, regex: { saved: [{ name: 'Minha', variants: ['"x"'] }] } }));
+  same(openConfig(store).regex.saved.length, 1, 'item incompleto: completado');
+  same(problems, [], 'item incompleto: nada se perdeu, não avisa');
+  const locked = { ...store, read: () => ({ regex: { saved: [null, good] } }), keepCopy: () => false, write: () => ok(false, 'sem cópia do original: não grava por cima') };
+  same(openConfig(locked).regex.saved, [good], 'sem cópia: abre com o que está bom');
+  same(problems.map((p) => p.kind), ['write'], 'sem cópia: não diz que guardou');
+}
+{
+  const { store, dir } = newStore();
+  const fine = { version: 22, regex: { seeded: true, saved: [good] }, macros: { items: [] }, mapInfo: { profiles: {} } };
+  store.write(fine);
+  same(openConfig(store), fine, 'config boa: igual');
+  same(fs.readdirSync(dir), ['config.json'], 'config boa: nenhum arquivo a mais');
+}
+
 // ---------- ConfigService (renderer/src/web/background/config.service.ts) ----------
 const bridgeState = { stored: null, sets: [], listeners: [] };
 const fakeBridge = {
   config: {
     get: async () => structuredClone(bridgeState.stored),
-    set: async (c) => {
+    set: async (c, base) => {
+      bridgeState.base = base;
       bridgeState.sets.push(structuredClone(c));
       return true;
     },
@@ -202,6 +379,40 @@ for (const [label, stored] of [
   same(twice.cfg.regex.saved.length, first.cfg.regex.saved.length, 'estável: não duplica as buscas de exemplo');
 }
 
+// Regression: the HUD converted the same old config at the same time and could overwrite the main window's result.
+for (let v = 1; v <= DEFAULTS.version; v++) {
+  const { cfg, sets } = await load({ version: v, ui: { lang: 'pt-BR', appScale: 1.25 }, regex: { seeded: true, saved: [] } });
+  ok(sets.length <= 1, `v${v}: grava uma vez só, já convertida (${sets.length})`);
+  same(cfg.ui.appScale, 1.25, `v${v}: tamanho escolhido fica`);
+  if (v < 20) same(cfg.ui.welcomed, true, `v${v}: quem já usava o app não vê as boas-vindas`);
+}
+{
+  const { cfg } = await load({ version: 14, ui: { lang: 'pt-BR', welcomed: false }, regex: { seeded: true, saved: [] } });
+  same(cfg.ui.welcomed, true, 'conversão que parou no meio não traz as boas-vindas');
+}
+{
+  const old = { version: 11, ui: { lang: 'en', appScale: 1.1 }, regex: { seeded: true, saved: [] } };
+  const converted = (await load(old)).cfg;
+  bridgeState.stored = old;
+  bridgeState.sets = [];
+  bridgeState.listeners = [];
+  const overlay = new ConfigService();
+  const loading = overlay.load(false);
+  await new Promise((r) => setTimeout(r, 20));
+  same([overlay.loaded(), bridgeState.sets.length], [false, 0], 'overlay: espera a janela principal e não grava');
+  bridgeState.listeners.forEach((cb) => cb({ ...old, version: 15 }));
+  await new Promise((r) => setTimeout(r, 5));
+  same(overlay.loaded(), false, 'overlay: config pela metade ainda não serve');
+  bridgeState.listeners.forEach((cb) => cb(converted));
+  await loading;
+  same([overlay.loaded(), bridgeState.sets.length], [true, 0], 'overlay: abre com a config convertida e não grava');
+  same(overlay.config(), converted, 'overlay: mesma config da janela principal');
+  bridgeState.stored = converted;
+  const next = new ConfigService();
+  await next.load(false);
+  same([next.config(), bridgeState.sets.length], [converted, 0], 'overlay: config já convertida abre na hora');
+}
+
 // Old configs (version 1, sections missing).
 {
   const { cfg, error } = await load({ log: { file: 'C:/PoE2/logs/Client.txt', character: 'Zé' }, hotkeys: { prev: 'F1' } });
@@ -266,6 +477,22 @@ for (const [label, guide, want] of [
   same(DEFAULTS.guide.style, 'complete', 'defaults: estilo do guia Completo');
   const again = await load({ ...cfg, guide: { ...cfg.guide, showOptionals: true } });
   same(again.cfg.guide.style, 'rush', 'v22: config já migrada não é migrada de novo');
+}
+
+// v23: the Ritual / Well / Remnant reading is open to everyone and starts off; every old config was saved with it on.
+for (const [label, key, enabled, want] of [
+  ['sem tecla', '', true, false],
+  ['com tecla escolhida', 'Alt+R', true, true],
+  ['com tecla e desligada', 'Alt+R', false, false],
+]) {
+  const { cfg, error } = await load({ version: 22, ui: { lang: 'en' }, hotkeys: { rewardsScan: key }, rewardsScan: { enabled, minExalted: 80 }, regex: { seeded: true, saved: [] } });
+  ok(!error, `v23 ${label}: não quebra`);
+  same([cfg.rewardsScan, cfg.hotkeys.rewardsScan], [{ enabled: want, minExalted: 80 }, key], `v23 ${label}`);
+}
+{
+  const { cfg } = await load({ version: 23, ui: { lang: 'en' }, rewardsScan: { enabled: true, minExalted: 50 }, regex: { seeded: true, saved: [] } });
+  same(cfg.rewardsScan.enabled, true, 'v23: ligada antes de escolher a tecla continua ligada');
+  same([DEFAULTS.rewardsScan.enabled, DEFAULTS.hotkeys.rewardsScan], [false, ''], 'defaults: leitura desligada e sem tecla');
 }
 
 // Missing sections / missing hotkeys.
@@ -360,6 +587,26 @@ for (const port of [70000, -5, 0, 80, 3.5]) {
   same([cfg.regex.saved[0].name, cfg.regex.saved[0].category], ['Boots with movement speed', 'Vendor'], 'exemplos em inglês');
 }
 
+// The ready searches follow the game language while the player has not changed them.
+{
+  const texts = (svc) => Object.fromEntries(svc.config().regex.saved.map((s) => [s.id, s.variants]));
+  const LINES = {
+    en: { 'seed-ms': '30% increased Movement Speed', 'seed-res': '+38% to Lightning Resistance', 'seed-life': '+83 to maximum Life', 'seed-lvl': '+3 to Level of all Projectile Skills' },
+    pt: { 'seed-ms': 'Velocidade de movimento aumentada em 30%', 'seed-res': '+38% à resistência a dano elétrico', 'seed-life': '+83 de vida máxima', 'seed-lvl': '+3 ao nível de todas as habilidades de projétil' },
+  };
+  const finds = (svc, lang) => Object.entries(LINES[lang]).every(([id, line]) => texts(svc)[id].some((v) => new RegExp(v.slice(1, -1), 'i').test(line)));
+  const { svc } = await load({ version: 22, ui: { lang: 'pt-BR', gameNames: 'pt' }, regex: { seeded: false, saved: [] } });
+  ok(finds(svc, 'pt'), 'buscas prontas em português com o jogo em português');
+  svc.patch('regex', { saved: svc.config().regex.saved.map((s) => (s.id === 'seed-ms' ? { ...s, variants: ['"minha"'] } : s)) });
+  svc.patch('ui', { gameNames: 'en' });
+  same(texts(svc)['seed-ms'], ['"minha"'], 'busca pronta que o jogador editou fica como está');
+  same(texts(svc)['seed-life'], ['"to maximum life"'], 'busca pronta sem mudança segue o jogo');
+  const old = await load({ version: 22, ui: { lang: 'pt-BR', gameNames: 'pt' }, regex: { seeded: true, saved: [{ id: 'seed-life', name: 'Vida', category: 'Vendedor', variants: ['"to maximum life"'], fav: true }, { id: 'u1', name: 'x', category: 'Vendedor', variants: ['"to maximum life"'] }] } });
+  same(old.cfg.regex.saved.map((s) => s.variants[0]), ['"\\d de vida m.xima"', '"to maximum life"'], 'config antiga: só a busca pronta muda');
+  same([old.cfg.regex.saved[0].name, old.cfg.regex.saved[0].fav], ['Vida', true], 'nome e estrela ficam');
+  ok(finds((await load(null)).svc, 'en'), 'buscas prontas em inglês com o jogo em inglês');
+}
+
 // Changes pushed by main go through the defaults too.
 {
   const { svc } = await load(null);
@@ -374,11 +621,12 @@ for (const port of [70000, -5, 0, 80, 3.5]) {
 // update()/patch(): a language change translates only the original names.
 {
   const { svc } = await load({ version: 18, ui: { lang: 'pt-BR' }, regex: { seeded: false, saved: [] } });
-  svc.patch('macros', { items: [...svc.config().macros.items, { id: 'm-mine', label: 'Mortes', command: '/x' }] });
+  svc.patch('macros', { items: [...svc.config().macros.items, { id: 'm-mine', label: 'Mortes', command: '/x' }, { id: 'r1', label: 'Convidar quem sussurrou', command: '/invite {last}' }, { id: 'r2', label: 'Meu convite', command: '/invite {last}' }] });
   svc.patch('ui', { lang: 'en' });
   const c = svc.config();
   same(c.macros.items.find((m) => m.id === 'm-deaths')?.label, 'Deaths', 'idioma: macro padrão traduzida');
   same(c.macros.items.find((m) => m.id === 'm-mine')?.label, 'Mortes', 'idioma: macro do jogador não muda');
+  same(['r1', 'r2'].map((id) => c.macros.items.find((m) => m.id === id)?.label), ['Invite last whisper', 'Meu convite'], 'idioma: macro pronta traduzida, a renomeada não');
   same(c.regex.saved.find((s) => s.id === 'seed-life')?.name, 'Maximum life', 'idioma: busca de exemplo traduzida');
   same(bridgeState.sets.at(-1), c, 'patch grava a config');
 }
@@ -395,7 +643,7 @@ const electron = {
 const ipc = requireMain('app/ipc.cjs', {
   electron,
   real: ['app/shared.cjs', 'app/lang.cjs', 'app/security.cjs'],
-  stubs: { 'windowing/overlays.cjs': { overlayWindows: () => [] }, 'anoints/anoints-ipc.cjs': { staleStock: () => false } },
+  stubs: { 'windowing/overlays.cjs': { overlayWindows: () => [] } },
   calls,
 });
 const shared = require('../main/src/app/shared.cjs');
@@ -441,6 +689,59 @@ for (const [label, next] of [
   shared.config = structuredClone(before);
   const r = await throwsNot(() => setCfg({ sender }, next), `ipc: ${label}`);
   same(r, true, `ipc: ${label} não quebra`);
+}
+
+// Regression: at 150% Windows gives the HUD 1 px more than asked, and every size change moved it down by that.
+{
+  delete require.cache[require.resolve('../main/src/app/ipc.cjs')];
+  const stub = requireMain('app/ipc.cjs', {
+    electron,
+    real: ['app/shared.cjs', 'app/lang.cjs', 'app/security.cjs'],
+    stubs: {
+      'windowing/overlays.cjs': { overlayWindows: () => [] },
+      'windowing/zoom.cjs': { applyZoom: () => undefined, appZoom: () => 1, hudSize: () => (shared.config?.hud?.sizes?.hud === 2 ? { width: 2054, height: 688 } : { width: 1027, height: 344 }) },
+      'windowing/hud-window.cjs': { clampHudX: (x) => x, saveHudPosition: () => undefined, applyHudLock: () => undefined },
+    },
+    calls: [],
+  });
+  stub.registerAppIpc();
+  const set = handlers.get('config:set');
+  let bounds = { x: 100, y: 500, width: 1027, height: 345 };
+  shared.hudWin = { getBounds: () => bounds, setBounds: (b) => (bounds = { ...b, height: b.height + 1 }) };
+  shared.config = { hud: { layout: 'bar', sizes: { hud: 1, price: 1 } } };
+  for (const price of [1.1, 1.2, 1.3]) await set({ sender }, { hud: { layout: 'bar', sizes: { hud: 1, price } } });
+  same([bounds.x, bounds.y], [100, 500], 'HUD: tamanho de outro overlay não mexe nele');
+  await set({ sender }, { hud: { layout: 'bar', sizes: { hud: 2, price: 1 } } });
+  same(bounds.y + 688, 500 + 344, 'HUD: ao crescer, a base fica no lugar');
+  await set({ sender }, { hud: { layout: 'bar', sizes: { hud: 1, price: 1 } } });
+  same(bounds.y, 500, 'HUD: ida e volta acaba no mesmo lugar');
+  shared.hudWin = null;
+}
+
+// Regression: two windows saving at the same moment, each from its own copy: the last one undid the other's change.
+{
+  delete require.cache[require.resolve('../main/src/app/ipc.cjs')];
+  const told = [];
+  requireMain('app/ipc.cjs', {
+    electron,
+    real: ['app/shared.cjs', 'app/lang.cjs', 'app/security.cjs'],
+    stubs: { 'windowing/overlays.cjs': { overlayWindows: () => [], broadcastConfig: (except) => told.push(except ?? 'todas') } },
+    calls: [],
+  }).registerAppIpc();
+  const set = handlers.get('config:set');
+  const base = { price: { showSeller: false, league: 'A' }, guide: { autoAdvance: true }, macros: { items: [] } };
+  shared.config = structuredClone(base);
+  await set({ sender }, { ...base, price: { showSeller: true, league: 'A' } }, base);
+  same(told, [sender], 'gravação comum: avisa as outras janelas');
+  await set({ sender: {} }, { ...base, guide: { autoAdvance: false } }, base);
+  same([shared.config.price.showSeller, shared.config.guide.autoAdvance], [true, false], 'duas janelas ao mesmo tempo: ficam as duas mudanças');
+  same(told[1], 'todas', 'duas janelas ao mesmo tempo: quem gravou por último também recebe a config');
+  await set({ sender }, { ...base, price: { showSeller: false, league: 'B' } });
+  same(shared.config.price, { showSeller: false, league: 'B' }, 'sem a config de partida: grava o que veio');
+  const { svc } = await load({ ...DEFAULTS, regex: { ...DEFAULTS.regex, seeded: true } });
+  const before = svc.config();
+  svc.patch('price', { showSeller: true });
+  same(bridgeState.base, before, 'patch manda a config de partida');
 }
 
 fs.rmSync(tmpRoot, { recursive: true, force: true });

@@ -2,28 +2,20 @@
 @let st = state.status();
 @let pf = profiles();
 @let others = v.rest.length + mp.unknown.length;
-<div class="card verdict" [class]="'st-' + st.kind">
-  <div class="topbar">
-    <span class="tt">{{ wayName() }}@if (mp.tier) { · Tier {{ mp.tier }} }</span>
-  </div>
-  <header class="band">
-    <span class="ic" aria-hidden="true">
-      @if (st.kind === 'good') {
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 12.5 4 4 8-9" /></svg>
-      } @else if (st.kind === 'high') {
-        <app-icon name="skull" [size]="20" [stroke]="1.8" />
-      } @else {
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z" /><path d="M12 9v4" /><path d="M12 17h.01" /></svg>
-      }
-    </span>
-    <div class="vtitle">
-      <b class="vt">{{ st.title }}</b>
-      <small class="why">{{ v.key.length ? ('map.v.why' | t: { n: v.key.length }) : ('map.v.whyNone' | t) }}</small>
-    </div>
-  </header>
+<div class="card" [class]="'st-' + st.kind">
+  <app-item-head [kicker]="state.head().names[0] ?? wayName()" [plate]="mp.tier ? 'Tier ' + mp.tier : ''">
+    <div class="vt">{{ st.title }}</div>
+    @if (why(); as text) {
+      <div class="info">{{ text }}</div>
+    }
+    @if (v.hiddenAvoid) {
+      <div class="info warn">{{ plural('map.v.whyHid', v.hiddenAvoid) | t: { n: v.hiddenAvoid } }}</div>
+    }
+    <div class="info">{{ 'map.v.profile' | t }}: {{ pf.risk }} · {{ pf.farm }}</div>
+  </app-item-head>
 
   @if (stats().length) {
-    <div class="stats">
+    <div class="stats" [style.grid-template-columns]="statCols()">
       @for (x of stats(); track x.label) {
         <div class="st" [class.low]="x.ok === false">
           <b>{{ x.value }}</b>
@@ -35,16 +27,22 @@
 
   @if (v.key.length) {
     <section class="sec avoid">
-      <h5><span>{{ 'map.v.danger' | t }}</span><span>{{ v.key.length }}</span></h5>
+      <h5>{{ 'map.v.danger' | t }}</h5>
       @for (m of v.key; track m.id) {
-        @let sk = skulls(m.rank);
         <div class="row">
-          <span class="lb">{{ m.label }}@if (m.value) { <span class="r-val">{{ m.value }}</span> }</span>
-          <span class="meter" role="img" [attr.aria-label]="'map.skull.' + sk | t">
-            @for (i of meterSlots; track i) {
-              <i [class.on]="i <= sk + 1"></i>
-            }
-          </span>
+          <span class="lb"><ng-container [ngTemplateOutlet]="label" [ngTemplateOutletContext]="{ $implicit: m }" /></span>
+        </div>
+      }
+    </section>
+  }
+
+  @if (v.missing.length) {
+    <section class="sec miss">
+      <h5>{{ (state.allWanted() || v.missing.length === 1 ? 'map.v.missing' : 'map.v.missingAny') | t }}</h5>
+      @for (m of v.missing; track m.id) {
+        <div class="row">
+          <span class="lb"><ng-container [ngTemplateOutlet]="label" [ngTemplateOutletContext]="{ $implicit: m }" /></span>
+          <span class="stars">{{ stars(m.interest) }}</span>
         </div>
       }
     </section>
@@ -52,40 +50,45 @@
 
   @if (v.wanted.length) {
     <section class="sec want">
-      <h5><span>{{ 'map.v.want' | t }}</span><span>{{ v.wanted.length }}</span></h5>
+      <h5>{{ 'map.v.want' | t }}</h5>
       @for (m of v.wanted; track m.id) {
         <div class="row">
-          <span class="lb">{{ m.label }}@if (m.value) { <span class="w-val">{{ m.value }}</span> }</span>
+          <span class="lb"><ng-container [ngTemplateOutlet]="label" [ngTemplateOutletContext]="{ $implicit: m }" /></span>
           <span class="stars">{{ stars(m.interest ?? 0) }}</span>
         </div>
       }
     </section>
   }
 
-  <footer class="foot">
-    <span class="foot-l">
+  @if (chips().length || others) {
+    <footer class="foot">
       @for (c of chips(); track c.key) {
-        <span class="chip" [class]="'chip-' + c.key">
+        <span class="mark" [class]="'is-' + c.key">
           @if (c.src) {
             <img [src]="c.src" alt="" />
           }
           {{ c.label }}
         </span>
-        @if (!$last || others) {
-          <span class="sep">·</span>
-        }
       }
       @if (others) {
         <button class="more" [attr.aria-expanded]="state.expanded()" (click)="state.expanded.set(!state.expanded())" (mouseenter)="state.interactive(true)" (mouseleave)="state.interactive(false)">
-          {{ state.expanded() ? ('map.hideAll' | t) : ('map.v.others' | t: { n: others }) }}
-          <span class="chev" [class.up]="state.expanded()">⌄</span>
+          {{ state.expanded() ? ('map.hideAll' | t) : (plural('map.v.others', others) | t: { n: others }) }}
         </button>
       }
-    </span>
-    <span class="foot-r">{{ 'map.v.profile' | t }}: <b>{{ pf.risk }}</b> · <b>{{ pf.farm }}</b></span>
-  </footer>
+    </footer>
+  }
 
   @if (state.expanded()) {
     <app-item-map-mods [mp]="mp" />
   }
 </div>
+
+<ng-template #label let-m>
+  @for (g of modLabel(m.label, m.value); track $index) {
+    @if (g.b) {
+      <b>{{ g.t }}</b>
+    } @else {
+      <span>{{ g.t }}</span>
+    }
+  }
+</ng-template>

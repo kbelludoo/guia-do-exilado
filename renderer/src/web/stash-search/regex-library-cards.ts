@@ -1,29 +1,33 @@
-// Turns a saved search into what its card in the saved-searches view shows.
+// Turns a saved search into what its row and details in the saved-searches view show.
 import type { SavedModSel, SavedString, SavedVendorSel } from '../background/models';
 import { BASE_CLASSES } from './base-classes';
 import { type ModLang, type RegexModData, statLines } from './mod-regex';
 import { rarityOptions } from './mod-search';
 import type { ModKind } from './mod-selection';
-import { CLASS_ICON, savedIcon } from './regex';
+import { CLASS_ICON, CLASS_ITEM, savedIcon } from './regex';
 import { isModSel } from './saved-sel';
 import { MOVE_SPEED_NAME, VENDOR_CLASSES, VENDOR_GROUPS } from './vendor-regex';
 
-interface LibChip {
+export interface LibChip {
   // b = base/type/rarity/uses, w = wanted, x = avoided.
   type: 'b' | 'w' | 'x';
   text: string;
 }
 
+export const LIB_GROUPS = ['vendor', 'map', 'tablet', 'relic', 'base'] as const;
+export type LibGroup = (typeof LIB_GROUPS)[number];
+
 export interface LibCard {
   s: SavedString;
+  group: LibGroup;
+  // Official English name of the item in the picture; without one the drawn icon shows.
+  item: string;
   icon: string;
-  cat: string;
   chips: LibChip[];
-  more: number;
-  rx: string;
-  // Has the Create choices: the edit button (and trade, for the mod kinds) can rebuild it.
+  // Has the Create choices, so Edit can open them there.
   editable: boolean;
-  tradeable: boolean;
+  // Set when the trade can be opened with the same choices.
+  trade: { kind: ModKind; sel: SavedModSel } | null;
 }
 
 export interface CardDeps {
@@ -34,8 +38,11 @@ export interface CardDeps {
   selOf: (s: SavedString) => SavedString['sel'];
 }
 
-const MAX_CHIPS = 8;
-const KIND_ICON: Record<ModKind, string> = { tablet: 'layers', relic: 'gem', base: 'shield' };
+export const GROUP_LABEL: Record<LibGroup, string> = { vendor: 'regex.cat.vendor', map: 'regex.cat.maps', tablet: 'regex.cat.tablet', relic: 'regex.cat.relic', base: 'regex.cat.base' };
+export const LIB_GROUP_ICON: Record<LibGroup, string> = { vendor: 'swords', map: 'map', tablet: 'layers', relic: 'gem', base: 'shield' };
+const WAYSTONE = 'Waystone (Tier 15)';
+// Older versions kept map searches without a kind, only with this category.
+const MAP_CATEGORIES: readonly string[] = ['Mapas', 'Maps'];
 
 const pick = (o: { en: string; pt: string }, lang: ModLang): string => (lang === 'pt' ? o.pt : o.en);
 
@@ -79,26 +86,33 @@ function vendorChips(sel: SavedVendorSel, d: CardDeps): LibChip[] {
   return chips;
 }
 
-function cardIcon(s: SavedString, sel: SavedString['sel']): string {
-  if (s.kind === 'base' && sel && isModSel(sel)) return CLASS_ICON[sel.cls] || KIND_ICON.base;
-  if (s.kind) return KIND_ICON[s.kind];
-  if (sel && !isModSel(sel)) return CLASS_ICON[sel.classes[0] ?? ''] || 'swords';
-  return savedIcon(s.name);
+function picture(s: SavedString, group: LibGroup, sel: SavedString['sel']): { item: string; icon: string } {
+  if (group === 'map') return { item: WAYSTONE, icon: 'map' };
+  if (s.kind && sel && isModSel(sel)) {
+    const cls = s.kind === 'base' ? sel.cls : '';
+    return { item: sel.bases[0] ?? CLASS_ITEM[cls] ?? '', icon: CLASS_ICON[cls] || LIB_GROUP_ICON[group] };
+  }
+  if (s.kind) return { item: '', icon: LIB_GROUP_ICON[group] };
+  const cls = sel && !isModSel(sel) ? (sel.classes[0] ?? '') : '';
+  return { item: CLASS_ITEM[cls] ?? '', icon: CLASS_ICON[cls] || savedIcon(s.name) };
+}
+
+export function libGroup(s: SavedString): LibGroup {
+  return s.kind ?? (MAP_CATEGORIES.includes(s.category) && !s.sel ? 'map' : 'vendor');
+}
+
+// A category the player typed (older versions had a free field); empty when it is one of the app's own names.
+export function customCategory(s: SavedString, t: CardDeps['t']): string {
+  if (s.sel || MAP_CATEGORIES.includes(s.category)) return '';
+  return [...Object.values(GROUP_LABEL), 'rxl.ready'].some((k) => t(k) === s.category) ? '' : s.category;
 }
 
 export function libCard(s: SavedString, d: CardDeps): LibCard {
   const sel = d.selOf(s);
-  const mod = !!s.kind && !!sel && isModSel(sel);
-  const chips = !sel ? [] : s.kind && isModSel(sel) ? modChips(s.kind, sel, d) : !isModSel(sel) ? vendorChips(sel, d) : [];
-  const cat = d.t('regex.cat.' + (s.kind ?? 'vendor'));
-  return {
-    s,
-    icon: cardIcon(s, sel),
-    cat: s.category && s.category !== cat ? `${cat} · ${s.category}` : cat,
-    chips: chips.slice(0, MAX_CHIPS),
-    more: Math.max(0, chips.length - MAX_CHIPS),
-    rx: s.variants[0] ?? '',
-    editable: !!sel && (mod || (!s.kind && !isModSel(sel))),
-    tradeable: mod,
-  };
+  const group = libGroup(s);
+  const base = { s, group, ...picture(s, group, sel) };
+  if (s.kind && s.kind !== 'map' && sel && isModSel(sel)) return { ...base, chips: modChips(s.kind, sel, d), editable: true, trade: { kind: s.kind, sel } };
+  if (!s.kind && sel && !isModSel(sel)) return { ...base, chips: vendorChips(sel, d), editable: true, trade: null };
+  const typed = customCategory(s, d.t);
+  return { ...base, chips: typed ? [{ type: 'b', text: typed }] : [], editable: false, trade: null };
 }

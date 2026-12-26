@@ -24,9 +24,9 @@
     </div>
     <div class="set-ctrl">
       @if (up.state === 'available' && up.kind !== 'dev') {
-        <button class="btn small primary" (click)="updates.install()">{{ 'update.install' | t }}</button>
+        <button class="btn small renew" (click)="updates.install()"><app-icon name="reset" [size]="16" /> {{ 'update.install' | t }}</button>
       } @else {
-        <button class="btn small" (click)="updates.check()"><app-icon name="reset" [size]="16" /> {{ 'update.checkNow' | t }}</button>
+        <button class="btn small renew quiet" (click)="updates.check()"><app-icon name="reset" [size]="16" /> {{ 'update.checkNow' | t }}</button>
       }
     </div>
   </div>

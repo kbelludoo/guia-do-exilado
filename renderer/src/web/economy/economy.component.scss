@@ -4,6 +4,7 @@
 }
 
 .eco {
+  container: eco / inline-size;
   display: flex;
   flex-direction: column;
   gap: var(--space-md);
@@ -13,6 +14,29 @@
 .err {
   margin: 0;
   color: var(--danger);
+}
+
+// Result and age on two lines: in the smallest window one long line pushed the tabs to a second row.
+.upd {
+  color: var(--muted);
+  font-size: var(--fs-sm);
+  line-height: 1.2;
+  text-align: right;
+  white-space: pre;
+}
+
+.upd.ok {
+  color: #7bd88f;
+}
+
+.upd.bad {
+  color: var(--danger);
+}
+
+.stale-note {
+  margin: 0;
+  color: var(--warn);
+  font-size: var(--fs-sm);
 }
 
 .main {
@@ -59,4 +83,16 @@
     grid-template-rows: minmax(0, 1fr);
     align-items: stretch;
   }
+}
+
+.empty-note {
+  margin: 0;
+  padding: var(--space-xl) var(--space-lg);
+  text-align: center;
+  color: var(--muted);
+}
+
+// The category menu belongs to Prices and Rates; the other tabs use the whole width.
+.side-shell.solo {
+  grid-template-columns: minmax(0, 1fr);
 }

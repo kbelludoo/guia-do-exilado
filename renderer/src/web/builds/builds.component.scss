@@ -1,245 +1,15 @@
 :host {
   display: block;
+  height: 100%;
 }
 .builds-body {
   padding: var(--space-lg) var(--page-x) var(--space-xl);
 }
 
-.chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  padding: var(--space-xs) var(--space-md);
-  border: 1px solid var(--line-2);
-  border-radius: 999px;
-  background: transparent;
-  color: var(--text-2);
-  font: inherit;
-  cursor: pointer;
-  &:hover {
-    border-color: var(--copper-dim);
-    color: var(--text);
-  }
-  &.on {
-    border-color: var(--copper);
-    background: rgba(194, 122, 67, 0.24);
-    color: #f4ebde;
-  }
-  &.small {
-    padding: 6px 14px;
-    border-radius: 999px;
-    font-size: var(--fs-sm);
-  }
-  &.clear {
-    border-color: transparent;
-    color: var(--copper-2);
-  }
-  em {
-    font-style: normal;
-    color: var(--muted);
-  }
-}
-.filters {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-xs);
-  .row {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--space-xs);
-    &.between {
-      justify-content: space-between;
-    }
-  }
-  .sep {
-    width: 1px;
-    height: 20px;
-    background: var(--line-2);
-    margin: 0 4px;
-  }
-  .count {
-    color: var(--muted);
-    font-size: var(--fs-sm);
-  }
-}
-
-.grid {
-  display: grid;
-  // A wider window adds columns instead of stretching the cards.
-  grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr));
-  gap: var(--space-md);
-  margin-top: var(--space-md);
-  grid-auto-rows: 1fr;
-  align-items: stretch;
-}
-.card {
-  // Same height in a row: the author line and buttons sit at the bottom.
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-  cursor: pointer;
-  transition:
-    border-color var(--dur) var(--ease-out),
-    transform var(--dur) var(--ease-out);
-  &:hover {
-    transform: translateY(-2px);
-  }
-  &:hover,
-  &:focus-visible {
-    border-color: var(--copper-dim);
-    outline: none;
-  }
-  .art {
-    display: grid;
-    place-items: center;
-    position: relative;
-    overflow: hidden;
-    aspect-ratio: 2 / 1;
-    color: #8a6a46;
-    background:
-      radial-gradient(ellipse at 70% 40%, rgba(227, 154, 91, 0.3), transparent 60%),
-      linear-gradient(135deg, #1c1511 0%, #2c1d12 55%, #120d09 100%);
-    img {
-      position: absolute;
-      inset: 0;
-      width: 100%;
-      height: 100%;
-      object-fit: cover;
-      object-position: center 42%;
-      // The official art is a circle: the zoom hides the dark corners.
-      transform: scale(1.2);
-      transform-origin: center 42%;
-    }
-  }
-  .info {
-    flex: 1;
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-    padding: var(--space-sm) var(--space-md) var(--space-md);
-  }
-  .meta {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-  }
-  h2 {
-    margin: 0;
-    font-family: var(--font-body);
-    font-size: var(--fs-lg);
-    font-weight: 600;
-    color: #f4ebde;
-  }
-  p {
-    margin: 0;
-    min-height: 2.6em;
-    color: var(--text-2);
-    font-size: var(--fs-sm);
-    display: -webkit-box;
-    -webkit-line-clamp: 2;
-    -webkit-box-orient: vertical;
-    overflow: hidden;
-  }
-  .by {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    margin-top: auto;
-    padding-top: var(--space-sm);
-    border-top: 1px solid var(--line);
-    .who {
-      display: inline-flex;
-      align-items: center;
-      gap: 8px;
-      color: var(--text);
-    }
-    .soc {
-      display: inline-flex;
-      gap: 4px;
-    }
-  }
-  .acts {
-    display: flex;
-    gap: 6px;
-    margin-top: 2px;
-    .go {
-      flex: 1;
-      margin-top: 0;
-    }
-  }
-  .follow.on {
-    border-color: rgba(127, 209, 139, 0.4);
-    color: var(--ok);
-  }
-  .go {
-    margin-top: 2px;
-    padding: var(--space-xs) 0;
-    border: 1px solid rgba(201, 138, 82, 0.3);
-    border-radius: 11px;
-    background: rgba(194, 122, 67, 0.16);
-    color: var(--copper-2);
-    text-align: center;
-    transition: background var(--dur);
-  }
-  &:hover .go {
-    background: rgba(194, 122, 67, 0.3);
-  }
-}
-.cl {
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  font-size: var(--fs-xs);
-  color: #c9a27a;
-}
-.star {
-  display: grid;
-  place-items: center;
-  border: none;
-  background: transparent;
-  color: var(--muted);
-  cursor: pointer;
-  padding: 2px;
-  &:hover {
-    color: var(--text);
-  }
-  &.on {
-    color: var(--copper-2);
-  }
-  &.on svg {
-    fill: currentColor;
-  }
-}
-.csoc .btn svg {
-  fill: currentColor;
-}
-.soc button {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  border: none;
-  background: transparent;
-  cursor: pointer;
-  svg {
-    fill: currentColor;
-  }
-  padding: 4px;
-  border-radius: 8px;
-  &:hover {
-    background: rgba(255, 255, 255, 0.07);
-  }
-}
-.yt {
-  color: #ff4a3a;
-}
-.tw {
-  color: #9146ff;
-}
 .tags {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
-  min-height: 1.6em;
 }
 .tag {
   display: inline-flex;
@@ -260,11 +30,11 @@
     color: #a9c3e4;
   }
 }
-.empty {
-  grid-column: 1 / -1;
-  margin: 24px 0;
-  text-align: center;
-  color: var(--muted);
+.csoc .btn svg {
+  fill: currentColor;
+}
+.yt {
+  color: #ff4a3a;
 }
 
 .rtop {
@@ -352,7 +122,8 @@
   h1 {
     margin: 0;
     font-family: var(--font-body);
-    font-size: var(--fs-display);
+    font-size: var(--fs-2xl);
+    line-height: 1.2;
     font-weight: 600;
     color: #f4ebde;
   }
@@ -380,6 +151,11 @@
     color: var(--muted);
   }
 }
+.kd {
+  color: var(--copper-2);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+}
 .facts {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -388,8 +164,6 @@
   border-top: 1px solid var(--line);
   small {
     display: block;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
     font-size: var(--fs-xs);
     color: var(--muted);
   }
@@ -406,11 +180,8 @@
 }
 .sec {
   margin: 26px 0 12px;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-  font-size: var(--fs-sm);
-  color: #c9a27a;
-  font-weight: 500;
+  font: 600 var(--fs-md) / 1.1 var(--font-title);
+  color: var(--copper-2);
 }
 .links {
   display: grid;
@@ -463,8 +234,6 @@
   box-shadow: inset 0 1px 0 rgba(255, 240, 220, 0.04), 0 10px 28px rgba(0, 0, 0, 0.25);
   small {
     display: block;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
     font-size: var(--fs-xs);
     color: var(--muted);
   }

@@ -1,6 +1,7 @@
 // Usage: npm run test:pob-data
 import fs from 'node:fs';
 import path from 'node:path';
+import zlib from 'node:zlib';
 import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
@@ -19,6 +20,9 @@ const same = (a, b, msg) => ok(JSON.stringify(a) === JSON.stringify(b), `${msg}:
 const xml = fs.readFileSync(path.join(root, 'scripts/fixtures/pob2-build-sintetica.xml'), 'utf8');
 ok(bd.isPobXml(xml), 'reconhece o XML do PoB2');
 ok(!bd.isPobXml('<html></html>'), 'recusa outro XML');
+ok(!bd.isPobXml(xml.slice(0, xml.length / 2)), 'recusa arquivo cortado');
+ok(!bd.isPobXml('<PathOfBuilding2></PathOfBuilding2>'), 'recusa build vazia');
+ok(!bd.isPobXml('<PathOfBuilding><Build className="Witch" level="90"></Build></PathOfBuilding>'), 'recusa build do PoE1');
 
 const sets = bd.parseSkillSets(xml);
 same(sets.map((s) => [s.id, s.title, s.active, s.groups.length]), [[1, 'Early & mid', false, 1], [2, '', true, 2], [3, 'Empty', false, 0]], 'conjuntos');
@@ -39,8 +43,8 @@ same(bd.parseSkillSets('<PathOfBuilding2></PathOfBuilding2>'), [], 'build sem ge
 
 const specs = bd.parseTreeSpecs(xml);
 same(specs, [
-  { id: 1, title: 'Leveling', active: false, treeVersion: '0_4', classId: 2, ascendClassId: 1, nodes: [100, 200, 300] },
-  { id: 2, title: '', active: true, treeVersion: '0_5', classId: 2, ascendClassId: 2, nodes: [100, 200, 300, 400, 500], set1: [400], str: [200, 500], int: [300] },
+  { id: 1, title: 'Leveling', active: false, treeVersion: '0_4', classId: 2, ascendClassId: 1, nodes: [100, 200, 300], jewels: [] },
+  { id: 2, title: '', active: true, treeVersion: '0_5', classId: 2, ascendClassId: 2, nodes: [100, 200, 300, 400, 500], jewels: [{ nodeId: 500, itemId: 1 }], set1: [400], str: [200, 500], int: [300] },
 ], 'árvores');
 same(bd.parseTreeSpecs('<PathOfBuilding2/>'), [], 'build sem árvore');
 const real = bd.parseTreeSpecs(fs.readFileSync(path.join(root, 'scripts/fixtures/follow/pob-zahduk.xml'), 'utf8')).find((s) => s.str);
@@ -86,6 +90,51 @@ const gems = pob2.parseGemsLua(lua);
 same(gems['Ice Shot'], { support: false, attribute: 'dex', color: 'green', gemType: 'Attack', tags: ['attack'], tier: 9, maxLevel: 20, family: '', gameId: 'Metadata/Items/Gem/SkillGemIceShot' }, 'Gems.lua: gema de habilidade');
 same([gems.Fork.support, gems.Fork.attribute, gems.Fork.color, gems.Fork.family], [true, 'none', 'white', 'Fork'], 'Gems.lua: gema de suporte');
 
+// Hostile codes: a repeated piece must not make the reading time explode (it runs in the main process and would freeze the app).
+const { buildFromPobText } = require('../main/src/follow/import-paste.cjs');
+const { activeStageFromPobXml } = require('../main/src/follow/pob-follow.cjs');
+const { cleanTitle } = require('../main/src/follow/follow-model.cjs');
+const { richText } = require('../main/src/follow/import-common.cjs');
+const { inflateAny } = require('../main/src/pob/pob-zip.cjs');
+const LONG = 300_000;
+const wrap = (body) => `<PathOfBuilding2>${body}</PathOfBuilding2>`;
+const hostile = {
+  'nome de atributo gigante': wrap(`<Build ${'a'.repeat(LONG)}/>`),
+  'muitos < dentro do item': wrap(`<Items><Item id="1">Rarity: RARE\n${'<'.repeat(LONG)}</Item></Items>`),
+  'gemas sem fechar': wrap(`<Skills><Skill enabled="true">${'<Gem '.repeat(LONG / 5)}</Skill></Skills>`),
+  'encaixes sem fechar': wrap(`<Tree><Spec nodes="1">${'<Socket '.repeat(LONG / 8)}</Spec></Tree>`),
+  'espaços sem fechar': wrap(`<Items><ItemSet id="1">${'<Slot '.repeat(LONG / 6)}</ItemSet></Items>`),
+  'etiquetas sem fechar': wrap('<Build '.repeat(LONG / 7)),
+  'espaços nas notas': wrap(`<Notes>${' '.repeat(LONG)}x</Notes>`),
+  'chaves no título': wrap(`<Skills><SkillSet id="1" title="${'{'.repeat(LONG)}"><Skill enabled="true"><Gem nameSpec="Fireball"/></Skill></SkillSet></Skills>`),
+};
+const LIMIT_MS = 1500;
+const timed = (name, fn) => {
+  const t0 = performance.now();
+  try {
+    fn();
+  } catch {
+    /* refusing the code is fine, freezing is not */
+  }
+  const ms = performance.now() - t0;
+  ok(ms < LIMIT_MS, `texto hostil (${name}) levou ${Math.round(ms)} ms`);
+};
+for (const [name, text] of Object.entries(hostile)) {
+  timed(name, () => buildFromPobText(text));
+  timed(`${name}, personagem`, () => activeStageFromPobXml(text));
+}
+timed('notas do site com espaços', () => richText(' '.repeat(LONG) + 'x' + '<'.repeat(LONG)));
+same(cleanTitle('Act 1 {1}'), 'Act 1', 'marca de ordem sai do título');
+same(richText('<p>a  </p><b>b</b>'), 'a\nb', 'texto do site sem as etiquetas');
+const bomb = zlib.gzipSync(Buffer.alloc(64 * 1024 * 1024));
+let inflated = -1;
+try {
+  inflated = inflateAny(bomb).length;
+} catch {
+  /* expected */
+}
+same(inflated, -1, 'código que cresce demais ao abrir é recusado');
+
 // Installed PoB2 (optional): only counts are printed, never paths
 const missing = pob2.treeJson('Z:/pasta-que-nao-existe');
 same([missing.ok, missing.code], [false, 'POB2_MISSING'], 'sem PoB2: erro amigável');
@@ -102,6 +151,7 @@ if (tree.ok) {
   same(old.data.version, t.versions[t.versions.length - 1], 'versão pedida da árvore');
   const an = pob2.anointRecipes('');
   ok(an.ok && an.data.recipes.length >= 800, `receitas de unção (${an.data?.recipes.length})`);
+  ok(an.data.recipes.filter((r) => /\.dds$/i.test(r.icon)).length >= 800, 'imagem das passivas');
   const emotions = new Set(an.data.recipes.flatMap((r) => r.recipe));
   same([...emotions].sort(), ['Contempt', 'Despair', 'Disgust', 'Envy', 'Fear', 'Ferocity', 'Greed', 'Guilt', 'Ire', 'Isolation', 'Melancholy', 'Paranoia', 'Suffering'], 'as 13 emoções das receitas');
   const gi = pob2.gemsInfo('');

@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component, computed, inject, output } from '@angular/core';
 import { I18n, TPipe } from '../i18n/i18n';
+import { BusyDirective } from '../ui/busy.directive';
 import { IconComponent } from '../ui/icon.component';
 import { leagueShort } from './castles-data';
 import { CastlesService } from './castles.service';
@@ -8,7 +9,7 @@ import { clockHM, parseTime, span } from './castles-time';
 // Compact header: league, last update and the two buttons.
 @Component({
   selector: 'app-castles-hero',
-  imports: [TPipe, IconComponent],
+  imports: [BusyDirective, TPipe, IconComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './castles-hero.component.html',
   styleUrl: './castles-hero.component.scss',

@@ -1,13 +1,14 @@
 // Trade search for a saved Tablets/Relics/Bases search (the same choices that make its stash regex). No request is made here:
-// the site reads the query from the URL. Tests: npm run test:mod-trade.
+// the site reads the search from the link. Tests: npm run test:mod-trade.
 import { CLASS_TO_CATEGORY } from '../price-check/filters/item-classes';
-import { TRADE_SEARCH_BASE, flipWords, statKey } from '../map-check/waystone-trade';
+import { flipWords, statKey } from '../map-check/waystone-trade';
+import { tradeSearchUrl } from '../background/trade-link';
 import type { PriceCurrency, TradeStatGroup } from '../map-check/waystone-trade';
 import { BASE_CLASSES } from './base-classes';
 import { type RegexModData, statLines } from './mod-regex';
 import type { ModKind, ModSelection } from './mod-selection';
-import { MOD_RARITIES, chosenBases, possibleLines } from './mod-search';
-import type { OverrideStat } from './mod-trade-overrides';
+import { MOD_RARITIES, chosenBases, minOf, possibleLines } from './mod-search';
+import { type OverrideStat, TABLET_IMPLICIT, TABLET_USES_STAT } from './mod-trade-overrides';
 
 type ModListingStatus = 'securable' | 'available' | 'online' | 'any';
 
@@ -140,8 +141,17 @@ function wantedGroups(mode: ModSelection['mode'], want: { stats: ModStat[]; min:
   return groups;
 }
 
+// One type goes in the search's type; several, as "one of these implicits" (one per type). Uses left: the site's pseudo.
+function tabletGroups(types: readonly string[], minUses: number): StatGroup[] {
+  const groups: StatGroup[] = [];
+  const implicits = types.map((t) => TABLET_IMPLICIT[t]);
+  if (types.length > 1 && implicits.every(Boolean)) groups.push({ type: 'count', value: { min: 1 }, filters: implicits.map((id) => ({ id })) });
+  if (positive(minUses)) groups.push({ type: 'and', filters: [{ id: TABLET_USES_STAT, value: { min: Math.floor(minUses) } }] });
+  return groups;
+}
+
 export function buildModTradeQuery(kind: ModKind, sel: ModSelection, ctx: ModTradeContext): ModTradeSearch {
-  const possible = new Set(possibleLines(ctx.data, sel, ctx.all).map((l) => l.key));
+  const possible = new Map(possibleLines(ctx.data, sel, ctx.all).map((l) => [l.key, l]));
   const bases = chosenBases(ctx.data, sel);
   const types = bases.map((b) => b.en);
   const skipped: string[] = [];
@@ -155,7 +165,9 @@ export function buildModTradeQuery(kind: ModKind, sel: ModSelection, ctx: ModTra
   const category = modTradeCategory(kind, sel.cls);
   if (category) typeFilters['category'] = { option: category };
   const rarity = sel.rarity.filter((r) => MOD_RARITIES[kind].includes(r));
+  // The site takes one rarity or "any but unique"; two of three still keep uniques out, like the stash search.
   if (rarity.length === 1) typeFilters['rarity'] = { option: rarity[0] };
+  else if (rarity.length > 1) typeFilters['rarity'] = { option: 'nonunique' };
   if (kind === 'base' && positive(sel.minItemLevel)) typeFilters['ilvl'] = { min: sel.minItemLevel };
   const filters: Record<string, unknown> = { type_filters: { disabled: false, filters: typeFilters } };
   const p = ctx.price;
@@ -167,10 +179,10 @@ export function buildModTradeQuery(kind: ModKind, sel: ModSelection, ctx: ModTra
   }
 
   const want = Object.keys(sel.mods)
-    .filter((k) => possible.has(k))
-    .map((k) => ({ stats: resolve(k), min: sel.mods[k] }))
+    .flatMap((k) => possible.get(k) ?? [])
+    .map((l) => ({ stats: resolve(l.key), min: minOf(sel, l) }))
     .filter((w) => w.stats.length);
-  const stats = wantedGroups(sel.mode, want, sel.needN);
+  const stats = [...(kind === 'tablet' ? tabletGroups(types, sel.minUses) : []), ...wantedGroups(sel.mode, want, sel.needN)];
   // An id that is also wanted would make the search return nothing.
   const wantedIds = new Set(want.flatMap((w) => w.stats.map((s) => s.id)));
   const avoid = uniqueFilters(
@@ -183,7 +195,6 @@ export function buildModTradeQuery(kind: ModKind, sel: ModSelection, ctx: ModTra
   if (avoid.length) stats.push({ type: 'not', filters: avoid });
 
   const inner: Record<string, unknown> = { status: { option: ctx.status ?? 'securable' } };
-  // Several types cannot go in one search: then any type of the category.
   if (bases.length === 1) inner['type'] = ctx.lang === 'pt' ? bases[0].pt : bases[0].en;
   inner['filters'] = filters;
   if (stats.length) inner['stats'] = stats;
@@ -192,5 +203,5 @@ export function buildModTradeQuery(kind: ModKind, sel: ModSelection, ctx: ModTra
 }
 
 export function buildModTradeUrl(league: string, query: Record<string, unknown>): string {
-  return TRADE_SEARCH_BASE + encodeURIComponent(league.trim() || 'Standard') + '?q=' + encodeURIComponent(JSON.stringify(query));
+  return tradeSearchUrl(league, query);
 }

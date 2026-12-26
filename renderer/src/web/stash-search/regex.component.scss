@@ -93,7 +93,7 @@
 .rx-body {
   flex: 1;
   min-height: 0;
-  // Each Regex column scrolls by itself; this only kicks in when the window is too short for the columns (or on Maps).
+  // Each Regex column scrolls by itself; this only kicks in when the window is too short for the columns.
   overflow-x: hidden;
   overflow-y: auto;
 }

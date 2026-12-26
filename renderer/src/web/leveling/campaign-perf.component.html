@@ -41,7 +41,7 @@
         {{ (timer.manualPause() ? 'timer.resume' : 'timer.pause') | t }}
       </button>
     }
-    <button class="btn small danger" (click)="resetTimer()" [disabled]="!timer.run()"><app-icon name="reset" [size]="16" /> {{ 'timer.reset' | t }}</button>
+    <button class="btn small danger" (click)="resetTimer()" [disabled]="!timer.run()"><app-icon name="undo" [size]="16" /> {{ 'timer.reset' | t }}</button>
     <div class="export" (appClickOutside)="exportOpen.set(false)">
       <button class="btn small" (click)="exportOpen.set(!exportOpen())" [attr.aria-expanded]="exportOpen()">
         <app-icon name="download" [size]="16" /> {{ 'timer.export' | t }}
@@ -83,7 +83,7 @@
     <tbody>
       @for (a of state.perfActs(); track a.act) {
         <tr [class.cur]="a.current" (click)="goToAct(a.act)">
-          <td class="n">{{ i18n.actLabel(a.act) }}</td>
+          <td class="n"><button type="button" class="go">{{ i18n.actLabel(a.act) }}</button></td>
           <td class="w">
             <div class="bar"><span [style.width.%]="a.pct"></span></div>
             <small>{{ 'acts.steps' | t: { done: a.done, total: a.total } }}</small>

@@ -1,57 +1,50 @@
 :host {
   display: block;
+  height: 100%;
 }
 
 .svc {
+  box-sizing: border-box;
   display: flex;
   flex-direction: column;
-  gap: 14px;
-  padding: var(--space-lg) var(--page-x) var(--space-xl);
-}
-
-.head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px 16px;
-}
-
-.intro {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  min-width: 0;
-  p {
-    margin: 0;
+  height: 100%;
+  padding: 14px var(--page-x);
+  .btn {
+    padding: 8px 15px;
+    font-size: var(--fs-sm);
+    &.renew {
+      padding-inline: 10px;
+    }
+  }
+  > .small {
+    flex: none;
+    margin-top: 10px;
   }
 }
 
+app-page-head {
+  --select-h: 36px;
+}
+
+.view {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
 
 .rule {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 7px;
+  min-width: 0;
+  // Same height as the button of the other tabs, so the tabs stay in place.
+  min-height: 39px;
+  margin: 0 6px 0 0;
   color: var(--warn);
-  font-size: var(--fs-sm);
-}
-
-.tools {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-}
-
-.ic {
-  padding: 6px;
-  &.spin app-icon {
-    animation: svc-spin 1s linear infinite;
-  }
-}
-
-@keyframes svc-spin {
-  to {
-    transform: rotate(360deg);
+  font-size: var(--fs-xs);
+  span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 }

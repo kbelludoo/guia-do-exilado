@@ -65,8 +65,9 @@ function cleanSound(raw) {
 
 const isName = (v) => typeof v === 'string' && NAME_RE.test(v);
 const cleanTarget = (t) => (t && typeof t === 'object' && isName(t.type) && isName(t.tier) ? { type: t.type, tier: t.tier } : null);
+// Kept exactly as written: some filters list part of a name, with a space at the end ("Omen ").
 const cleanBase = (b) =>
-  typeof b === 'string' && b.trim() && b.length <= BASE_MAX && !/["\u0000-\u001f\u007f]/.test(b) ? b.trim() : null;
+  typeof b === 'string' && b.trim() && b.length <= BASE_MAX && !/["\u0000-\u001f\u007f]/.test(b) ? b : null;
 
 function validateIntent(raw) {
   if (!raw || typeof raw !== 'object') return null;

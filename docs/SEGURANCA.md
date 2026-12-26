@@ -7,7 +7,6 @@ de terceiros: cada tecla ou clique seu faz no máximo uma ação no jogo, e nada
 
 - Ler ou alterar a memória do jogo.
 - Injetar DLL ou código no jogo.
-- Capturar a tela ou ler o que aparece nela (OCR).
 - Fazer mais de uma ação por tecla, ou qualquer ação sem você apertar uma tecla ou clicar.
 - Pedir sua senha ou o seu POESESSID.
 
@@ -19,7 +18,7 @@ de terceiros: cada tecla ou clique seu faz no máximo uma ação no jogo, e nada
   o app guarda o que já estava copiado antes do Ctrl+C e põe de volta logo depois, sem olhar nem enviar nada.
 - **Qual janela está na frente**: para os atalhos só funcionarem com o PoE2 em foco.
 - **A posição e os cliques do mouse**: só com a árvore de passivas aberta (Alt+T), para o desenho acompanhar quando você
-  arrasta a árvore do jogo, e com o F7 segurado, para os preços seguirem a aba do baú que você clicou. Nada da tela é lido.
+  arrasta a árvore do jogo, e com o F7 segurado, para os preços seguirem a aba do baú que você clicou.
 - **Seu filtro de itens**: o filtro que o jogo baixou, para a aba Filtro.
 
 ## O que o app envia ao jogo
@@ -59,7 +58,6 @@ each key press or click of yours does at most one action in the game, and nothin
 
 - Read or change the game's memory.
 - Inject DLLs or code into the game.
-- Capture the screen or read what is on it (OCR).
 - Do more than one action per key press, or any action without you pressing a key or clicking.
 - Ask for your password or your POESESSID.
 
@@ -71,7 +69,7 @@ each key press or click of yours does at most one action in the game, and nothin
   what was already copied before the Ctrl+C and puts it back right after, without looking at it or sending it anywhere.
 - **Which window is in front**: so the hotkeys only work with PoE2 focused.
 - **The mouse position and clicks**: only with the passive tree open (Alt+T), so the drawing follows when you drag the
-  game's tree, and while F7 is held, so the prices follow the stash tab you clicked. Nothing on the screen is read.
+  game's tree, and while F7 is held, so the prices follow the stash tab you clicked.
 - **Your item filter**: the filter the game downloaded, for the Filter tab.
 
 ## What the app sends to the game

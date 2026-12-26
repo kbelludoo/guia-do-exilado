@@ -3,6 +3,7 @@ const { BrowserWindow, powerMonitor } = require('electron');
 const { foregroundInfo, foregroundGameElevated, restoreForeground, gameWindowExists, setExtraTitle, foregroundHandle, gameWindowBelow } = require('../app/win32.cjs');
 const shared = require('../app/shared.cjs');
 const { dlog } = require('../app/debug-log.cjs');
+const clipboardWatch = require('./clipboard-watch.cjs');
 const hotkeys = require('./hotkeys.cjs');
 const macroMenu = require('../windowing/macro-menu.cjs');
 const overlays = require('../windowing/overlays.cjs');
@@ -47,6 +48,15 @@ const liveWindow = require('../windowing/live-window.cjs');
 // --- slot: castles ---
 const castlesWindow = require('../windowing/castles-window.cjs');
 
+// --- slot: treq ---
+const requestsWindow = require('../windowing/requests-window.cjs');
+
+// --- slot: whiteboard ---
+const whiteboardWindow = require('../windowing/whiteboard-window.cjs');
+
+// --- slot: rewards ---
+const rewardsWindow = require('../rewards-scan/rewards-window.cjs');
+
 const widgets = require('../windowing/widgets.cjs');
 const { showOverlay, hideOverlay } = require('../windowing/overlay-show.cjs');
 
@@ -71,6 +81,7 @@ function syncHotkeys(fg = stableForeground()) {
     // Never the window title, which may hold personal data.
     if (fg.via && fg.via !== 'classe+título') dlog('jogo reconhecido por estratégia alternativa', { via: fg.via, classe: fg.className });
     shared.hotkeysActive = want;
+    clipboardWatch.syncCtrlPoll();
     hotkeys.registerHotkeys();
   }
   overlayLifecycle.trackGameForOverlays(fg.available && fg.poeFocused);
@@ -151,6 +162,7 @@ let hotkeySeenAt = 0;
 function setGameElevated(value) {
   if (value === gameElevated) return;
   gameElevated = value;
+  shared.gameElevated = value;
   dlog('jogo como administrador', { elevado: value });
 }
 
@@ -225,6 +237,7 @@ function notifyGameFocused() {
 }
 
 function pollEnv() {
+  if (shared.quitting) return;
   setExtraTitle(shared.config?.window?.gameTitle);
   const fg = stableForeground();
   const gained = fg.available && fg.poeFocused && !shared.lastFg?.poeFocused;
@@ -296,6 +309,15 @@ function pollEnv() {
 
   // --- slot: castles ---
   if (!process.env.GDE_SNAPSHOT_DIR) castlesWindow.setCastlesGameFocus(!!fg.poeFocused);
+
+  // --- slot: treq ---
+  if (!process.env.GDE_SNAPSHOT_DIR) requestsWindow.setRequestsGameFocus(!!fg.poeFocused);
+
+  // --- slot: whiteboard ---
+  if (!process.env.GDE_SNAPSHOT_DIR) whiteboardWindow.setWhiteboardGameFocus(!!fg.poeFocused && !shared.overGame);
+
+  // --- slot: rewards ---
+  if (rewardsWindow.isRewardsOpen() && !fg.poeFocused && !process.env.GDE_SNAPSHOT_DIR) rewardsWindow.hideRewards();
 
   updateGameElevated(fg);
   updateGameMissing(fg);

@@ -19,8 +19,7 @@ import {
   toHex,
   toPercent,
 } from './lootfilter-look';
-import { LootfilterSoundComponent } from './lootfilter-sound.component';
-import { GAME_COLORS, lookOf, tierName } from './lootfilter-text';
+import { GAME_COLORS, lookOf } from './lootfilter-text';
 import { LootfilterState } from './lootfilter.state';
 
 type MapIcon = NonNullable<LootfilterStyle['minimap']>;
@@ -31,7 +30,7 @@ const ICON_PX = [26, 21, 16];
 
 @Component({
   selector: 'app-lootfilter-look',
-  imports: [TPipe, IconComponent, LootfilterSoundComponent],
+  imports: [TPipe, IconComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './lootfilter-look.component.html',
   styleUrls: ['./shared.scss', './lootfilter-look.component.scss'],
@@ -44,7 +43,8 @@ export class LootfilterLookComponent {
   protected readonly swatches = SWATCHES;
   protected readonly shapes = Object.entries(SHAPE_PATHS);
   protected readonly colors = Object.entries(GAME_COLORS);
-  protected readonly sizes = MINIMAP_SIZES;
+  // Small first; in the game 0 is the largest.
+  protected readonly sizes = [...MINIMAP_SIZES].reverse();
   protected readonly fontMin = FONT_MIN;
   protected readonly fontMax = FONT_MAX;
 
@@ -70,10 +70,10 @@ export class LootfilterLookComponent {
   protected readonly fontSize = computed(() => this.draft().fontSize ?? FONT_DEFAULT);
   protected readonly scale = computed(() => this.fontSize() / FONT_DEFAULT);
   protected readonly sizeFill = computed(() => `${((this.fontSize() - FONT_MIN) / (FONT_MAX - FONT_MIN)) * 100}%`);
-  protected readonly name = computed(() => tierName(this.tier().type, this.tier().tier));
+  protected readonly custom = computed(() => !!this.color() && !(SWATCHES as readonly string[]).includes(this.hex()));
   protected readonly label = computed(() => {
     const base = this.tier().bases[0];
-    return base ? this.state.displayName(base) : this.name();
+    return base ? this.state.displayName(base) : this.state.nameOf(this.tier());
   });
 
   protected readonly changed = computed(() => {

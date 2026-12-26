@@ -1,45 +1,33 @@
-<div class="cc card castles-card" [class.pinned]="pinned()" [class.alert]="danger().length > 0">
-  <app-overlay-topbar
-    icon="shield"
-    [title]="'castles.title' | t"
-    [pinned]="pinned()"
-    (pinChange)="setPinned($event)"
-    (closed)="close()"
-    (dragStart)="dragStart()"
-    (dragEnd)="dragEnd()"
-  />
-
+<div class="castles-card" [class.alert]="attacked().list" [class.dragging]="dragging()" [title]="tip().key | t: { n: tip().n }" (mousedown)="down($event)">
   @if (state(); as s) {
-    <div class="cc-body">
-      @if (s.status === 'no-war') {
-        <p class="empty">{{ 'castles.noWar.short' | t }}</p>
-      } @else {
-        <div class="fbar">
-          @for (b of bars(); track b.id) {
-            <i [style.width.%]="b.pct" [style.background]="b.color"></i>
-          }
-        </div>
-        <div class="counts">
-          @for (b of bars(); track b.id) {
-            <span class="fc" [title]="b.id"><app-castles-emblem [faction]="b.id" [size]="24" /><b>{{ b.count }}</b></span>
-          }
-        </div>
-
-        @if (!s.account) {
-          <button class="line link" (click)="openTab()">{{ 'castles.card.noAccount' | t }}</button>
-        } @else if (!s.mine.length) {
-          <p class="line">{{ 'castles.mine.none' | t }}</p>
-        } @else if (danger().length) {
-          @for (m of danger(); track m.index) {
-            <p class="line bad"><app-castles-mark kind="danger" [size]="16" /> {{ 'castles.card.attacked' | t: { n: m.index } }}</p>
-          }
-        } @else {
-          <p class="line good"><app-castles-mark kind="crown" [size]="16" /> {{ 'castles.card.safe' | t: { n: s.mine.length } }}</p>
-        }
-        @if (s.status === 'error') {
-          <p class="line warn">{{ 'castles.card.stale' | t }}</p>
-        }
+    @if (s.status === 'no-war') {
+      <span class="tail text">{{ 'castles.noWar.short' | t }}</span>
+    } @else {
+      @for (c of counts(); track c.id) {
+        <span class="fc" [class.old]="s.status === 'error'" [title]="s.status === 'error' ? ('castles.card.stale' | t) : c.id">
+          <app-castles-emblem [faction]="c.id" [size]="27" />{{ c.n }}
+        </span>
       }
-    </div>
+      <i class="sep"></i>
+      @if (!s.account) {
+        <button class="tail link" (click)="openTab()">{{ 'castles.card.noAccount' | t }}</button>
+      } @else if (attacked().list) {
+        <span class="tail bad">
+          <app-castles-mark kind="danger" [size]="17" />{{ (attacked().one ? 'castles.card.attacked' : 'castles.card.attackedN') | t: { n: attacked().list } }}
+        </span>
+      } @else {
+        <span class="tail">
+          <app-castles-mark kind="crown" [size]="17" />{{ s.mine.length }}
+        </span>
+      }
+    }
   }
+  <span class="acts">
+    <button [class.on]="pinned()" (click)="setPinned(!pinned())" [title]="(pinned() ? 'ov.unpin' : 'ov.pin') | t" [attr.aria-label]="(pinned() ? 'ov.unpin' : 'ov.pin') | t" [attr.aria-pressed]="pinned()">
+      <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+        <path d="M9.5 1.5l5 5-1.4 1.4-1-.3-2.6 2.6.3 2.2-1.2 1.2-2.7-2.7L2 14.2 1.8 14l3.3-3.4L2.4 7.9l1.2-1.2 2.2.3 2.6-2.6-.3-1z" fill="currentColor" />
+      </svg>
+    </button>
+    <button class="x" (click)="close()" [title]="'widget.close' | t" [attr.aria-label]="'widget.close' | t">×</button>
+  </span>
 </div>

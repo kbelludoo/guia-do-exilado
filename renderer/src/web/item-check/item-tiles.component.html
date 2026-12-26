@@ -1,8 +1,30 @@
-<div class="card tiles-card">
+<div class="card" [attr.data-rarity]="state.item()?.rarity">
+  <app-item-head [kicker]="kicker()" [plate]="plate()">
+    <div class="name">{{ name() }}</div>
+    @if (room().length) {
+      <div class="info room">
+        @for (g of room(); track $index) {
+          @if (g.b) {
+            <b>{{ g.t }}</b>
+          } @else {
+            <span>{{ g.t }}</span>
+          }
+        }
+      </div>
+    }
+    @if (defences().length) {
+      <div class="info">
+        @for (d of defences(); track d.label) {
+          <span>{{ d.label }} <b>{{ d.value }}</b></span>
+        }
+      </div>
+    }
+  </app-item-head>
+  <app-item-tiers />
   <nav class="tiles" (mouseenter)="state.interactive(true)" (mouseleave)="state.interactive(false)">
     @for (t of tiles(); track t.id) {
       <button class="tile" [disabled]="!t.enabled" (click)="openTile(t.id)">
-        <app-icon [name]="t.icon" [size]="34" [stroke]="1.6" />
+        <span class="dot"><app-icon [name]="t.icon" [size]="18" [stroke]="1.8" /></span>
         <span>{{ t.label }}</span>
       </button>
     }

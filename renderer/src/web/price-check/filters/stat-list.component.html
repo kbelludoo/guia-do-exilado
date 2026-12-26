@@ -2,50 +2,38 @@
   @if (stats().length && !state.collapsed()) {
     <div class="srs">
       @for (s of stats(); track s.key + s.text + $index) {
-        <div [class]="'sr k-' + (s.origin ?? s.tag)" [class.off]="!s.enabled" [class.hid]="s.hidden" [class.alt]="s.alt">
+        <div [class]="'sr k-' + (s.origin ?? s.tag)" [class.off]="!s.enabled" [class.hid]="s.hidden">
           <button class="rt" [class.on]="s.enabled" (click)="toggleStat(s)" [attr.aria-label]="game.filter(s)"></button>
-          <span class="ri">
-            @if (statIcon(s); as src) {
-              <img [src]="src" alt="" />
-            } @else {
-              <span class="gl">{{ statGlyph(s) }}</span>
-            }
-          </span>
           <div class="rx" (click)="toggleStat(s)" (mouseenter)="showFull($index, $event)" (mouseleave)="fullAt.set(-1)">
             @if (fullAt() === $index) {
               <span class="full" aria-hidden="true">{{ game.filter(s) }}</span>
             }
             <div class="line">
-            <div class="r1">
-              <span class="tx" [title]="game.filter(s)">
-                @for (g of segs(game.filter(s)); track $index) {
-                  @if (g.b) {
-                    <b>{{ g.t }}</b>
-                  } @else {
-                    {{ g.t }}
+              <div class="r1">
+                <span class="tx" [title]="game.filter(s)">
+                  @for (g of numberParts(game.filter(s)); track $index) {
+                    @if (g.b) {
+                      <b>{{ g.t }}</b>
+                    } @else {
+                      {{ g.t }}
+                    }
                   }
-                }
-              </span>
-              @if (s.tier != null) {
-                <span class="tier" [class]="'t-' + (s.tier > 3 ? 'low' : s.tier)">T{{ s.tier }}</span>
-              }
-            </div>
-            @if ((s.tag !== 'property' && s.tag !== 'explicit') || s.origin || s.variant || s.alt) {
-              <div class="r2">
-                @if (s.tag !== 'property' && (s.tag !== 'explicit' || s.origin)) {
-                  <span class="lb">{{ 'price.tag.' + (s.origin === 'corrupted' ? 'corrupted' : s.tag) | t }}</span>
-                }
-                @if (s.variant) {
-                  <span class="lb vr">{{ 'price.variant' | t }}</span>
-                }
-                @if (s.alt) {
-                  <span class="seg" [title]="'price.originHint' | t" (click)="$event.stopPropagation()">
-                    <button [class.on]="!s.anyOrigin" (click)="setAny(s, false)">{{ 'price.originOnly' | t }}</button>
-                    <button [class.on]="s.anyOrigin" (click)="setAny(s, true)">{{ 'price.originAny' | t }}</button>
-                  </span>
+                </span>
+                @if (s.tier != null) {
+                  <span class="tier" [class]="tierTone(s.tier)">T{{ s.tier }}</span>
                 }
               </div>
-            }
+              @if (kindLabel(s); as kl) {
+                <span class="lb">{{ kl | t }}</span>
+              }
+              @if (s.variant) {
+                <span class="lb vr">{{ 'price.variant' | t }}</span>
+              }
+              @if (s.alt && s.enabled) {
+                <div class="own">
+                  <button class="only" role="checkbox" [attr.aria-checked]="!s.anyOrigin" [class.on]="!s.anyOrigin" (click)="$event.stopPropagation(); setAny(s, !s.anyOrigin)" [title]="'price.originHint' | t"><i></i>{{ 'price.only.' + (s.origin ?? s.tag) | t }}</button>
+                </div>
+              }
             </div>
             @if (s.roll != null && s.kind === 'stat') {
               <div class="roll"><i [style.width.%]="s.roll * 100"></i></div>
@@ -61,6 +49,15 @@
               }
             </span>
           }
+          @if (showsKind(s)) {
+            <span class="ri" [title]="'price.tag.' + (s.origin ?? s.tag) | t">
+              @if (statIcon(s); as src) {
+                <img [src]="src" [alt]="'price.tag.' + (s.origin ?? s.tag) | t" />
+              } @else {
+                <span class="gl">{{ statGlyph(s) }}</span>
+              }
+            </span>
+          }
           @if (s.value !== null) {
             <span class="mm">
               <app-num [inline]="true" [bare]="true" [value]="s.min" [hint]="'price.numHint' | t" [placeholder]="'price.min' | t" [floor]="-9999" (valueChange)="setMin(s, $event === null ? '' : '' + $event)" />
@@ -72,11 +69,6 @@
     </div>
   }
 
-  @if (hiddenCount()) {
-    <div class="mrow">
-      <button class="lnk" [class.on]="state.showHidden()" (click)="state.showHidden.set(!state.showHidden())">{{ 'price.hidden' | t }} ({{ hiddenCount() }})</button>
-    </div>
-  }
   @if (p.statsIgnored) {
     <p class="note small">{{ 'price.statsIgnored' | t }}</p>
   }

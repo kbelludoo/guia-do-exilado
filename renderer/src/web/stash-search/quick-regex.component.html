@@ -1,6 +1,5 @@
 <div class="menu">
   <div class="head">
-    <app-icon name="star" [size]="17" [stroke]="2" />
     <span class="t">{{ sub() ? sub()!.name : ('quick.titleCompact' | t) }}</span>
     @if (key()) {
       <kbd>{{ key() }}</kbd>
@@ -11,12 +10,9 @@
     @for (r of rows(); track r.id; let i = $index) {
       <button class="row" [class.on]="sel() === i" (mouseenter)="sel.set(i)" (click)="choose(i)">
         <span class="num">{{ i + 1 }}</span>
-        @if (!sub()) {
-          <app-icon [name]="icon(r.name)" [size]="20" [stroke]="1.8" class="ic" />
-        }
         <span class="name" [class.code]="!!sub()">{{ sub() ? short(r.name) : r.name }}</span>
         @if (!sub() && items()[i]?.variants?.length! > 1) {
-          <span class="right">›</span>
+          <span class="right more">›</span>
         }
       </button>
     } @empty {

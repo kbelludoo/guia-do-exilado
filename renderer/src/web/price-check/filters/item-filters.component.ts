@@ -1,29 +1,21 @@
-import { NgTemplateOutlet } from '@angular/common';
 import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/core';
 import { IconsService } from '../../background/icons.service';
 import { TPipe } from '../../i18n/i18n';
 import { GamePipe } from '../game-text.service';
+import { ItemTitleComponent } from '../header/item-title.component';
 import { PriceCheckState } from '../price-check.state';
 import { PriceService } from '../trade/price.service';
 import { impliedRarity } from '../trade/pathofexile-trade';
 import type { ItemFilterState, NumFilter, PricePlan, RarityOption } from './interfaces';
+import { numChipsOf, type NumChip, type NumKey } from './num-chips';
 import { NumFieldComponent } from './num-field.component';
 
 // Each click moves to the next one; the item's own rarity comes selected.
 const RARITY_CYCLE: RarityOption[] = ['normal', 'magic', 'rare', 'nonunique', 'any'];
 
-type NumKey = 'ilvl' | 'quality' | 'gemLevel' | 'tier' | 'sockets' | 'gemSockets' | 'unidTier' | 'reqLevel' | 'areaLevel';
-
-interface NumChip {
-  key: NumKey;
-  label: string;
-  max: boolean;
-  maxOnly?: boolean;
-}
-
 @Component({
   selector: 'app-item-filters',
-  imports: [NgTemplateOutlet, TPipe, GamePipe, NumFieldComponent],
+  imports: [TPipe, GamePipe, ItemTitleComponent, NumFieldComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './item-filters.component.html',
   styleUrl: './item-filters.component.scss',
@@ -48,19 +40,8 @@ export class ItemFiltersComponent {
 
   protected readonly numChips = computed<NumChip[]>(() => {
     const p = this.state.plan();
-    if (!p || p.mode !== 'search') return [];
-    const f = p.filters;
-    const out: NumChip[] = [];
-    if (f.ilvl.min !== null && !p.unique && !p.gem && !p.isWaystone) out.push({ key: 'ilvl', label: 'price.ilvl', max: false });
-    if (p.isWaystone && f.tier.min) out.push({ key: 'tier', label: 'price.tier', max: true });
-    if (p.gem) out.push({ key: 'gemLevel', label: 'price.gemLevel', max: true });
-    if (p.gem && f.gemSockets.min) out.push({ key: 'gemSockets', label: 'price.gemSockets', max: false });
-    if (f.areaLevel?.min) out.push({ key: 'areaLevel', label: 'price.areaLevel', max: true });
-    if (f.unidTier?.min) out.push({ key: 'unidTier', label: 'price.unidTier', max: false });
-    if (f.quality.min) out.push({ key: 'quality', label: 'price.quality', max: false });
-    if (!p.gem && f.sockets.min) out.push({ key: 'sockets', label: 'price.sockets', max: false });
-    if (f.reqLevel.max && !p.gem && !p.unique && !p.isWaystone) out.push({ key: 'reqLevel', label: 'price.reqLevel', max: false, maxOnly: true });
-    return out;
+    const start = this.state.startFilters();
+    return p && start ? numChipsOf(p, start) : [];
   });
 
   protected readonly showFlags = computed(() => {
@@ -68,7 +49,6 @@ export class ItemFiltersComponent {
     return !!p && p.mode === 'search' && !p.unique && !p.gem && !p.isWaystone;
   });
 
-  // Waystones have none of the three, so no empty grid cell is left for them.
   protected readonly hasFlags = computed(() => {
     const p = this.state.plan();
     return !!p && (!!p.foilItem || !p.isWaystone || this.showFlags());

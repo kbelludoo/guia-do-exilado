@@ -1,0 +1,85 @@
+// Pieces the panel and the bar draw the same way.
+@mixin area {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: 600 14.5px/20px var(--font-title);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #d0aa7c;
+}
+
+@mixin level {
+  color: #e6dccf;
+  strong {
+    font-weight: 600;
+  }
+  &.lvl-ok {
+    color: var(--ok);
+  }
+  &.lvl-edge {
+    color: var(--edge);
+  }
+  &.lvl-warn {
+    color: var(--warn);
+  }
+  &.lvl-danger {
+    color: var(--danger);
+  }
+}
+
+@mixin key {
+  flex: none;
+  padding: 1px 8px;
+  border: 1px solid #7a5a35;
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.35);
+  color: #f0c58a;
+  font: inherit;
+  font-size: 14.5px;
+}
+
+@mixin nav-button {
+  display: grid;
+  place-items: center;
+  height: 25px;
+  min-width: 25px;
+  padding: 0;
+  border: 1px solid #50392a;
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.25);
+  color: #e0a871;
+  cursor: pointer;
+  &.route {
+    padding: 0 8px;
+    font: 600 13px var(--font-title);
+    white-space: nowrap;
+  }
+  &:hover:not(:disabled) {
+    border-color: #a06a3c;
+    background: rgba(201, 138, 82, 0.16);
+    color: #ffd9b0;
+  }
+  &:disabled {
+    opacity: 0.35;
+    cursor: default;
+  }
+}
+
+@mixin ringing {
+  color: #8fb6e6;
+  animation: alarmBlink 0.9s ease-in-out infinite;
+  strong,
+  app-icon {
+    color: #8fb6e6;
+  }
+}
+
+@mixin blink {
+  @keyframes alarmBlink {
+    50% {
+      opacity: 0.35;
+    }
+  }
+}

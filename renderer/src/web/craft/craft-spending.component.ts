@@ -5,18 +5,19 @@ import { ClickOutsideDirective } from '../ui/click-outside.directive';
 import { IconComponent } from '../ui/icon.component';
 import { CraftDataService } from './craft-data.service';
 import { OMENS, essenceType } from './craft-engine';
+import { CraftPriceComponent } from './craft-price.component';
 import { CraftState } from './craft.state';
 
 @Component({
   selector: 'app-craft-spending',
   host: { style: 'display: contents' },
-  imports: [TPipe, IconComponent, ClickOutsideDirective],
+  imports: [TPipe, IconComponent, ClickOutsideDirective, CraftPriceComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './craft-spending.component.html',
   styleUrls: ['./shared.scss', './craft-spending.component.scss'],
 })
 export class CraftSpendingComponent {
-  protected readonly cd = inject(CraftDataService);
+  private readonly cd = inject(CraftDataService);
   private readonly game = inject(DataService);
   protected readonly state = inject(CraftState);
 

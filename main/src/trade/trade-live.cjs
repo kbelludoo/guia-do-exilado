@@ -208,6 +208,13 @@ class LiveSearches {
     await this.start(s);
   }
 
+  // Turned off by the player: it stays on the list.
+  stop(id) {
+    const s = this.searches.get(id);
+    if (!s) throw new LiveError('missing');
+    if (s.status !== 'paused') this.pause(s, 'saved');
+  }
+
   // Turns on the stopped ones in list order until MAX_SEARCHES run; returns how many started.
   async startAll() {
     if (this.closed) return 0;
@@ -292,6 +299,7 @@ class LiveSearches {
     try {
       socket = await this.openSocket(LIVE_URL + encodeURIComponent(s.league) + '/' + s.searchId);
     } catch (err) {
+      if (s.gen !== gen) return;
       this.log('busca ao vivo: conexão não abriu', { msg: String(err?.message || err) });
       return this.retry(s);
     }

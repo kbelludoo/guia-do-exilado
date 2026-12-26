@@ -1,0 +1,67 @@
+<div class="grid">
+  <section class="card panel board">
+    <div class="bar">
+      <app-temple-goals [value]="store.goal()" (pick)="store.setGoal($event)" />
+      <div class="switches">
+        <app-temple-switch [on]="store.rules()" [label]="'temple.rules' | t" [hint]="'temple.rules.tip' | t" (toggled)="store.rules.set(!store.rules())" />
+        <app-temple-switch [on]="store.tier4()" [label]="'temple.tier4' | t" [hint]="'temple.tier4.tip' | t" (toggled)="store.toggleTier4()" />
+      </div>
+    </div>
+    <app-temple-board
+      [board]="store.board()"
+      [brush]="store.brush()"
+      [mask]="store.mask()"
+      [rules]="store.rules()"
+      [selected]="store.selected()"
+      (pick)="store.pickCell($event)"
+      (removed)="store.remove($event)"
+    />
+    <div class="foot">
+      <app-temple-checks [board]="store.board()" [goal]="store.goal()" />
+      <span class="muted">{{ 'temple.used' | t: { n: used() } }}</span>
+    </div>
+    @if (store.steps(); as steps) {
+      <div class="steps">
+        <button type="button" class="icon-btn" [disabled]="store.step() === 0" [attr.aria-label]="'temple.step.prev' | t" (click)="store.setStep(store.step() - 1)"><app-icon name="chevronLeft" [size]="18" /></button>
+        <input type="range" min="0" [max]="steps.length" [value]="store.step()" [attr.aria-label]="'temple.step' | t: { n: store.step(), t: steps.length }" (input)="slide($event)" />
+        <button type="button" class="icon-btn" [disabled]="store.step() === steps.length" [attr.aria-label]="'temple.step.next' | t" (click)="store.setStep(store.step() + 1)"><app-icon name="chevronRight" [size]="18" /></button>
+        <b>{{ 'temple.step' | t: { n: store.step(), t: steps.length } }}</b>
+        <span class="muted">{{ stepName() ? ('temple.place' | t: stepName()!) : ('temple.step.start' | t) }}</span>
+      </div>
+    }
+  </section>
+
+  <section class="card panel rooms">
+    <div class="head">
+      <h3>{{ 'temple.rooms' | t }}</h3>
+      @if (store.brush()) {
+        <button type="button" class="link-btn" (click)="store.pickBrush(null)">{{ 'temple.drop' | t }}</button>
+      }
+    </div>
+    <app-temple-palette [active]="store.brush()" [mask]="store.mask()" [special]="true" [(open)]="store.specialOpen" (pick)="store.pickBrush($event)" />
+  </section>
+
+  <section class="card panel info">
+    @if (room(); as id) {
+      <app-temple-info
+        [room]="id"
+        [cell]="cell()"
+        [at]="cell() ? store.selected() : null"
+        [mask]="store.mask()"
+        [cap]="store.cap()"
+        (exits)="store.pickExits($event)"
+        (raise)="store.raise(store.selected()!)"
+        (removed)="store.remove(store.selected()!)"
+      />
+    } @else {
+      <p class="muted">{{ 'temple.pick' | t }}</p>
+    }
+  </section>
+
+  <section class="card panel totals">
+    <div class="head">
+      <h3>{{ 'temple.bonuses' | t }}</h3>
+    </div>
+    <app-temple-bonuses [board]="store.board()" [tier4]="store.tier4()" />
+  </section>
+</div>

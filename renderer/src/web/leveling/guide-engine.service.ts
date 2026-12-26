@@ -5,10 +5,12 @@ import { LogWatcherService } from '../background/log-watcher.service';
 import { CAMPAIGN_ACTS, ENDGAME_ACT } from './campaign-acts';
 import { guideStyleOf } from './guide-style';
 import { PersistedStateService } from './persisted-state.service';
-import type { FlatStep } from '../background/models';
+import type { FlatStep, GuideProgress } from '../background/models';
 
 const MANUAL_GRACE_MS = 2000;
 const SYNC_LOOKAHEAD = 8;
+// Leveling outside every act: from here on it is the endgame, not a side area of the campaign.
+const ENDGAME_LEVEL = 60;
 // Steps removed from the guide, mapped to where a saved run should resume (1.0: Una is summoned in The Grim Tangle).
 const REMOVED_STEPS: Record<string, string> = { 'a1-10': 'a1-11' };
 
@@ -27,6 +29,10 @@ export class GuideEngine {
   private respawnPending = 0;
   // The game regenerates the same area on "Respawn at checkpoint" and on reload.
   private lastAreaId: string | null = null;
+  // A character with no saved campaign: the next campaign area says where it is.
+  private unplaced = false;
+  // The campaign on screen is not the one being played.
+  frozen = false;
 
   readonly steps = computed<FlatStep[]>(() => {
     // Optional-tagged steps carry no style tag, so they follow the "Complete only" rule.
@@ -85,6 +91,56 @@ export class GuideEngine {
     this.log.death$.subscribe(() => (this.respawnPending = Date.now()));
   }
 
+  snapshot(): GuideProgress {
+    return { stepId: this.currentId(), finished: this.ended() };
+  }
+
+  movedByHandSince(ms: number): boolean {
+    return this.lastManual > ms;
+  }
+
+  isBehind(saved: GuideProgress): boolean {
+    const at = this.steps().findIndex((s) => s.id === saved.stepId);
+    return at >= 0 && (this.index() < at || (!!saved.finished && !this.ended()));
+  }
+
+  // Another character took over: its saved point, or the point of the campaign it is at.
+  // No level = chosen by hand: the area on screen may still be the other one's.
+  takeOver(saved: GuideProgress | null, level: number | null): void {
+    const areaId = this.lastAreaId;
+    this.unplaced = !saved?.stepId;
+    this.lastManual = 0;
+    const stepId = saved?.stepId ?? null;
+    this.currentId.set((stepId && REMOVED_STEPS[stepId]) || stepId);
+    this.ended.set(!!stepId && !!saved?.finished);
+    this.state.update((s) => (s.guide = this.snapshot()), true);
+    if (!areaId || level == null) return;
+    if (this.unplaced) {
+      if (!this.place(areaId) && level >= ENDGAME_LEVEL) this.finishAll();
+    } else if (this.cfg.config().guide.autoAdvance) this.sync(areaId, false, false);
+  }
+
+  // The step of this area, or the first one of its act. False when the area is in no act.
+  private place(areaId: string): boolean {
+    const act = this.data.actOf(areaId);
+    const steps = this.steps();
+    if (!act || !steps.length) return false;
+    this.unplaced = false;
+    if (act >= ENDGAME_ACT) this.finishAll();
+    else {
+      const k = steps.findIndex((s) => s.act === act && s.area === areaId);
+      this.setEnded(false);
+      this.setIndex(Math.max(0, k >= 0 ? k : steps.findIndex((s) => s.act === act)), false);
+    }
+    return true;
+  }
+
+  private finishAll(): void {
+    this.unplaced = false;
+    this.setIndex(this.steps().length - 1, false);
+    this.setEnded(true);
+  }
+
   next(manual = true): void {
     if (this.hasNext()) this.setIndex(this.index() + 1, manual);
     else if (this.current()) this.setEnded(true);
@@ -119,6 +175,7 @@ export class GuideEngine {
     const step = this.steps()[i];
     if (!step) return;
     if (manual) this.lastManual = Date.now();
+    this.unplaced = false;
     if (step.id !== this.current()?.id) this.setEnded(false);
     this.currentId.set(step.id);
     this.state.update((s) => (s.guide.stepId = step.id), true);
@@ -138,10 +195,21 @@ export class GuideEngine {
     if (this.data.actOf(areaId)) this.allowBackward = false;
     // Same area again (Respawn at checkpoint, reload): the player did not go anywhere.
     if (!initial && prevArea === areaId) return;
+    if (this.frozen) return;
+    if (this.unplaced && this.place(areaId)) return;
     if (!this.cfg.config().guide.autoAdvance) return;
     if (!initial && Date.now() - this.lastManual < MANUAL_GRACE_MS) return;
+    this.sync(areaId, initial, backward);
+  }
+
+  private sync(areaId: string, initial: boolean, backward: boolean): void {
     const cur = this.current();
     if (!cur) return;
+    // A finished campaign only starts over for a new character: towns, Trials and old acts are visits from the endgame.
+    if (this.finished()) {
+      if (backward && areaId === this.steps()[0]?.area) this.setIndex(0, false);
+      return;
+    }
 
     // At the last step's destination or past its act (no guide yet, or endgame town): campaign over.
     const reached = this.data.actOf(areaId);
@@ -152,8 +220,7 @@ export class GuideEngine {
     // Endgame town with the guide in its last act: the rest was done without it. In an earlier act it is likely another character.
     const steps = this.steps();
     if (reached && reached >= ENDGAME_ACT && cur.act === steps[steps.length - 1].act) {
-      this.setIndex(steps.length - 1, false);
-      this.setEnded(true);
+      this.finishAll();
       return;
     }
 

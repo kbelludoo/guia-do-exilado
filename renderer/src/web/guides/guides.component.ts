@@ -1,18 +1,18 @@
-import { ChangeDetectionStrategy, Component, computed, effect, inject } from '@angular/core';
-import { I18n, TPipe } from '../i18n/i18n';
+import { ChangeDetectionStrategy, Component, computed, effect, inject, untracked } from '@angular/core';
+import { TPipe } from '../i18n/i18n';
 import { IconComponent } from '../ui/icon.component';
-import { PageHeadComponent, PageHeadTab } from '../ui/page-head.component';
 import { GuideCardComponent } from './guide-card.component';
 import { GuideChapterComponent } from './guide-chapter.component';
 import { GuideFiltersComponent } from './guide-filters.component';
 import { GuideIconsService } from './guide-icons.service';
 import { GuideTocComponent } from './guide-toc.component';
-import { GUIDE_CATEGORIES, type Guide, type GuideBlock } from './guide-types';
+import { type Guide, type GuideBlock } from './guide-types';
 import { TWITCH_PATH, YOUTUBE_PATH } from '../ui/brand-paths';
-import { GuidesState, KEY, KEY2, View } from './guides.state';
+import { GuidesState, KEY, KEY2 } from './guides.state';
+import { DataService } from '../background/data.service';
 import { plainText } from '../background/plain-text';
 
-
+// Line breaks keep the parts apart: a name never runs into the next text.
 function blockText(b: GuideBlock): string {
   switch (b.t) {
     case 'p':
@@ -21,19 +21,19 @@ function blockText(b: GuideBlock): string {
       return b.text;
     case 'rarity':
     case 'cur':
-      return b.items.map((i) => i.name + ' ' + i.desc).join(' ');
+      return b.items.map((i) => i.name + '\n' + i.desc).join('\n');
     case 'flow':
-      return b.note + ' ' + b.curName;
+      return b.note + '\n' + b.curName;
     case 'table':
-      return [...b.head, ...b.rows.flat()].join(' ');
+      return [...b.head, ...b.rows.flat()].join('\n');
     case 'goto':
       return b.label;
     case 'code':
-      return b.label + ' ' + b.pattern + ' ' + (b.note ?? '');
+      return b.label + '\n' + b.pattern + '\n' + (b.note ?? '');
     case 'image':
-      return b.alt + ' ' + (b.caption ?? '');
+      return b.alt + '\n' + (b.caption ?? '');
     case 'video':
-      return b.title + ' ' + (b.meta ?? '') + ' ' + b.label;
+      return b.title + '\n' + (b.meta ?? '') + '\n' + b.label;
     default:
       return '';
   }
@@ -41,45 +41,36 @@ function blockText(b: GuideBlock): string {
 
 @Component({
   selector: 'app-guides',
-  imports: [TPipe, IconComponent, PageHeadComponent, GuideFiltersComponent, GuideCardComponent, GuideTocComponent, GuideChapterComponent],
+  imports: [TPipe, IconComponent, GuideFiltersComponent, GuideCardComponent, GuideTocComponent, GuideChapterComponent],
   providers: [GuidesState],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './guides.component.html',
-  styleUrls: ['./shared.scss', './guides.component.scss'],
+  styleUrls: ['../ui/library.scss', './shared.scss', './guides.component.scss'],
 })
 export class GuidesComponent {
   protected icons = inject(GuideIconsService);
   protected readonly state = inject(GuidesState);
+  private readonly game = inject(DataService);
 
-  private i18n = inject(I18n);
   protected readonly youtubePath = YOUTUBE_PATH;
   protected readonly twitchPath = TWITCH_PATH;
 
-  protected readonly tabs = computed<PageHeadTab[]>(() => {
-    const s = this.state.saved();
-    const tab = (id: View, key: string, n: number, end = false): PageHeadTab => ({ id, label: key, text: `${this.i18n.t(key)} (${n})`, end });
-    return [
-      tab('fav', 'guides.view.fav', s.fav.length),
-      tab('later', 'guides.view.later', s.later.length),
-      { id: 'all', label: 'guides.cat.all' },
-      ...GUIDE_CATEGORIES.map((c) => ({ id: c, label: 'guides.cat.' + c })),
-      tab('recent', 'guides.view.recent', s.recent.length, true),
-    ];
+  // The guide opened last that was not finished.
+  protected readonly reading = computed(() => {
+    for (const id of this.state.saved().recent) {
+      const g = this.state.all().find((x) => x.id === id);
+      const at = g ? this.state.stoppedAt(g) : -1;
+      if (g && at > 0) return { g, at };
+    }
+    return null;
   });
-  protected readonly activeTab = computed(() => (this.state.view() !== 'all' ? this.state.view() : this.state.cat()));
-
-  protected selectTab(id: string): void {
-    const saved = id === 'fav' || id === 'later' || id === 'recent';
-    this.state.view.set(saved ? (id as View) : 'all');
-    this.state.cat.set(saved ? 'all' : (id as never));
-  }
 
   private readonly index = computed(
     () =>
       new Map<string, string>(
         this.state.all().map((g) => [
           g.id,
-          plainText([g.title, g.desc, this.state.creator(g.creator)?.name ?? '', ...(g.about ?? []).map(blockText), ...g.chapters.map((c) => [c.title, c.intro ?? '', ...c.blocks.map(blockText)].join(' '))].join(' ')),
+          plainText(this.game.searchable([g.title, g.desc, this.state.creator(g.creator)?.name ?? '', ...(g.about ?? []).map(blockText), ...g.chapters.flatMap((c) => [c.title, c.intro ?? '', ...c.blocks.map(blockText)])].join('\n'))),
         ]),
       ),
   );
@@ -91,7 +82,7 @@ export class GuidesComponent {
     const who = this.state.creatorId();
     const view = this.state.view();
     const s = this.state.saved();
-    const idx = this.index();
+    const idx = words.length ? this.index() : null;
     const list = this.state.all().filter((g) => {
       if (cat !== 'all' && g.category !== cat) return false;
       if (lvl && g.level !== lvl) return false;
@@ -99,7 +90,7 @@ export class GuidesComponent {
       if (view === 'fav' && !s.fav.includes(g.id)) return false;
       if (view === 'later' && !s.later.includes(g.id)) return false;
       if (view === 'recent' && !s.recent.includes(g.id)) return false;
-      const text = idx.get(g.id) ?? '';
+      const text = idx?.get(g.id) ?? '';
       return words.every((w) => text.includes(w));
     });
     return view === 'recent' ? [...list].sort((a, b) => s.recent.indexOf(a.id) - s.recent.indexOf(b.id)) : list;
@@ -108,6 +99,7 @@ export class GuidesComponent {
   protected readonly emptyKey = computed(() => {
     if (this.state.query().trim() || this.state.level() || this.state.creatorId()) return 'guides.empty';
     const view = this.state.view();
+    if (view !== 'all' && this.state.cat() !== 'all') return 'guides.empty';
     if (view === 'fav') return 'guides.emptyFav';
     if (view === 'later') return 'guides.emptyLater';
     if (view === 'recent') return 'guides.emptyRecent';
@@ -120,9 +112,10 @@ export class GuidesComponent {
       const g = this.state.openId();
       // Step 00 is not saved, so visiting it does not lose the chapter you stopped at.
       if (g && this.state.chapter() >= 0) {
-        this.state.progress[g] = this.state.chapter();
+        const at = this.state.chapter();
+        this.state.progress.update((p) => ({ ...p, [g]: at }));
         try {
-          localStorage.setItem(KEY, JSON.stringify(this.state.progress));
+          localStorage.setItem(KEY, JSON.stringify(untracked(this.state.progress)));
         } catch {
           /* no space left */
         }

@@ -120,7 +120,7 @@ export class FollowImportComponent {
   // Off where the page already shows the import state above.
   readonly showStatus = input(true);
   protected readonly text = signal('');
-  protected readonly sites = ['Path of Building', 'pobb.in', 'poe.ninja', 'Maxroll', 'Mobalytics', 'PoE Vault', 'poe2db', 'pastebin', 'rentry'];
+  protected readonly sites = ['Path of Building', 'pobb.in', 'pob.codes', 'poe.ninja', 'Maxroll', 'Mobalytics', 'PoE Vault', 'poe2db', 'pastebin', 'rentry'];
 
   protected onInput(v: string): void {
     this.text.set(v);

@@ -1,0 +1,278 @@
+// Shared look of the history, league start, flip, by-name and gamble tabs.
+:host {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
+  min-width: 0;
+}
+
+// The panel beside the list goes above it when there is no room, where a click still shows it.
+.split {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 22rem;
+  gap: var(--space-lg);
+  align-items: start;
+}
+
+.split > .side {
+  position: sticky;
+  top: var(--space-md);
+}
+
+@container eco (max-width: 900px) {
+  .split {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .split > .side {
+    position: static;
+    order: -1;
+  }
+}
+
+.bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  align-items: center;
+}
+
+.bar app-eco-search-box {
+  flex: 1 1 14rem;
+}
+
+.note {
+  font-size: var(--fs-sm);
+}
+
+.chip-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--line-2);
+  background: rgba(0, 0, 0, 0.25);
+  color: var(--text-2);
+  font: inherit;
+  font-size: var(--fs-xs);
+  cursor: pointer;
+}
+
+.chip-btn:hover {
+  border-color: var(--copper-dim);
+  color: var(--text);
+}
+
+.chip-btn.on {
+  border-color: var(--copper);
+  color: var(--title);
+  background: #3a2a1c;
+}
+
+.seg {
+  display: inline-flex;
+  flex: none;
+  border: 1px solid var(--line-2);
+  border-radius: 10px;
+  overflow: hidden;
+}
+
+.seg button {
+  padding: 8px 13px;
+  border: none;
+  white-space: nowrap;
+  background: transparent;
+  color: var(--text-2);
+  font: inherit;
+  font-size: var(--fs-xs);
+  cursor: pointer;
+}
+
+.seg button.on {
+  background: #3a2a1c;
+  color: var(--title);
+}
+
+.srch {
+  padding: 6px 14px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--bg-2);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-sm);
+}
+
+.srch:focus {
+  outline: none;
+  border-color: var(--copper-dim);
+}
+
+.panel {
+  border: 1px solid var(--glass-line);
+  border-radius: 14px;
+  background: #130f0b;
+  padding: 6px 6px 0;
+  overflow-x: auto;
+}
+
+table.t {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--fs-sm);
+}
+
+table.t th {
+  padding: 8px 10px;
+  color: var(--muted);
+  font-size: var(--fs-xs);
+  font-weight: 400;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  text-align: left;
+  border-bottom: 1px solid var(--line);
+  white-space: nowrap;
+}
+
+table.t th.sort {
+  cursor: pointer;
+}
+
+table.t th.sort:hover,
+table.t th.on {
+  color: var(--copper-2);
+}
+
+table.t td {
+  height: 28px;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--line);
+  color: var(--text-2);
+  vertical-align: middle;
+}
+
+table.t tr:last-child td {
+  border-bottom: none;
+}
+
+table.t tr.click {
+  cursor: pointer;
+}
+
+table.t th.sort:focus-visible,
+table.t tr.click:focus-visible {
+  outline: 2px solid var(--copper);
+  outline-offset: -2px;
+}
+
+table.t tbody tr:nth-child(even) td {
+  background: var(--zebra);
+}
+
+table.t tbody tr.click:hover td,
+table.t tbody tr.sel td {
+  background: rgba(201, 138, 82, 0.16);
+}
+
+table.t tr.sel td:first-child {
+  box-shadow: inset 3px 0 0 var(--copper-2);
+}
+
+.num {
+  text-align: right !important;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+// The name takes what the numbers leave and is cut there.
+table.t td.grow {
+  width: 40%;
+  max-width: 0;
+}
+
+img.ico {
+  width: 26px;
+  height: 26px;
+  object-fit: contain;
+  flex: none;
+}
+
+img.cur {
+  width: 20px;
+  height: 20px;
+  object-fit: contain;
+  vertical-align: -5px;
+  margin-left: 3px;
+}
+
+// Named with the cell: `table.t td` alone would win over the color.
+table.t td.up,
+.up {
+  color: var(--ok);
+}
+
+table.t td.down,
+.down {
+  color: var(--danger);
+}
+
+.muted {
+  color: var(--muted);
+  margin: 0;
+}
+
+.small {
+  font-size: var(--fs-xs);
+}
+
+.score {
+  display: inline-block;
+  min-width: 44px;
+  text-align: center;
+  font-family: var(--font-title);
+  padding: 2px 8px;
+  border-radius: 7px;
+  border: 1px solid var(--copper-dim);
+  color: var(--copper-2);
+}
+
+.score.hi {
+  border-color: var(--ok);
+  color: var(--ok);
+}
+
+.score.lo {
+  border-color: #5a5249;
+  color: var(--muted);
+}
+
+.verdict {
+  font-size: var(--fs-xs);
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--line-2);
+  white-space: nowrap;
+}
+
+.v-strong {
+  border-color: var(--ok);
+  color: var(--ok);
+}
+
+.v-watch {
+  border-color: var(--copper-dim);
+  color: var(--copper-2);
+}
+
+.v-risky,
+.v-falling {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+
+.empty {
+  padding: var(--space-xl) var(--space-lg);
+  text-align: center;
+  color: var(--muted);
+}

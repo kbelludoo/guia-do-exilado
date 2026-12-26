@@ -1,0 +1,338 @@
+// Fixed to the edge that does not move, so growing never shifts the closed part while the window follows.
+:host {
+  position: fixed;
+  top: 0;
+  left: 0;
+  display: grid;
+  justify-items: start;
+  gap: 6px;
+  width: max-content;
+  // Same limit as the window (cleanSize): many open notes scroll instead of being cut.
+  max-height: 900px;
+  overflow: hidden auto;
+  padding: 3px;
+  user-select: none;
+  touch-action: none;
+  cursor: grab;
+  color: #f0e6d8;
+  font-family: var(--font-body);
+  font-size: 15.5px;
+}
+:host(.right) {
+  left: auto;
+  right: 0;
+  justify-items: end;
+}
+:host(.dragging) {
+  cursor: grabbing;
+}
+
+.cap {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  min-height: 52px;
+  padding: 0 19px 0 4px;
+  border: 1px solid #7d5a39;
+  border-radius: 26px;
+  background:
+    radial-gradient(120px 70px at 26px 50%, rgba(201, 120, 55, 0.2), transparent),
+    #1a1613;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.6);
+  &:hover,
+  :host(.dragging) & {
+    border-color: #c08a58;
+  }
+}
+
+.ring {
+  position: relative;
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: #120e0b;
+  box-shadow: 0 0 0 1px #000;
+  color: #f0b27a;
+  app-icon,
+  .count {
+    position: relative;
+  }
+}
+.count {
+  font: 600 13.5px var(--font-title);
+  color: #f0c89a;
+}
+
+.info {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.time {
+  font-size: 23px;
+  font-weight: 600;
+  line-height: 24px;
+  color: #ffd9a8;
+  font-variant-numeric: tabular-nums;
+}
+.sub,
+.next,
+.name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sub {
+  max-width: 150px;
+  font-size: 14.5px;
+  line-height: 17px;
+  color: #c6b9a5;
+}
+.name {
+  max-width: 190px;
+  font: 600 17px/21px var(--font-title);
+  color: #ffc48a;
+}
+
+.paused {
+  --ring: #7a6650;
+  .time,
+  .ring {
+    color: #a99c8a;
+  }
+}
+
+button {
+  display: grid;
+  place-items: center;
+  flex: none;
+  padding: 0;
+  border: 1px solid #50392a;
+  background: rgba(0, 0, 0, 0.28);
+  color: #e0a871;
+  font-family: inherit;
+  cursor: pointer;
+  &:hover {
+    border-color: #a06a3c;
+    color: #fff1de;
+  }
+}
+
+.acts {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding-left: 12px;
+  border-left: 1px solid #3a2c20;
+  button {
+    width: 29px;
+    height: 29px;
+    border-radius: 50%;
+  }
+  .on {
+    border-color: #a06a3c;
+    background: #7c4822;
+    color: #fff1de;
+  }
+  .x {
+    width: 22px;
+    border-color: transparent;
+    background: transparent;
+    color: #a99c8a;
+    font-size: 19px;
+    line-height: 1;
+    &:hover {
+      color: #fff;
+    }
+  }
+}
+// On the right side the buttons open to the left, so none of them lands under a mouse that came to drag.
+:host(.right) .cap:not(.note) .acts {
+  order: -1;
+  flex-direction: row-reverse;
+  padding: 0 8px 0 11px;
+  border-left: none;
+  border-right: 1px solid #3a2c20;
+}
+
+.ringing {
+  --ring: #ff9a3c;
+  .sub {
+    max-width: 240px;
+  }
+  padding-right: 9px;
+  border-color: #c98549;
+  background:
+    radial-gradient(190px 90px at 26px 50%, rgba(255, 140, 50, 0.3), rgba(255, 140, 50, 0.07) 60%, transparent),
+    #1a1613;
+  .ring {
+    color: #ffb469;
+    box-shadow:
+      0 0 0 1px #000,
+      0 0 11px rgba(255, 140, 50, 0.42);
+  }
+  // Glow by opacity: only the compositor animates (box-shadow would repaint every frame).
+  &::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    border: 2px solid rgba(255, 170, 90, 0.5);
+    pointer-events: none;
+    opacity: 0;
+    animation: glow 1s ease-in-out infinite;
+  }
+}
+.wide {
+  height: 32px;
+  padding: 0 13px;
+  border-radius: 16px;
+  color: #e9dfd0;
+  font-size: 14.5px;
+  font-weight: 500;
+  white-space: nowrap;
+  &.pri {
+    margin-left: -5px;
+    border-color: #a06a3c;
+    background: #7c4822;
+    color: #fff1de;
+    font-weight: 600;
+    &:hover {
+      background: #915428;
+    }
+  }
+}
+
+.note {
+  display: block;
+  .top {
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    height: 50px;
+  }
+  .sub,
+  .next {
+    max-width: 230px;
+  }
+  .next {
+    font-size: 16.5px;
+    font-weight: 600;
+    line-height: 21px;
+    color: #f3e6d3;
+    &:empty {
+      display: none;
+    }
+  }
+  &.open {
+    width: 318px;
+    padding: 0 0 9px;
+    border-radius: 26px 26px 16px 16px;
+    background:
+      radial-gradient(150px 90px at 26px 26px, rgba(201, 120, 55, 0.2), transparent),
+      #1a1613;
+    .top {
+      padding: 0 11px 0 4px;
+    }
+    .name {
+      flex: 1;
+      max-width: none;
+      color: #ecc797;
+    }
+    .acts {
+      padding: 0;
+      border: none;
+    }
+  }
+}
+// Same reason: a note on the right side is mirrored, the ring stays on the edge that does not move.
+:host(.right) .note {
+  background:
+    radial-gradient(150px 90px at calc(100% - 26px) 26px, rgba(201, 120, 55, 0.2), transparent),
+    #1a1613;
+  &:not(.open) {
+    padding: 0 4px 0 19px;
+  }
+  .top,
+  .acts {
+    flex-direction: row-reverse;
+  }
+  .info,
+  .name {
+    text-align: right;
+  }
+  .sub,
+  .next {
+    max-width: 200px;
+  }
+  &.open .top {
+    padding: 0 4px 0 11px;
+  }
+}
+.all {
+  .ring {
+    color: #8fd19a;
+  }
+  .next {
+    color: #a99c8a;
+  }
+}
+.text {
+  margin: 0;
+  max-height: 200px;
+  padding: 3px 15px 8px;
+  overflow-y: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 15px;
+  line-height: 20px;
+  color: #c6b9a5;
+}
+.tasks {
+  list-style: none;
+  max-height: 420px;
+  margin: 0 13px;
+  padding: 0;
+  overflow-y: auto;
+  border-top: 1px solid rgba(201, 138, 82, 0.22);
+  li {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 32px;
+    padding: 5px 0;
+    line-height: 20px;
+    overflow-wrap: anywhere;
+    &:not(:last-child) {
+      border-bottom: 1px solid rgba(255, 235, 210, 0.05);
+    }
+    &.done {
+      color: #8d8171;
+      text-decoration: line-through;
+    }
+  }
+}
+.chk {
+  width: 18px;
+  height: 18px;
+  border: 1.5px solid #7a6650;
+  border-radius: 5px;
+  background: transparent;
+  color: #1a1109;
+  &:hover {
+    color: #1a1109;
+  }
+  .done & {
+    border-color: #a87443;
+    background: #a87443;
+  }
+}
+@keyframes glow {
+  50% {
+    opacity: 1;
+  }
+}

@@ -1,0 +1,90 @@
+.grid {
+  display: grid;
+  grid-template: 'board rooms' auto 'board info' auto 'totals info' 1fr / minmax(0, 1fr) 20.5rem;
+  gap: 14px;
+  align-items: start;
+  &.run {
+    grid-template: 'board side' auto 'totals side' 1fr / minmax(0, 1fr) 21rem;
+  }
+}
+.board {
+  grid-area: board;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.rooms {
+  grid-area: rooms;
+}
+.info {
+  grid-area: info;
+}
+.totals {
+  grid-area: totals;
+}
+.side {
+  grid-area: side;
+  display: grid;
+  gap: 14px;
+}
+// "temple" is the page's container (temple.component.scss).
+@container temple (min-width: 1240px) {
+  .grid {
+    grid-template: 'rooms board info' auto 'rooms board totals' 1fr / 19rem minmax(0, 1fr) 20rem;
+    &.run {
+      grid-template: 'board side' auto 'totals side' 1fr / minmax(0, 1fr) 26rem;
+    }
+  }
+}
+@container temple (max-width: 760px) {
+  .grid,
+  .grid.run {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .totals {
+    order: 1;
+  }
+}
+.bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.switches {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 16px;
+}
+.steps {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+  font-size: var(--fs-sm);
+  input {
+    flex: 1;
+    min-width: 80px;
+    padding: 0;
+    box-shadow: none;
+    accent-color: var(--copper);
+  }
+  b {
+    white-space: nowrap;
+  }
+}
+.icon-btn:disabled {
+  opacity: 0.35;
+  cursor: default;
+}

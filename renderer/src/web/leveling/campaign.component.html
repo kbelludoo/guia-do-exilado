@@ -9,6 +9,9 @@
       }
     </nav>
     <div class="right">
+    @if (characters.list().length > 1) {
+      <app-select class="pick" [compact]="true" [sort]="false" [label]="'camp.who' | t" [title]="'camp.who' | t" [options]="options()" [value]="characters.owner()" (valueChange)="characters.choose($any($event))" />
+    }
     <span class="who" [class]="'lvl-' + level.state()" [title]="level.stateKey() | t">
       @if (level.charLevel()) {
         @if (log.className()) {

@@ -16,15 +16,17 @@ import {
 import { DataService } from '../background/data.service';
 import { plainText as fold } from '../background/plain-text';
 import { I18n } from '../i18n/i18n';
-import type { SelectOption } from '../ui/select.component';
 import { LootfilterNoticeService } from './lootfilter-notice.service';
 import { LootfilterIconsService } from './lootfilter-icons.service';
-import { FilterGroup, buildGroups, groupLabelKey } from './lootfilter-groups';
+import { fitsTier, holderFor, knownItems, takesItem } from './lootfilter-items';
+import { LootfilterPlaceStore } from './lootfilter-place.store';
+import { FilterGroup, buildGroups, groupLabelKey, subLabelKey } from './lootfilter-groups';
+import { Words, tierDetails, tierWords } from './lootfilter-names';
 import { tierId, tierName } from './lootfilter-text';
 
-export const CHANGES = 'changes';
-export const HELP = 'help';
-export const AUTHOR = 'author';
+export type FilterScreen = 'adjust' | 'changes' | 'author' | 'help';
+export type TierShow = 'all' | 'shown' | 'hidden';
+
 const TOAST_MS = 5000;
 const MIN_QUERY = 2;
 const MAX_HITS = 80;
@@ -63,7 +65,10 @@ export class LootfilterState {
   readonly error = signal<LootfilterError | ''>('');
   readonly busy = signal(false);
   readonly loaded = signal(false);
-  readonly open = signal('');
+  readonly screen = signal<FilterScreen>('adjust');
+  // The open category.
+  readonly open = inject(LootfilterPlaceStore).open;
+  readonly show = signal<TierShow>('all');
   readonly query = signal('');
   readonly toast = signal('');
   private toastTimer: ReturnType<typeof setTimeout> | null = null;
@@ -84,18 +89,6 @@ export class LootfilterState {
   private readonly byType = computed(() => {
     const map = new Map<string, LootfilterTier[]>();
     for (const g of this.groups()) for (const t of g.tiers) map.set(t.type, [...(map.get(t.type) ?? []), t]);
-    return map;
-  });
-
-  private readonly moveChoices = computed(() => {
-    const hides = this.i18n.t('lf.hidesTag');
-    const map = new Map<string, SelectOption[]>();
-    for (const g of this.groups())
-      for (const t of g.tiers)
-        map.set(
-          tierId(t),
-          this.moveTargets(t).map((d) => ({ value: tierId(d), label: `${tierName(d.type, d.tier)}${d.visibility === 'Hide' ? ' ' + hides : ''}` })),
-        );
     return map;
   });
 
@@ -136,40 +129,82 @@ export class LootfilterState {
   revealTier(tier: LootfilterTier): void {
     const group = this.groups().find((g) => g.tiers.some((t) => tierId(t) === tierId(tier)));
     if (!group) return;
+    this.query.set('');
+    this.show.set('all');
+    this.screen.set('adjust');
     this.open.set(group.id);
     this.reveal.set(tierId(tier));
   }
 
+  private readonly labels = computed(() => {
+    const words = (w: Words) => this.i18n.t(w.key, w.params);
+    const all = this.groups()
+      .flatMap((g) => g.tiers)
+      .map((t) => {
+        const w = tierWords(t);
+        return { id: tierId(t), code: t.tier, place: this.placeLabel(t.type), name: w ? words(w) : tierName(t.type, t.tier), detail: tierDetails(t).map(words) };
+      });
+    const repeated = (key: (l: (typeof all)[number]) => string) => {
+      const count = new Map<string, number>();
+      for (const l of all) count.set(key(l), (count.get(key(l)) ?? 0) + 1);
+      return (l: (typeof all)[number]) => (count.get(key(l)) ?? 0) > 1;
+    };
+    const sameName = repeated((l) => JSON.stringify([l.place, l.name]));
+    const sameRow = repeated((l) => JSON.stringify([l.place, l.name, l.detail]));
+    return new Map(
+      all.map((l) => {
+        // Rules equal in everything the app can say: only the code of the filter tells them apart.
+        const detail = (sameRow(l) ? [...l.detail, l.code] : l.detail).join(' · ');
+        return [l.id, { name: l.name, detail, full: sameName(l) && detail ? `${l.name} · ${detail}` : l.name }];
+      }),
+    );
+  });
+
+  nameOf(tier: LootfilterTier): string {
+    return this.labels().get(tierId(tier))?.name ?? tier.tier;
+  }
+
+  detailOf(tier: LootfilterTier): string {
+    return this.labels().get(tierId(tier))?.detail ?? '';
+  }
+
+  // With the detail when another tier of the same place has the same name.
+  fullNameOf(tier: LootfilterTier): string {
+    return this.labels().get(tierId(tier))?.full ?? tier.tier;
+  }
+
+  placeLabel(type: string): string {
+    const sub = subLabelKey(type);
+    return [groupLabelKey(type), sub].filter(Boolean).map((k) => this.i18n.t(k)).join(' › ');
+  }
+
+  // A tier the new version of the filter no longer has keeps its own name.
   tierLabel(type: string, tier: string): string {
-    return `${this.i18n.t(groupLabelKey(type))} › ${tierName(type, tier)}`;
+    const found = this.findTier(type, tier);
+    return `${this.placeLabel(type)} › ${found ? this.fullNameOf(found) : tierName(type, tier)}`;
   }
 
-  // A tier without a list of names cannot take a base (adding one would narrow it).
-  moveTargets(tier: LootfilterTier): LootfilterTier[] {
-    return (this.byType().get(tier.type) ?? []).filter((t) => tierId(t) !== tierId(tier) && t.editable && t.bases.length > 0);
+  moveTargets(tier: LootfilterTier, base: string): LootfilterTier[] {
+    return (this.byType().get(tier.type) ?? []).filter((t) => takesItem(t, tier, base));
   }
 
-  // The same array while the view does not change.
-  moveOptions(tier: LootfilterTier): SelectOption[] {
-    return this.moveChoices().get(tierId(tier)) ?? [];
-  }
-
-  setVisibility(tier: LootfilterTier, visibility: 'Show' | 'Hide'): Promise<void> {
+  setVisibility(tier: LootfilterTier, visibility: 'Show' | 'Hide'): Promise<boolean> {
     return this.edit({ type: 'set-visibility', target: { type: tier.type, tier: tier.tier }, visibility });
   }
 
-  turnOn(tier: LootfilterTier): Promise<void> {
+  turnOn(tier: LootfilterTier): Promise<boolean> {
     return this.edit({ type: 'set-enabled', target: { type: tier.type, tier: tier.tier }, enabled: true });
   }
 
-  moveBase(from: LootfilterTier, base: string, targetId: string | number | null): Promise<void> {
-    const target = this.moveTargets(from).find((t) => tierId(t) === targetId);
-    if (!target || !this.lastBaseOk(from)) return Promise.resolve();
+  // false when nothing moved (cancelled, busy or refused).
+  moveBase(from: LootfilterTier, base: string, targetId: string | number | null): Promise<boolean> {
+    const target = this.moveTargets(from, base).find((t) => tierId(t) === targetId);
+    if (!target || !this.lastBaseOk(from)) return Promise.resolve(false);
     return this.edit({ type: 'move-base', target: { type: target.type, tier: target.tier }, from: from.tier, base });
   }
 
-  removeBase(tier: LootfilterTier, base: string): Promise<void> {
-    if (!this.lastBaseOk(tier)) return Promise.resolve();
+  removeBase(tier: LootfilterTier, base: string): Promise<boolean> {
+    if (!this.lastBaseOk(tier)) return Promise.resolve(false);
     return this.edit({ type: 'remove-base', target: { type: tier.type, tier: tier.tier }, base });
   }
 
@@ -215,7 +250,7 @@ export class LootfilterState {
     this.say(this.i18n.t('lf.look.copied'));
   }
 
-  resetLook(tier: LootfilterTier): Promise<void> {
+  resetLook(tier: LootfilterTier): Promise<boolean> {
     return this.change(() => this.api.resetLook({ type: tier.type, tier: tier.tier }));
   }
 
@@ -271,20 +306,20 @@ export class LootfilterState {
 
   readonly dropTargets = computed(() => {
     const d = this.dragging();
-    return new Set(d ? this.moveTargets(d.from).map(tierId) : []);
+    return new Set(d ? this.moveTargets(d.from, d.base).map(tierId) : []);
   });
 
   canDrop(tier: LootfilterTier): boolean {
     return this.dropTargets().has(tierId(tier));
   }
 
-  dropOn(tier: LootfilterTier): Promise<void> {
+  async dropOn(tier: LootfilterTier): Promise<void> {
     const d = this.dragging();
     // Checked before the drag ends: the accepted tiers come from the dragged item.
     const accepted = !!d && this.canDrop(tier);
     this.dragging.set(null);
-    if (!d || !accepted) return Promise.resolve();
-    return this.moveBase(d.from, d.base, tierId(tier));
+    if (!d || !accepted) return;
+    await this.moveBase(d.from, d.base, tierId(tier));
   }
 
   readonly groupChanges = computed(() => {
@@ -306,16 +341,15 @@ export class LootfilterState {
   // Only known names can be added: a typo would break the filter in the game.
   private readonly knownBases = computed(() => {
     const byType = new Map<string, Map<string, string>>();
-    for (const g of this.groups())
-      for (const t of g.tiers) {
-        const map = byType.get(t.type) ?? new Map<string, string>();
-        for (const b of t.bases) {
-          map.set(fold(b), b);
-          const pt = this.data.ptName(b);
-          if (pt) map.set(fold(pt), b);
-        }
-        byType.set(t.type, map);
+    for (const [type, bases] of knownItems([...this.byType().values()].flat(), this.view()?.intents ?? [])) {
+      const map = new Map<string, string>();
+      for (const b of bases) {
+        map.set(fold(b).trim(), b);
+        const pt = this.data.ptName(b);
+        if (pt) map.set(fold(pt), b);
       }
+      byType.set(type, map);
+    }
     return byType;
   });
 
@@ -326,28 +360,28 @@ export class LootfilterState {
     );
   });
 
-  baseNamesFor(type: string): string[] {
-    return this.namesByType().get(type) ?? [];
+  baseNamesFor(tier: LootfilterTier): string[] {
+    return (this.namesByType().get(tier.type) ?? []).filter((n) => fitsTier(tier, n));
   }
 
-  knownBase(type: string, name: string): string {
-    return this.knownBases().get(type)?.get(fold(name.trim())) ?? '';
+  knownBase(tier: LootfilterTier, name: string): string {
+    const base = this.knownBases().get(tier.type)?.get(fold(name.trim())) ?? '';
+    return fitsTier(tier, base) ? base : '';
   }
 
   // Never listed twice: one already in another tier is moved instead.
   // false when refused: the typed name stays in the box.
   async addBase(tier: LootfilterTier, name: string): Promise<boolean> {
-    const base = this.knownBase(tier.type, name);
+    const base = this.knownBase(tier, name);
     if (!base || tier.bases.includes(base)) return true;
-    const holder = (this.byType().get(tier.type) ?? []).find((t) => t.enabled && tierId(t) !== tierId(tier) && t.bases.includes(base));
+    const holder = holderFor(tier, base, this.byType().get(tier.type) ?? [], this.view()?.intents ?? []);
     // A tier the app cannot edit keeps the item: a move would never apply.
     if (holder && !holder.editable) {
       this.say(this.i18n.t('lf.addLocked'));
       return false;
     }
-    if (holder) await this.moveBase(holder, base, tierId(tier));
-    else await this.edit({ type: 'add-base', target: { type: tier.type, tier: tier.tier }, base });
-    return true;
+    if (holder) return this.moveBase(holder, base, tierId(tier));
+    return this.edit({ type: 'add-base', target: { type: tier.type, tier: tier.tier }, base });
   }
 
   // An empty list would catch every item, so taking the last one switches the tier off (asked first).
@@ -398,17 +432,19 @@ export class LootfilterState {
       if (isError(status)) return this.fail(status);
       this.setStatus(status);
       this.open.set('');
+      this.query.set('');
+      this.screen.set('adjust');
       // Never the tiers of the previous filter under the name of the new one.
       this.view.set(null);
       await this.loadView();
     });
   }
 
-  edit(intent: LootfilterIntent): Promise<void> {
+  edit(intent: LootfilterIntent): Promise<boolean> {
     return this.change(() => this.api.edit(intent));
   }
 
-  undo(index: number): Promise<void> {
+  undo(index: number): Promise<boolean> {
     return this.change(() => this.api.undo(index));
   }
 
@@ -433,7 +469,7 @@ export class LootfilterState {
     await this.run(async () => {
       const r = await this.api.fetchUpdate();
       if (isError(r)) return this.fail(r);
-      this.say(this.i18n.t(r.sent ? 'lf.fetchSent' : 'lf.fetchNotSent', { command: r.command }));
+      this.say(this.i18n.t(r.sent ? 'lf.fetchSent' : r.wait ? 'lf.fetchWait' : 'lf.fetchNotSent', { command: r.command }));
     });
   }
 
@@ -446,7 +482,7 @@ export class LootfilterState {
     const view = await this.api.view();
     if (isError(view)) return this.fail(view);
     this.view.set(view);
-    if (!this.open()) this.open.set(buildGroups(view)[0]?.id ?? CHANGES);
+    if (!this.current()) this.open.set(this.groups()[0]?.id ?? '');
   }
 
   private async refreshStatus(): Promise<void> {
@@ -454,13 +490,17 @@ export class LootfilterState {
     if (!isError(status)) this.setStatus(status);
   }
 
-  private async change(call: () => Promise<LootfilterReply<LootfilterView>>): Promise<void> {
+  // true when the filter took the change.
+  private async change(call: () => Promise<LootfilterReply<LootfilterView>>): Promise<boolean> {
+    let ok = false;
     await this.run(async () => {
       const view = await call();
       if (isError(view)) return this.fail(view);
       this.view.set(view);
+      ok = true;
       await this.refreshStatus();
     });
+    return ok;
   }
 
   private async run(job: () => Promise<void>): Promise<void> {

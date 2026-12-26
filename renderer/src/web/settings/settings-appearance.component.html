@@ -24,9 +24,9 @@
     <span class="d">{{ 'set.appScale.d' | t }}</span>
   </div>
   <div class="set-ctrl">
-    <input type="range" min="0.9" max="1.5" step="0.05" [value]="appScale()" (change)="cfg.patch('ui', { appScale: +$any($event.target).value })" />
+    <input type="range" min="0.9" max="1.5" step="0.05" [attr.aria-label]="'set.appScale' | t" [value]="appScale()" (change)="cfg.patch('ui', { appScale: +$any($event.target).value })" />
     <span class="val">{{ (appScale() * 100).toFixed(0) }}%</span>
-    <button class="icon-btn" [title]="'set.reset' | t" (click)="cfg.patch('ui', { appScale: appScaleDefault })"><app-icon name="reset" [size]="17" /></button>
+    <button class="icon-btn" [title]="'set.reset' | t" [attr.aria-label]="'set.reset' | t" (click)="cfg.patch('ui', { appScale: appScaleDefault })"><app-icon name="undo" [size]="17" /></button>
   </div>
 </div>
 

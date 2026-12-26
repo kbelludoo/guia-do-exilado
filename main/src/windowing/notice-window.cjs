@@ -18,7 +18,7 @@ const PLACE_FY = 0.03;
 const MIN_SIZE = 60;
 const MAX_SIZE = 1200;
 
-const noticeState = { shown: false, pending: false, width: 440, height: 90, hideTimer: null, sizeTimer: null };
+const noticeState = { shown: false, pending: false, width: 672, height: 200, hideTimer: null, sizeTimer: null };
 
 function createNoticeWindow() {
   shared.noticeWin = new BrowserWindow({

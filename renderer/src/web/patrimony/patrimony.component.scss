@@ -1,3 +1,6 @@
+// Map history and Sessions (map-check/) use this sheet too.
+@use '../ui/spark' as spark;
+
 :host {
   display: block;
   height: 100%;
@@ -47,6 +50,15 @@
 }
 .grow {
   flex: 1;
+}
+
+.cur {
+  display: inline-block;
+  width: 16px;
+  height: 16px;
+  margin-left: 4px;
+  object-fit: contain;
+  vertical-align: -3px;
 }
 
 input[type='text'] {
@@ -126,52 +138,88 @@ input[type='text'] {
   }
 }
 
+// The tabs scroll on their own, so Update never leaves the screen.
 .tabs {
+  flex: 1 1 auto;
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 2px;
+  min-height: 9rem;
+  overflow: auto;
+  // Room for the row that stays on top.
+  scroll-padding-top: 3.5rem;
 }
 
 .tb {
-  display: grid;
-  grid-template-columns: 16px 26px minmax(0, 1fr) auto;
-  gap: 9px;
+  flex: none;
+  display: flex;
   align-items: center;
-  padding: 7px 8px;
-  border: 0;
   border-radius: 9px;
-  background: none;
-  color: var(--text);
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
   &:hover {
     background: rgba(255, 255, 255, 0.04);
   }
-  &:focus-visible {
-    outline: 2px solid var(--copper);
+  &.sel {
+    background: rgba(201, 138, 82, 0.17);
+    box-shadow: inset 0 0 0 1px rgba(201, 138, 82, 0.4);
   }
-  .ck {
-    display: grid;
-    place-items: center;
-    width: 16px;
-    height: 16px;
-    box-sizing: border-box;
-    border: 1.5px solid var(--copper-dim);
-    border-radius: 4px;
-    background: var(--copper);
-    color: #1b120a;
-    font-size: var(--fs-xs);
-    font-weight: 700;
-    line-height: 1;
-  }
-  &.off {
-    opacity: 0.55;
-    .ck {
-      background: none;
+  // Stays in reach with many tabs.
+  &.all {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    background-color: var(--glass-solid);
+    &.sel {
+      background-image: linear-gradient(rgba(201, 138, 82, 0.17), rgba(201, 138, 82, 0.17));
     }
   }
-  img,
+  &.out .pick {
+    opacity: 0.6;
+  }
+  button {
+    border: 0;
+    border-radius: 9px;
+    background: none;
+    color: var(--text);
+    font: inherit;
+    cursor: pointer;
+    &:focus-visible {
+      outline: 2px solid var(--copper);
+      outline-offset: -2px;
+    }
+  }
+  .pick {
+    flex: 1;
+    display: grid;
+    grid-template-columns: 26px minmax(0, 1fr) auto;
+    gap: 9px;
+    align-items: center;
+    min-width: 0;
+    padding: 6px 0 6px 8px;
+    text-align: left;
+  }
+  // Same width as the eye, so the values line up.
+  .pick:only-child {
+    margin-right: 32px;
+  }
+  .eye {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    color: var(--muted);
+    opacity: 0;
+    &:hover {
+      color: var(--title);
+    }
+  }
+  &:hover .eye,
+  &.sel .eye,
+  &.out .eye,
+  .eye:focus-visible {
+    opacity: 1;
+  }
+  .pick > img,
   .noimg {
     width: 26px;
     height: 26px;
@@ -202,6 +250,12 @@ input[type='text'] {
     font-weight: 600;
     white-space: nowrap;
   }
+}
+
+.out-h {
+  margin: 10px 8px 2px;
+  font-size: var(--fs-xs);
+  color: var(--muted);
 }
 
 .empty {
@@ -277,6 +331,7 @@ input[type='text'] {
   flex-direction: column;
   gap: var(--space-md);
   min-height: 0;
+  overflow: auto;
 }
 
 .err {
@@ -285,149 +340,209 @@ input[type='text'] {
 }
 
 .hero {
-  // Flex with wrap: when narrow, the chart (or its notice) drops to its own line instead of covering the value.
+  flex: none;
+}
+
+.notes {
   display: flex;
   flex-wrap: wrap;
-  gap: 12px 28px;
+  justify-content: flex-end;
+  margin-left: auto;
+  color: var(--muted);
+  font-size: var(--fs-xs);
+  > * + *::before {
+    content: '·';
+    display: inline-block;
+    margin: 0 6px;
+    color: var(--muted);
+  }
+  button {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-decoration: underline dotted;
+    text-underline-offset: 3px;
+    cursor: pointer;
+    &:hover {
+      color: var(--title);
+    }
+    &:focus-visible {
+      outline: 2px solid var(--copper);
+      outline-offset: 2px;
+    }
+    &.on {
+      color: var(--copper-2);
+    }
+  }
+  .warn {
+    color: var(--warn);
+  }
+}
+
+// Wraps: when narrow, the chart drops to its own line instead of covering the value.
+.sum-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 26px;
   align-items: center;
 }
 
 .total,
 .delta {
-  flex: 0 0 auto;
+  flex: none;
 }
 
-.total {
-  small {
-    display: block;
-    font-size: var(--fs-xs);
-    color: var(--muted);
+// Numbers in the body font: the title font is made for words.
+.big {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font: 700 var(--fs-2xl) / 1.1 var(--font-body);
+  font-variant-numeric: tabular-nums;
+  color: var(--title);
+  img {
+    width: 30px;
+    height: 30px;
+    object-fit: contain;
   }
-  .big {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    font: 700 var(--fs-2xl) / 1.1 var(--font-title);
-    color: var(--title);
-    img {
-      width: 30px;
-      height: 30px;
-    }
-  }
-  .eq {
-    display: flex;
-    align-items: center;
-    gap: 5px;
-    font-size: var(--fs-xs);
-    color: var(--muted);
-    img {
-      width: 18px;
-      height: 18px;
-    }
-  }
+}
+
+.eq {
+  margin-top: 3px;
+  color: var(--muted);
+  font-size: var(--fs-xs);
 }
 
 .delta {
+  padding-left: 26px;
+  border-left: 1px solid var(--line);
   b {
+    display: flex;
+    align-items: center;
+    gap: 5px;
     color: var(--ok);
-    font-size: var(--fs-lg);
+    font-size: var(--fs-md);
+    .cur {
+      margin-left: 0;
+    }
   }
   &.down b {
     color: var(--danger);
   }
+  &.same b {
+    color: var(--muted);
+  }
   small {
     display: block;
+    margin-top: 4px;
     color: var(--muted);
     font-size: var(--fs-xs);
   }
 }
 
-.spark {
-  position: relative;
+.chart {
+  @include spark.chart;
+}
+
+.chart-note {
   flex: 1 1 220px;
-  min-width: 220px;
-  height: 58px;
-  padding-top: 18px;
-  &.first {
-    height: auto;
-    padding-top: 0;
-  }
-  svg {
-    width: 100%;
-    height: 100%;
-  }
-  .fill {
-    fill: rgba(201, 138, 82, 0.12);
-    stroke: none;
-  }
-  .line {
-    fill: none;
-    stroke: var(--copper);
-    stroke-width: 2;
-    vector-effect: non-scaling-stroke;
-  }
-  .cap {
-    position: absolute;
-    right: 0;
-    top: 0;
-    font-size: var(--fs-xs);
-    color: var(--muted);
-  }
-  .note {
-    display: block;
-    font-size: var(--fs-xs);
-    color: var(--muted);
-  }
-}
-
-.counts {
-  flex: 1 1 100%;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.warn-pill {
-  padding: 3px 10px;
-  border: 1px solid rgba(240, 160, 75, 0.35);
-  border-radius: 999px;
-  background: rgba(240, 160, 75, 0.08);
-  color: var(--warn);
+  color: var(--muted);
   font-size: var(--fs-xs);
 }
 
-.cats {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.cat {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 4px 11px;
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  background: rgba(0, 0, 0, 0.15);
-  color: var(--text-2);
-  font: inherit;
-  font-size: var(--fs-xs);
-  cursor: pointer;
+.kinds {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(7.2rem, 1fr));
+  gap: 4px;
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+  button,
+  .fact {
+    display: grid;
+    grid-template-columns: 22px minmax(0, 1fr);
+    column-gap: 8px;
+    align-items: center;
+    padding: 5px 8px;
+    border: 1px solid transparent;
+    border-radius: 9px;
+    background: none;
+    color: var(--text-2);
+    font: inherit;
+    font-size: var(--fs-xs);
+    text-align: left;
+  }
+  button {
+    cursor: pointer;
+    &:hover {
+      background: rgba(255, 255, 255, 0.04);
+    }
+    &:focus-visible {
+      outline: 2px solid var(--copper);
+      outline-offset: -2px;
+    }
+    &.on {
+      border-color: rgba(201, 138, 82, 0.4);
+      background: rgba(201, 138, 82, 0.17);
+      color: var(--title);
+    }
+  }
+  .pic {
+    grid-row: 1 / 3;
+    display: grid;
+    place-items: center;
+    color: var(--muted);
+    img {
+      width: 22px;
+      height: 22px;
+      object-fit: contain;
+    }
+  }
+  .k {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
   b {
     color: var(--copper-2);
     font-weight: 600;
+    white-space: nowrap;
   }
-  &.np b {
-    color: var(--warn);
-  }
-  &:hover {
-    border-color: var(--copper-dim);
-  }
-  &.on {
-    border-color: var(--copper-dim);
-    background: rgba(201, 138, 82, 0.13);
+}
+
+.open-h {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  min-width: 0;
+  h2 {
+    min-width: 0;
+    margin: 0;
+    overflow: hidden;
+    font: 600 var(--fs-xl) / 1.2 var(--font-title);
     color: var(--title);
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  .sum {
+    margin-left: auto;
+    font-size: var(--fs-sm);
+    color: var(--muted);
+    white-space: nowrap;
+    b {
+      font-size: var(--fs-lg);
+      color: var(--title);
+    }
+  }
+  .out-pill {
+    padding: 2px 10px;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    font-size: var(--fs-xs);
+    color: var(--muted);
+    white-space: nowrap;
   }
 }
 
@@ -508,13 +623,6 @@ td {
     text-align: right;
     white-space: nowrap;
     font-variant-numeric: tabular-nums;
-    img {
-      display: inline-block;
-      width: 16px;
-      height: 16px;
-      margin-left: 3px;
-      vertical-align: -3px;
-    }
   }
   &.tab {
     color: var(--muted);

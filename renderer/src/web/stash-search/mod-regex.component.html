@@ -1,72 +1,44 @@
-<div class="builder" [class.k-base]="kind() === 'base'">
-  <aside class="left">
-    @if (kind() === 'base') {
-      <div class="zone zone-base">
-        <div class="zone-h">{{ 'regex.mod.first.base' | t }}</div>
-        <app-select class="cls" [options]="classOptions()" [value]="sel().cls" (valueChange)="setClass($any($event))" />
-        @if (hasAttrs()) {
-          <div class="chips">
-            <button class="chip" [class.on]="!sel().attr" (click)="setAttr('')">{{ 'regex.any' | t }}</button>
-            @for (a of usedAttrs(); track a) {
-              <button class="chip" [class.on]="sel().attr === a" (click)="setAttr(a)">{{ 'regex.mod.attr.' + a | t }}</button>
-            }
-          </div>
+<div class="builder">
+  <aside class="left-box">
+    <div class="left">
+      @if (kind() === 'base') {
+        <div class="zone-base">
+          <div class="zone-h">{{ 'regex.mod.first.base' | t }}</div>
+          <app-select class="cls" [options]="classOptions()" [value]="sel().cls" (valueChange)="setClass($any($event))" />
+          @if (usedAttrs().length) {
+            <div class="chips">
+              <button class="chip" [class.on]="!sel().attr" (click)="setAttr('')">{{ 'regex.any' | t }}</button>
+              @for (a of usedAttrs(); track a) {
+                <button class="chip" [class.on]="sel().attr === a" (click)="setAttr(a)">{{ 'regex.mod.attr.' + a | t }}</button>
+              }
+            </div>
+          }
+          <input class="find" type="search" [placeholder]="'regex.mod.searchBase' | t" [value]="baseQuery()" (input)="baseQuery.set($any($event.target).value)" />
+        </div>
+      } @else {
+        <div class="zone-h first" [title]="'rxb.typesHint' | t">{{ 'regex.mod.first.' + kind() | t }}</div>
+      }
+      <div class="rows">
+        @if (kind() !== 'base') {
+          <button class="row" [class.on]="!sel().bases.length" [attr.aria-pressed]="!sel().bases.length" (click)="anyType()">
+            <span class="nm all">{{ 'rxb.anyType' | t }}</span>
+          </button>
         }
-        <input class="find" type="search" [placeholder]="'regex.mod.searchBase' | t" [value]="baseQuery()" (input)="baseQuery.set($any($event.target).value)" />
-        <div class="base-list">
-          @for (b of baseList(); track b.en) {
-            <button class="type" [class.on]="sel().bases.includes(b.en)" (click)="toggleBase(b.en)" [title]="name(b)">
-              <app-icon [name]="baseIcon()" [size]="15" [stroke]="1.6" /><span>{{ name(b) }}</span>
-            </button>
-          } @empty {
+        @for (b of baseList(); track b.en) {
+          <button class="row" [class.on]="sel().bases.includes(b.en)" [attr.aria-pressed]="sel().bases.includes(b.en)" (click)="toggleBase(b.en)" [title]="name(b)">
+            <app-regex-item-pic [item]="b.en" [icon]="baseIcon()" />
+            <span class="nm">{{ kind() === 'base' ? name(b) : typeName(b) }}</span>
+            @if (sel().bases.includes(b.en)) {
+              <app-icon class="ok" name="check" [size]="14" [stroke]="2.6" />
+            }
+          </button>
+        } @empty {
+          @if (kind() === 'base') {
             <p class="muted">{{ 'map.noMatch' | t }}</p>
           }
-        </div>
+        }
       </div>
-    } @else {
-      <div class="zone">
-        <div class="zone-h">{{ 'regex.mod.first.' + kind() | t }}</div>
-        <div class="types">
-          <button class="type all" [class.on]="!sel().bases.length" (click)="anyType()">{{ 'rxb.anyType' | t }}</button>
-          @for (b of data()?.bases ?? []; track b.en) {
-            <button class="type" [class.on]="sel().bases.includes(b.en)" (click)="toggleBase(b.en)" [title]="name(b)">
-              <i class="dot" [style.background]="typeColor(b)"></i><span>{{ typeName(b) }}</span>
-            </button>
-          }
-        </div>
-        <div class="hint">{{ 'rxb.typesHint' | t }}</div>
-      </div>
-    }
-
-    @if (rarities().length) {
-      <div class="zone">
-        <div class="zone-h">{{ 'regex.mod.rarity' | t }}</div>
-        <div class="chips">
-          @for (r of rarities(); track r.id) {
-            <button class="chip" [class.on]="sel().rarity.includes(r.id)" [class.magic]="r.id === 'magic'" [class.rare]="r.id === 'rare'" (click)="toggleRarity(r.id)">{{ name(r) }}</button>
-          }
-        </div>
-      </div>
-    }
-
-    @if (kind() === 'tablet') {
-      <div class="zone">
-        <div class="zone-h">{{ 'regex.mod.uses' | t }}</div>
-        <div class="step">
-          <button (click)="stepUses(-1)" [attr.aria-label]="'rxb.less' | t">−</button>
-          <span>{{ sel().minUses ? sel().minUses + '+' : '—' }}</span>
-          <button (click)="stepUses(1)" [attr.aria-label]="'rxb.more' | t">+</button>
-        </div>
-        <div class="hint">{{ 'rxb.usesHint' | t }}</div>
-      </div>
-    }
-
-    @if (kind() === 'base') {
-      <div class="zone">
-        <div class="zone-h">{{ 'regex.vendor.minIlvl' | t }}</div>
-        <input class="num" type="number" min="0" max="100" [value]="sel().minItemLevel || ''" (input)="setItemLevel($any($event.target).value)" placeholder="—" [attr.aria-label]="'regex.vendor.minIlvl' | t" />
-      </div>
-    }
+    </div>
   </aside>
 
   <section class="mid">
@@ -79,6 +51,11 @@
         <button [class.on]="!onlyMarked()" (click)="onlyMarked.set(false)">{{ 'rxb.show.all' | t }}</button>
         <button [class.on]="onlyMarked()" (click)="onlyMarked.set(true)">{{ 'rxb.show.marked' | t: { n: markedCount() } }}</button>
       </div>
+    </div>
+    <div class="legend" [title]="'rxb.cycle' | t">
+      <span>{{ 'rxb.legend.1' | t }} <b class="w">✓ {{ 'rxb.want' | t }}</b></span>
+      <span>{{ 'rxb.legend.2' | t }} <b class="x">✕ {{ 'rxb.avoid' | t }}</b></span>
+      <span>{{ 'rxb.legend.3' | t }}</span>
       @if (kind() === 'base') {
         <div class="seg2">
           <button [class.on]="!allMods()" (click)="setAllMods(false)">{{ 'regex.mod.scope.own' | t }}</button>
@@ -86,62 +63,58 @@
         </div>
       }
     </div>
-    <div class="legend">
-      <span>{{ 'rxb.legend.1' | t }} <b class="w">✓ {{ 'rxb.want' | t }}</b></span>
-      <span>{{ 'rxb.legend.2' | t }} <b class="x">✕ {{ 'rxb.avoid' | t }}</b></span>
-      <span>{{ 'rxb.legend.3' | t }}</span>
-    </div>
 
     <div class="mods">
-      @for (g of groups(); track g.id) {
-        <div class="grp">
-          <app-icon [name]="g.icon" [size]="14" [stroke]="1.7" />
-          <span>{{ g.label }}</span>
-          <i></i>
-          <button class="grp-all" (click)="toggleGroup(g)">{{ (groupOn(g) ? 'regex.none' : 'regex.all') | t }}</button>
-        </div>
-        @for (r of g.rows; track r.line.key) {
-          @let st = stateOf(r.line.key);
-          <div
-            class="mod"
-            [class.want]="st === 'want'"
-            [class.avoid]="st === 'avoid'"
-            [class.other]="r.other"
-            role="checkbox"
-            tabindex="0"
-            [title]="'rxb.cycle' | t"
-            [attr.aria-checked]="st === 'want' ? 'true' : st === 'avoid' ? 'mixed' : 'false'"
-            [attr.aria-label]="statName(r.line) + (st === 'avoid' ? ' — ' + ('rxb.avoid' | t) : '')"
-            (click)="cycle(r.line.key)"
-            (keydown.enter)="cycle(r.line.key)"
-            (keydown.space)="$event.preventDefault(); cycle(r.line.key)"
-          >
-            <span class="tog">{{ st === 'want' ? '✓' : st === 'avoid' ? '✕' : '' }}</span>
-            <span class="txt">@for (p of r.parts; track $index) {<span [class.num]="p.num">{{ p.t }}</span>}</span>
-            @if (noTrade().has(r.line.key)) {
-              <span class="notrade" [title]="'rxb.noTradeHint' | t"><app-icon name="info" [size]="13" />{{ 'rxb.noTrade' | t }}</span>
-            }
-            @if (r.tag) {
-              <span class="tag" [title]="r.other ? ('regex.mod.otherItem' | t) : ''">{{ r.tag }}</span>
-            }
-            @if (st === 'want' && canMin(r.line)) {
-              <label class="min" (click)="$event.stopPropagation()" (keydown)="$event.stopPropagation()">
-                {{ 'regex.mod.min' | t }}
-                <input type="number" min="0" [value]="sel().mods[r.line.key] || ''" (input)="setMin(r.line.key, $any($event.target).value)" placeholder="—" [title]="'regex.mod.upTo' | t: { n: r.line.max }" />
-              </label>
-            }
+      <div [class]="kind() === 'tablet' ? 'cols' : 'sides'">
+        @for (g of groups(); track g.id) {
+          <div class="block">
+            <div class="grp">
+              <app-icon [name]="g.icon" [size]="14" [stroke]="1.7" />
+              <h3 class="nm">{{ g.label }}</h3>
+              <button class="grp-all" (click)="toggleGroup(g)">{{ (groupOn(g) ? 'regex.none' : 'regex.all') | t }}</button>
+            </div>
+            <div [class.cols]="kind() !== 'tablet'">
+              @for (r of g.rows; track r.line.key) {
+                @let st = stateOf(r.line.key);
+                <div
+                  class="mod"
+                  [class.want]="st === 'want'"
+                  [class.avoid]="st === 'avoid'"
+                  [class.other]="r.other"
+                  role="checkbox"
+                  tabindex="0"
+                  [title]="statName(r.line) + (r.tag ? ' · ' + r.tag : '')"
+                  [attr.aria-checked]="st === 'want' ? 'true' : st === 'avoid' ? 'mixed' : 'false'"
+                  [attr.aria-label]="statName(r.line) + (st === 'avoid' ? ' — ' + ('rxb.avoid' | t) : '')"
+                  (click)="cycle(r.line.key)"
+                  (keydown.enter)="cycle(r.line.key)"
+                  (keydown.space)="$event.preventDefault(); cycle(r.line.key)"
+                >
+                  <span class="tog">{{ st === 'want' ? '✓' : st === 'avoid' ? '✕' : '' }}</span>
+                  <span class="txt">@for (p of r.parts; track $index) {<span [class.num]="p.num">{{ p.t }}</span>}@if (r.tag) {<span class="tag"> · {{ r.tag }}</span>}</span>
+                  @if (noTrade().has(r.line.key)) {
+                    <span class="notrade" role="img" [title]="'rxb.noTradeHint' | t" [attr.aria-label]="'rxb.noTradeHint' | t"><app-icon name="info" [size]="14" /></span>
+                  }
+                  @if (st === 'want' && canMin(r.line)) {
+                    <label class="min" (click)="$event.stopPropagation()" (keydown)="$event.stopPropagation()">
+                      <input type="number" min="0" [value]="sel().mods[r.line.key] || ''" (input)="setMin(r.line.key, $any($event.target).value)" [placeholder]="'regex.mod.min' | t" [attr.aria-label]="'regex.mod.min' | t" [title]="'regex.mod.upTo' | t: { n: r.line.max }" />
+                    </label>
+                  }
+                </div>
+              }
+            </div>
           </div>
+        } @empty {
+          @if (failed()) {
+            <div class="pad">
+              <p class="muted warn">{{ 'regex.mod.failed' | t }}</p>
+              <button class="btn small" (click)="retry()">{{ 'regex.mod.retry' | t }}</button>
+            </div>
+          } @else {
+            <p class="muted pad">{{ (modData() ? 'map.noMatch' : 'regex.mod.loading') | t }}</p>
+          }
         }
-      } @empty {
-        @if (failed()) {
-          <div class="pad">
-            <p class="muted warn">{{ 'regex.mod.failed' | t }}</p>
-            <button class="btn small" (click)="retry()">{{ 'regex.mod.retry' | t }}</button>
-          </div>
-        } @else {
-          <p class="muted pad">{{ (modData() ? 'map.noMatch' : 'regex.mod.loading') | t }}</p>
-        }
-      }
+      </div>
     </div>
   </section>
 
@@ -150,6 +123,9 @@
     [name]="saveName()"
     [namePlaceholder]="suggestedName()"
     [chips]="chips()"
+    [pics]="pics()"
+    [rarities]="panelRarities()"
+    [numbers]="numbers()"
     [need]="sel().mode"
     [needN]="sel().needN"
     [allowAffix]="kind() === 'base'"
@@ -167,6 +143,8 @@
     (nameChange)="saveName.set($event)"
     (needChange)="setNeed($event)"
     (removeChip)="removeChip($event)"
+    (toggleRarity)="toggleRarity($event)"
+    (numberChange)="setNumber($event)"
     (copy)="copyNow()"
     (save)="save($event)"
     (openTrade)="openTrade()"

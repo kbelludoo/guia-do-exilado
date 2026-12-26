@@ -1,0 +1,17 @@
+<button class="btn primary grow" [class.ok]="done() === 'copy'" (click)="copy()" [disabled]="!canUse()" [title]="'rxb.copyHint' | t">
+  <app-icon [name]="done() === 'copy' ? 'check' : 'copy'" [size]="16" /> {{ (done() === 'copy' ? 'regex.copiedBtn' : 'rxb.copy') | t }}
+</button>
+<button class="btn buy grow" (click)="openTrade()" [disabled]="busy()" [appBusy]="busy()" [title]="'rxb.tradeHint' | t">
+  <app-icon name="cart" [size]="16" /> {{ 'rxb.trade' | t }}
+</button>
+@if (lens()) {
+  <button class="btn sq" [class.on]="state.regexOpen()" (click)="state.regexOpen.set(!state.regexOpen())" [attr.aria-expanded]="state.regexOpen()" [title]="'mp.q.details' | t" [attr.aria-label]="'mp.q.details' | t">
+    <app-icon name="search" [size]="17" />
+  </button>
+}
+<button class="btn sq" [class.ok]="done() === 'save'" (click)="save(false)" [disabled]="!canUse()" [title]="(done() === 'save' ? 'rxb.saved' : 'rxb.save') | t" [attr.aria-label]="(done() === 'save' ? 'rxb.saved' : 'rxb.save') | t">
+  <app-icon [name]="done() === 'save' ? 'check' : 'bookmark'" [size]="17" />
+</button>
+<button class="btn sq" [class.ok]="done() === 'star'" (click)="save(true)" [disabled]="!canUse()" [title]="'rxb.saveF6' | t" [attr.aria-label]="'rxb.saveF6' | t">
+  <app-icon [name]="done() === 'star' ? 'check' : 'star'" [size]="17" />
+</button>

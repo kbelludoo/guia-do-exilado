@@ -13,19 +13,16 @@ export function rowGroup(key: string): RowGroup {
   return 'defense';
 }
 
-// 'res' = any resistance; order is priority.
-const SLOT_PRIORITY: [RegExp, string[]][] = [
-  [/^Weapon/, ['primary_offense', 'crit_chance', 'speed', 'mana_cost', 'block', 'ehp']],
-  [/^Body Armour/, ['ehp', 'worst_max_hit', 'life', 'energy_shield', 'armour', 'evasion']],
-  [/^Helmet/, ['ehp', 'life', 'energy_shield', 'res', 'worst_max_hit']],
-  [/^Gloves/, ['primary_offense', 'speed', 'ehp', 'res']],
-  [/^Boots/, ['movement_speed', 'ehp', 'res']],
-  [/^(Amulet|Ring)/, ['primary_offense', 'res', 'spirit', 'mana', 'ehp']],
-  [/^Belt/, ['life', 'res', 'ehp']],
+// What each slot is usually chosen for, right after damage and effective life.
+const SLOT_ROWS: [RegExp, string[]][] = [
+  [/^Weapon/, ['speed', 'crit_chance']],
+  [/^Body Armour/, ['energy_shield', 'armour', 'evasion']],
+  [/^Gloves/, ['speed']],
+  [/^Boots/, ['movement_speed']],
 ];
-const DEFAULT_PRIORITY = ['primary_offense', 'ehp', 'res'];
 const ALWAYS = ['primary_offense', 'ehp'];
-const COMPACT_ROWS = 3;
+const COMMON = ['life', 'energy_shield', 'spirit', 'mana'];
+const COMPACT_ROWS = 5;
 
 const DEFAULT_RES_CAP = 75;
 // PoB rounds, so slightly below the cap still counts as capped.
@@ -44,27 +41,14 @@ export function isChanged(row: CompareMetricRow): boolean {
   return Math.abs(row.absolute_delta ?? 0) >= 0.5;
 }
 
+// Resistances are left out: the card has a box for each.
 export function compactRows(rows: CompareMetricRow[], pobSlot: string): CompareMetricRow[] {
-  const priority = SLOT_PRIORITY.find(([re]) => re.test(pobSlot))?.[1] ?? DEFAULT_PRIORITY;
-  const keys = [...priority, ...ALWAYS].flatMap((k) => (k === 'res' ? ['fire_res', 'cold_res', 'lightning_res', 'chaos_res'] : [k]));
-  const picked: CompareMetricRow[] = [];
-  for (const key of keys) {
-    const row = rows.find((r) => r.key === key);
-    if (!row || picked.includes(row)) continue;
-    if (isChanged(row) || ALWAYS.includes(key)) picked.push(row);
-    if (picked.length >= COMPACT_ROWS) break;
-  }
-  return picked;
-}
-
-const OFFENSE_NOISE_PCT = 1;
-
-export function headlineRow(p: ComparePresentation): CompareMetricRow | null {
-  const dps = p.rows.find((r) => r.key === 'primary_offense') ?? null;
-  const ehp = p.rows.find((r) => r.key === 'ehp') ?? null;
-  if (dps && Math.abs(dps.percent_delta ?? 0) >= OFFENSE_NOISE_PCT) return dps;
-  if (ehp && isChanged(ehp)) return ehp;
-  return dps ?? ehp;
+  const slot = SLOT_ROWS.find(([re]) => re.test(pobSlot))?.[1] ?? [];
+  const keys = [...new Set([...ALWAYS, ...slot, ...COMMON])];
+  return keys
+    .flatMap((key) => rows.find((r) => r.key === key) ?? [])
+    .filter((r) => ALWAYS.includes(r.key) || isChanged(r))
+    .slice(0, COMPACT_ROWS);
 }
 
 export function rowTone(row: CompareMetricRow): Tone {

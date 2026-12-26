@@ -1,0 +1,32 @@
+<section class="card left">
+  <app-gear-strip [only]="slotNames()" />
+  <div class="paste">
+    <textarea rows="2" spellcheck="false" [ngModel]="raw()" (ngModelChange)="onInput($event)" [placeholder]="'upg.item.ph' | t" [attr.aria-label]="'upg.item.ph' | t"></textarea>
+    <button type="button" class="btn" [disabled]="pob.busy()" [appBusy]="pob.busy()" (click)="pasteAndRun()"><app-icon name="paste" [size]="15" /> {{ 'upg.item.paste' | t }}</button>
+  </div>
+  @if (clipError()) {
+    <p class="note" role="status"><app-icon name="info" [size]="15" /> {{ 'upg.item.none' | t }}</p>
+  }
+  <div class="pair">
+    @if (current(); as c) {
+      <app-item-card [image]="gear.image(c)" [icon]="gear.icon(c)" [label]="gear.label(c)" [name]="gear.name(c)" [base]="currentBase()" [card]="currentCard()" />
+    }
+    @if (item(); as it) {
+      <app-item-card class="new" [image]="itemImage()" [icon]="itemIcon()" [label]="'upg.item.new' | t" [name]="it.name" [base]="it.base" [card]="itemCard()" />
+    } @else {
+      <p class="wait">{{ 'upg.item.wait' | t }}</p>
+    }
+  </div>
+</section>
+
+<section class="card right">
+  <h3>{{ 'upg.changes' | t }}</h3>
+  @if (result(); as r) {
+    <app-compare-result [data]="r" [selected]="slot()" />
+    <button type="button" class="btn" (click)="better.emit(raw())"><app-icon name="search" [size]="15" /> {{ 'upg.better' | t }}</button>
+  } @else if (item() && pob.busy()) {
+    <p class="muted"><span class="spin"></span> {{ 'compare.loading' | t }}</p>
+  } @else {
+    <p class="muted">{{ 'upg.changes.wait' | t }}</p>
+  }
+</section>

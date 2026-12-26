@@ -39,11 +39,11 @@
 }
 
 .r .up {
-  color: #8fd1a1;
+  color: var(--ok);
 }
 
 .r .down {
-  color: #ea8f7a;
+  color: var(--danger);
 }
 
 .r.head {
@@ -87,6 +87,10 @@
   cursor: pointer;
 }
 
+.r.row:nth-child(even) {
+  background: var(--zebra);
+}
+
 .r.row:hover {
   background: rgba(255, 255, 255, 0.035);
 }
@@ -117,8 +121,6 @@
 }
 
 .r .n .nm {
-  display: flex;
-  flex-direction: column;
   color: #f4ebde;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -126,6 +128,7 @@
 }
 
 .kd {
+  display: block;
   font-size: var(--fs-xs);
   color: var(--muted);
 }

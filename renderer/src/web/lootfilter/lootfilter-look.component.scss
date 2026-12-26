@@ -1,80 +1,88 @@
 :host {
   display: block;
+  container-type: inline-size;
 }
 
 .look {
+  display: grid;
+  grid-template-columns: minmax(15rem, 0.9fr) minmax(0, 2fr);
+  align-items: start;
+  gap: 20px;
+}
+
+fieldset {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 20px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+section,
+.sample {
   display: flex;
   flex-direction: column;
-  gap: var(--space-sm);
-  padding: var(--space-md);
-  border: 1px solid var(--line-2);
-  border-radius: var(--radius);
-  background: var(--panel-2);
+  gap: 9px;
+  min-width: 0;
 }
 
-h4,
+// With the app menu open the sample goes above the two columns.
+@container (max-width: 52rem) {
+  .look {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+  .sample {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .sample .stage {
+    height: 84px;
+  }
+  .sample .acts {
+    flex-direction: column;
+    justify-content: space-between;
+  }
+  .sample .muted {
+    grid-column: 1 / -1;
+  }
+}
+
 h5 {
-  display: flex;
-  align-items: center;
-  gap: var(--space-sm);
   margin: 0;
+  color: #a77a4c;
   font-family: var(--font-title);
-  font-weight: 400;
-  letter-spacing: 0.06em;
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  letter-spacing: 0.1em;
   text-transform: uppercase;
-  color: var(--title);
-  app-icon {
-    color: var(--copper-2);
-  }
-}
-
-h4 {
-  font-size: var(--fs-md);
-}
-
-h5 {
-  font-size: var(--fs-sm);
-  &.next {
-    margin-top: var(--space-sm);
-    padding-top: var(--space-md);
-    border-top: 1px solid var(--line);
-  }
-}
-
-.bar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-sm);
-  .acts {
-    display: inline-flex;
-    flex-wrap: wrap;
-    gap: var(--space-xs);
-  }
 }
 
 .stage {
-  position: sticky;
-  top: 0;
-  z-index: 2;
+  position: relative;
   display: grid;
   place-items: center;
-  // Even above and below, so the item stays in the middle where the beam ends.
-  height: 132px;
-  padding: 0 var(--space-md);
+  height: 128px;
   overflow: hidden;
   border: 1px solid var(--line);
-  border-radius: var(--radius);
+  border-radius: 10px;
   background: #0e0d0b;
-  box-shadow: 0 8px 14px -8px rgba(0, 0, 0, 0.8);
 }
 
 .drop {
   position: relative;
-  gap: var(--space-sm);
-  max-width: 62%;
-  font-size: var(--fs-lg);
+  gap: 9px;
+  // Room for the largest text size, which is a scale.
+  max-width: 70%;
+  padding: 3px 8px;
+  font-size: var(--fs-xs);
+}
+
+.word {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 // The minimap icon beside the name, outlined like the game draws it.
@@ -100,66 +108,33 @@ h5 {
   }
 }
 
-.caption {
-  position: absolute;
-  bottom: var(--space-xs);
-  left: var(--space-md);
-  color: var(--muted);
-  font-size: var(--fs-xs);
-}
-
-.controls {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 21rem), 1fr));
-  gap: var(--space-sm);
-  min-width: 0;
-  margin: 0;
-  padding: 0;
-  border: 0;
-}
-
-.box {
+.acts {
   display: flex;
-  flex-direction: column;
-  gap: var(--space-sm);
-  min-width: 0;
-  padding: var(--space-md);
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  background: var(--panel);
-  color: var(--text-2);
-  font-size: var(--fs-sm);
-}
-
-.parts {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: var(--space-xs);
-  button {
-    display: inline-flex;
-    align-items: center;
+  gap: 6px;
+  .btn {
+    flex: 1;
     justify-content: center;
-    gap: var(--space-xs);
-    padding: 8px 4px;
-    border: 1px solid var(--line-2);
-    border-radius: 8px;
-    background: var(--bg-2);
-    color: var(--text-2);
-    font-family: var(--font-body);
-    font-size: var(--fs-sm);
-    cursor: pointer;
-    &.on {
-      border-color: var(--copper);
-      background: linear-gradient(180deg, #4a2e1a, #2a1a10);
-      color: #f6e2cc;
-      box-shadow: inset 0 -3px 0 var(--copper);
-    }
+    gap: 5px;
+    padding: 0 6px;
+    font-size: var(--fs-xs);
+    white-space: nowrap;
   }
 }
 
-.chip {
-  width: 14px;
-  height: 14px;
+.seg.full {
+  align-self: stretch;
+  button {
+    flex: 1;
+    min-width: 0;
+    min-height: 1.6rem;
+    padding: 0 4px;
+  }
+}
+
+.tint {
+  flex: none;
+  width: 13px;
+  height: 13px;
   border: 1px solid var(--line-2);
   border-radius: 3px;
   &.empty {
@@ -167,57 +142,71 @@ h5 {
   }
 }
 
-.dots,
-.shapes {
+.dots {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
+  justify-content: space-between;
 }
 
-button.dot {
+.dot {
+  position: relative;
   flex: none;
-  width: 20px;
-  height: 20px;
+  width: 17px;
+  height: 17px;
   padding: 0;
   border: 2px solid var(--line-2);
   border-radius: 50%;
   cursor: pointer;
+  // The mark is small on purpose; the area that takes the click is not.
+  &::after {
+    content: '';
+    position: absolute;
+    inset: -5px -2px;
+  }
   &.none {
     background: linear-gradient(135deg, var(--bg) 44%, var(--muted) 45% 55%, var(--bg) 56%);
+  }
+  &.any {
+    background: conic-gradient(red, yellow, lime, cyan, blue, magenta, red);
+    input {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      opacity: 0;
+      cursor: pointer;
+    }
   }
   &.on {
     border-color: var(--text);
     box-shadow: 0 0 0 2px var(--copper);
   }
-}
-
-button.pill,
-button.shape {
-  border: 1px solid var(--line-2);
-  border-radius: 8px;
-  background: var(--bg-2);
-  color: var(--text-2);
-  font-family: var(--font-body);
-  font-size: var(--fs-sm);
-  cursor: pointer;
-  &.on {
-    border-color: var(--copper);
-    background: linear-gradient(180deg, #3a2416, #22150d);
-    color: var(--copper-2);
+  &:focus-visible,
+  &:has(:focus-visible) {
+    outline: 2px solid var(--copper-2);
+    outline-offset: 2px;
   }
 }
 
-button.pill {
-  padding: 4px 10px;
-}
-
-button.shape {
-  display: inline-grid;
-  place-items: center;
-  width: 28px;
-  height: 28px;
-  padding: 0;
+.shapes {
+  display: flex;
+  gap: 4px;
+  button {
+    flex: 1;
+    display: grid;
+    place-items: center;
+    height: 1.7rem;
+    padding: 0;
+    border: 1px solid var(--line-2);
+    border-radius: 6px;
+    background: rgba(0, 0, 0, 0.2);
+    color: var(--text-2);
+    cursor: pointer;
+    &.on {
+      border-color: var(--copper);
+      background: rgba(201, 138, 82, 0.25);
+      color: var(--copper-2);
+    }
+  }
 }
 
 .line {
@@ -227,75 +216,53 @@ button.shape {
   gap: var(--space-sm);
 }
 
-.value {
-  color: var(--copper-2);
-}
-
-.custom {
+.temp {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  font-size: var(--fs-xs);
   cursor: pointer;
-  padding-bottom: var(--space-sm);
-  border-bottom: 1px solid var(--line);
-  .picked {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--space-xs);
-  }
-  input {
-    width: 26px;
-    height: 26px;
-    padding: 0;
-    border: 1px solid var(--line-2);
-    border-radius: 6px;
-    background: transparent;
-    cursor: pointer;
+  input:focus-visible {
+    outline: 2px solid var(--copper-2);
+    outline-offset: 2px;
   }
 }
 
 .slide {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-xs);
+  display: grid;
+  grid-template-columns: 5rem minmax(0, 1fr) 2.8rem;
+  align-items: center;
+  gap: 10px;
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+  b {
+    color: var(--copper-2);
+    font-weight: 600;
+    text-align: right;
+  }
   input {
     width: 100%;
-    height: 8px;
-    margin: 6px 0;
+    height: 7px;
     border-radius: 999px;
     appearance: none;
-    background: linear-gradient(90deg, var(--copper-dim) var(--fill), var(--bg) var(--fill));
+    background: linear-gradient(90deg, var(--copper-dim) var(--fill), rgba(0, 0, 0, 0.4) var(--fill));
     cursor: pointer;
     &::-webkit-slider-thumb {
-      width: 18px;
-      height: 18px;
+      width: 16px;
+      height: 16px;
       border: 2px solid var(--copper);
       border-radius: 50%;
       appearance: none;
       background: var(--text);
+    }
+    &:focus-visible {
+      outline: 2px solid var(--copper-2);
+      outline-offset: 3px;
     }
     &:disabled {
       opacity: 0.4;
       cursor: default;
     }
   }
-}
-
-.label {
-  color: var(--muted);
-}
-
-.seg {
-  align-self: flex-start;
-}
-
-.temp {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-xs);
-  cursor: pointer;
-  input {
-    accent-color: var(--copper);
-  }
-}
-
-app-lootfilter-sound.box {
-  display: flex;
 }

@@ -154,7 +154,7 @@
               "desc": "Normal **ou** mágico → Raro com 4 modificadores aleatórios. Os modificadores que o item já tinha **não** são mantidos."
             },
             {
-              "cur": "Lesser Essence of Alacrity",
+              "cur": "Essence of Alacrity",
               "name": "Essências (Lesser, comum e Greater)",
               "desc": "Mágico → Raro com 1 modificador **garantido**, definido pela essência e pelo tipo de equipamento. Confira a descrição antes de usar."
             }

@@ -1,13 +1,17 @@
 'use strict';
 // Discord sign-in for Services in an app window: the app never sees the Discord password or token, only our own session token.
-const { BrowserWindow, session, shell } = require('electron');
+const fs = require('node:fs');
+const path = require('node:path');
+const { app, BrowserWindow, session } = require('electron');
+const { openExternalHttps } = require('../app/security.cjs');
 const shared = require('../app/shared.cjs');
 const { dlog } = require('../app/debug-log.cjs');
 const { tr } = require('../app/lang.cjs');
 const client = require('./services-client.cjs');
 const { ServiceError, makeVerifier, challengeOf, doneState, cleanClaim } = require('./services-model.cjs');
 
-const LOGIN_PARTITION = 'persist:guia-servicos-login';
+// In memory only: nothing of Discord's page is left on the computer.
+const LOGIN_PARTITION = 'guia-servicos-login';
 const BASE_HOST = new URL(client.BASE_URL).host;
 const LOGIN_HOSTS = [/(^|\.)discord\.com$/i, /(^|\.)discordapp\.com$/i];
 // The Worker only finishes a login in the window holding this cookie, so a start link sent to someone else is useless.
@@ -49,7 +53,7 @@ function setVerifierCookie(ses, verifier) {
 }
 
 function openOutside(url) {
-  if (/^https:/i.test(url)) void shell.openExternal(url);
+  openExternalHttps(url);
 }
 
 // → { token, user } after the player finishes on Discord; ServiceError('cancelled') when the window is closed first.
@@ -108,6 +112,7 @@ function login() {
           const claim = cleanClaim(reply);
           await client.setToken(claim.token);
           dlog('serviços login: entrou');
+          void ses.clearStorageData().catch(() => {});
           resolve(claim);
         })
         .catch(reject);
@@ -128,16 +133,25 @@ function login() {
   return loginDone;
 }
 
-async function logout() {
+// Only the server can take the ads down and end the session: without its answer the player stays signed in, to try again.
+// `anyway`: sign out on this computer whatever the server says.
+async function logout(anyway) {
   if (loginWin && !loginWin.isDestroyed()) loginWin.close();
   try {
     if (await client.getToken()) await client.call('POST', '/v1/logout', { auth: true });
   } catch (err) {
     dlog('serviços: saída sem resposta do servidor', { code: err?.code || '' });
+    if (err?.code !== 'login' && !anyway) throw new ServiceError('logout');
   }
   await client.clearToken();
   await loginSession().clearStorageData();
   dlog('serviços login: saiu');
 }
 
-Object.assign(exports, { login, logout, isLoginContents });
+// Up to version 0.12 the login page kept its data in the app's folder.
+function forgetOldLoginData() {
+  const dir = path.join(app.getPath('userData'), 'Partitions', 'guia-servicos-login');
+  void fs.promises.rm(dir, { recursive: true, force: true }).catch(() => {});
+}
+
+Object.assign(exports, { login, logout, isLoginContents, forgetOldLoginData });

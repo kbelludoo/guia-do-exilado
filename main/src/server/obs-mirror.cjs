@@ -9,6 +9,7 @@ const shared = require('../app/shared.cjs');
 const { DRAG_MS, RENDERER_DIR, DEV_URL } = require('../app/constants.cjs');
 const { dlog } = require('../app/debug-log.cjs');
 const overlays = require('../windowing/overlays.cjs');
+const { gameBounds } = require('../windowing/game-place.cjs');
 const widgets = require('../windowing/widgets.cjs');
 
 const TICK_MS = 200;
@@ -87,6 +88,8 @@ function solidBackground(win) {
 // HUD, timer and notes show whenever on; other windows only while on screen. Focus is checked apart (focusAllows).
 function obsPlace(win) {
   if (!win || win.isDestroyed() || !isAppPage(win)) return null;
+  // Trade requests show buyers' names and prices: never on stream.
+  if (win === shared.treqWin) return null;
   const kind = widgetKind(win);
   if (win === shared.hudWin) {
     if (!hudWanted()) return null;
@@ -132,7 +135,7 @@ function obsPushWindow(win) {
   const now = Date.now();
   if (now - st.pushAt < DRAG_MS) return;
   st.pushAt = now;
-  sendLayer(st, place, st.z, screen.getPrimaryDisplay().bounds);
+  sendLayer(st, place, st.z, originOf(place));
 }
 
 function hook(win) {
@@ -245,10 +248,26 @@ function layerOrder(wins) {
   });
 }
 
+// The monitor the game was last seen on: its size is the one of the picture.
+let gameScreen = null;
+
+function obsScreen() {
+  const game = gameBounds();
+  if (game) gameScreen = screen.getDisplayMatching(game).bounds;
+  return gameScreen || screen.getPrimaryDisplay().bounds;
+}
+
+// A window left on the main monitor while the game is on another one is still drawn where it is on its own.
+function originOf(place) {
+  const main = screen.getPrimaryDisplay().bounds;
+  const own = screen.getDisplayMatching(place.bounds).bounds;
+  return own.x === main.x && own.y === main.y ? main : gameScreen || main;
+}
+
 function obsMirrorTick() {
   if (!shared.obs?.running) return;
   try {
-    const d = screen.getPrimaryDisplay().bounds;
+    const d = obsScreen();
     const connected = shared.obs.hasClients;
     if (connected) shared.obs.setScreen(d.width, d.height);
     const wins = BrowserWindow.getAllWindows().filter((w) => !w.isDestroyed() && isAppPage(w));
@@ -266,7 +285,7 @@ function obsMirrorTick() {
         st.sent = '';
         return;
       }
-      if (connected) sendLayer(st, place, order[i], d);
+      if (connected) sendLayer(st, place, order[i], originOf(place));
     });
     for (const [id, st] of recs) {
       if (seen.has(id)) continue;

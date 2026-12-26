@@ -1,0 +1,154 @@
+.backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  background: rgba(0, 0, 0, 0.5);
+}
+
+.panel {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  z-index: 91;
+  transform: translate(-50%, -50%);
+  width: min(36rem, calc(100% - 2 * var(--page-x)));
+  max-height: calc(100% - 4rem);
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 18px 20px;
+  background: var(--panel);
+}
+
+.p-title {
+  margin: 0;
+  font-family: var(--font-body);
+  font-size: var(--fs-lg);
+  font-weight: 600;
+  color: var(--title);
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+}
+
+.field textarea {
+  font-family: ui-monospace, Consolas, monospace;
+  resize: vertical;
+}
+
+.var-counts {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.p-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.fchips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.fchip {
+  padding: 5px 13px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--bg-2);
+  color: var(--text-2);
+  font-family: var(--font-body);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.fchip:hover {
+  color: var(--text);
+  border-color: var(--line-2);
+}
+
+.fchip.on {
+  border-color: var(--copper-dim);
+  background: rgba(201, 138, 82, 0.18);
+  color: #fff3e2;
+}
+
+.order {
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.order li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 2.2rem;
+  padding: 0 4px 0 8px;
+  border-radius: 8px;
+  color: var(--text);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  cursor: grab;
+}
+
+.order li:hover {
+  background: rgba(255, 255, 255, 0.045);
+}
+
+.order .drag {
+  opacity: 0.5;
+}
+
+.order .out {
+  color: var(--muted);
+}
+
+.order em {
+  flex: none;
+  width: 1.2rem;
+  font-style: normal;
+  color: var(--copper-2);
+}
+
+.order .nm {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.order button {
+  flex: none;
+  width: 1.75rem;
+  height: 1.75rem;
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--copper-2);
+  font-size: var(--fs-xs);
+  cursor: pointer;
+}
+
+.order button:hover:not(:disabled) {
+  background: rgba(255, 240, 220, 0.08);
+  color: var(--text);
+}
+
+.order button:disabled {
+  opacity: 0.25;
+  cursor: default;
+}

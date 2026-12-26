@@ -3,10 +3,10 @@
 } @else if (!layouts()) {
   <p class="msg">{{ 'zl.none' | t }}</p>
 } @else {
-  @if (pickable()) {
+  @if (large() && pickable()) {
     <p class="hint">{{ 'zl.pick' | t }}</p>
   }
-  <div class="tiles" [class.single]="single()" [class.big]="large()" [style.grid-template-columns]="gridColumns()">
+  <div class="tiles" [class.single]="single()" [style.--cols]="columns()">
     @for (t of tiles(); track t.id) {
       <figure class="tile">
         <button class="draw" [class.static]="!t.clickable" [attr.aria-label]="t.caption | t: { n: t.captionN }" (click)="pick(t)">
@@ -17,10 +17,10 @@
             >
           }
         </button>
-        <figcaption>
-          <span class="num">{{ t.caption | t: { n: t.captionN } }}</span>
+        <figcaption [class.low]="t.numberLow">
+          <span class="num">{{ caption(t) }}</span>
           @if (t.canTurn) {
-            <button class="mini" [title]="'zl.rotate' | t" [attr.aria-label]="'zl.rotate' | t" (click)="turn(t, $event, 'rotate')"><app-icon name="reset" [size]="14" [stroke]="2" /></button>
+            <button class="mini" [title]="'zl.rotate' | t" [attr.aria-label]="'zl.rotate' | t" (click)="turn(t, $event, 'rotate')"><app-icon name="rotate" [size]="14" [stroke]="2" /></button>
             <button class="mini" [title]="'zl.flip' | t" [attr.aria-label]="'zl.flip' | t" (click)="turn(t, $event, 'flip')"><app-icon name="swap" [size]="14" [stroke]="2" /></button>
             @if (t.turned) {
               <button class="mini" [title]="'zl.restore' | t" [attr.aria-label]="'zl.restore' | t" (click)="turn(t, $event, 'restore')"><app-icon name="undo" [size]="14" [stroke]="2" /></button>

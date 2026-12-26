@@ -91,6 +91,17 @@ export function groupListings(rows: ListingRow[]): ListingRow[] {
   return out;
 }
 
+const MIN_DIV_SHOWN = 0.001;
+
+// Price in divine for the exchange table: cheap items keep two digits instead of turning into zero.
+export function divText(div: number | null, lang: string): string {
+  if (!div) return '—';
+  const locale = lang === 'en' ? 'en-US' : 'pt-BR';
+  if (div < MIN_DIV_SHOWN) return '<' + MIN_DIV_SHOWN.toLocaleString(locale);
+  if (div < 0.1) return div.toLocaleString(locale, { maximumSignificantDigits: 2 });
+  return div.toLocaleString(locale, { maximumFractionDigits: div >= 100 ? 0 : div >= 10 ? 1 : 2 });
+}
+
 export const PAGE_SIZE = 10;
 const MIN_GROUPED = 10;
 const MIN_NOT_GROUPED = 7;

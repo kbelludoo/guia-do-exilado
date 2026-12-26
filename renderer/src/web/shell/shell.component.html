@@ -13,6 +13,13 @@
   </div>
 
   <div class="tools">
+    @if (vouches.due().length; as n) {
+      <button type="button" class="rate" (click)="vouches.toggle()" [attr.aria-expanded]="vouches.shown().length > 0">
+        <app-icon name="star" [size]="15" />
+        {{ 'svc.vouch.btn' | t }}
+        <b>{{ n }}</b>
+      </button>
+    }
     @if (problem()) {
       <button type="button" class="tool alert" (click)="openProblem()" [title]="problem()! | t" [attr.aria-label]="problem()! | t">!</button>
     }
@@ -23,7 +30,7 @@
   </div>
 </header>
 
-<aside class="side" [class.mini]="mini()" [class.auto]="autoMini()" [attr.aria-label]="'nav.groups' | t">
+<aside class="side" [class.mini]="mini()" [class.auto]="autoMini()" (click)="releaseFocus($event)" [attr.aria-label]="'nav.groups' | t">
   <nav class="side-nav" [attr.aria-label]="'nav.groups' | t" appSlideInd=".side-item.active" slideAxis="y">
     @for (g of groups; track g.id) {
       <div class="cap" role="presentation"><span class="cap-t">{{ g.label | t }}</span></div>
@@ -33,6 +40,9 @@
             <a class="fi" [class]="l.tone" [routerLink]="l.path" [queryParams]="l.tab ? { tab: l.tab } : null" [class.active]="isActive(l)" [attr.aria-current]="isActive(l) ? 'page' : null" [title]="mini() ? (l.label | t) : null">
               <span class="tile"><app-icon [name]="l.icon" [size]="17" [stroke]="1.8" /></span>
               <span class="lab">{{ l.label | t }}</span>
+              @if (l.path === SERVICES && vouches.due().length) {
+                <span class="badge" [title]="'svc.remind.badge' | t">{{ vouches.due().length }}</span>
+              }
               @if (l.path === CASTLES && castlesAttacked()) {
                 <span class="badge" aria-hidden="true">{{ castlesAttacked() }}</span>
                 <span class="dot" [title]="'nav.castlesAttacked' | t" [attr.aria-label]="('nav.castlesAttacked' | t) + ' (' + castlesAttacked() + ')'"></span>
@@ -66,12 +76,12 @@
 
 <footer class="statusbar">
   <div class="st-item" [title]="log.file() || ''">
-    <span class="dot" [class.on]="log.status() === 'ok'" [class.bad]="log.status() === 'not-found' || log.status() === 'error'"></span>
-    @switch (log.status()) {
+    <span class="dot" [class.on]="log.shownStatus() === 'ok'" [class.bad]="log.shownStatus() === 'not-found' || log.shownStatus() === 'error'"></span>
+    @switch (log.shownStatus()) {
       @case ('ok') { {{ 'log.watching' | t }} }
       @case ('not-found') { {{ 'log.notFound' | t }} }
       @case ('error') { {{ 'log.error' | t }} }
-      @default { {{ 'log.status' | t }}… }
+      @default { {{ 'log.waiting' | t }} }
     }
   </div>
   @if (log.level()) {
@@ -80,14 +90,20 @@
       <span class="muted">{{ log.className() }} · {{ 'level.char' | t }} {{ log.level() }}</span>
     </div>
   }
-  <div class="st-item">
-    <app-icon name="timer" [size]="15" />
-    <span class="val">{{ timer.totalLabel() }}</span>
-    <span class="muted">{{ 'timer.' + timer.status() | t }}</span>
-    @if (timer.status() === 'paused') {
-      <span class="muted reason">({{ timerReason() }})</span>
-    }
-  </div>
+  @if (timer.status() !== 'idle') {
+    <div class="st-item">
+      <app-icon name="timer" [size]="16" />
+      <span class="val">{{ timer.totalLabel() }}</span>
+      @if (timer.status() === 'running') {
+        <span class="muted">{{ 'timer.act' | t }} {{ timer.currentAct() }}</span>
+      } @else {
+        <span class="muted">{{ 'timer.' + timer.status() | t }}</span>
+      }
+      @if (timer.status() === 'paused') {
+        <span class="muted reason">({{ timerReason() }})</span>
+      }
+    </div>
+  }
 
   @if (updates.status(); as up) {
     @if (up.state === 'available' || up.state === 'downloading' || up.state === 'installing' || (up.state === 'error' && up.latest)) {
@@ -103,7 +119,7 @@
           }
           @default {
             @if (up.kind !== 'dev') {
-              <button class="link" (click)="updates.install()">{{ 'update.install' | t }}</button>
+              <button class="link renew" (click)="updates.install()"><app-icon name="reset" [size]="14" /> {{ 'update.install' | t }}</button>
             }
             <button class="link muted" (click)="openRelease(up.url)">{{ 'update.notes' | t }}</button>
           }
@@ -116,4 +132,6 @@
   <app-channel-badge />
 </footer>
 
+<app-vouch-reminders />
 <app-intro />
+<app-session-recap />

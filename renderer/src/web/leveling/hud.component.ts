@@ -6,12 +6,13 @@ import { IconComponent } from '../ui/icon.component';
 import { GuideTextComponent, RewardLineComponent } from '../ui/guide-text.component';
 import { HudBarComponent, type HudCommand } from './hud-bar.component';
 import { HudBonusComponent } from './hud-bonus.component';
-import { hudKindIcon, hudTitleParts } from './hud-text';
+import { HudMedalComponent } from './hud-medal.component';
+import { hudTitleParts } from './hud-text';
 
-// Click-through HUD: only the buttons and the drag handle capture the mouse. Stateless: shows the main window's snapshot.
+// Click-through HUD: only the buttons and the medal (drag handle) capture the mouse. Stateless: shows the main window's snapshot.
 @Component({
   selector: 'app-hud',
-  imports: [TPipe, IconComponent, RewardLineComponent, GuideTextComponent, HudBarComponent, HudBonusComponent],
+  imports: [TPipe, IconComponent, RewardLineComponent, GuideTextComponent, HudBarComponent, HudBonusComponent, HudMedalComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './hud.component.html',
   styleUrl: './hud.component.scss',
@@ -44,7 +45,7 @@ export class HudComponent implements AfterViewInit, OnDestroy {
   private scheduleRects(): void {
     cancelAnimationFrame(this.rectsRaf);
     this.rectsRaf = requestAnimationFrame(() => {
-      const els = (this.host.nativeElement as HTMLElement).querySelectorAll('.grip, .hclose, .chev, button.route');
+      const els = (this.host.nativeElement as HTMLElement).querySelectorAll('app-hud-medal, .hclose, .chev, .route');
       const rects = Array.from(els).map((e) => {
         const r = e.getBoundingClientRect();
         return { x: r.left, y: r.top, w: r.width, h: r.height };
@@ -65,18 +66,17 @@ export class HudComponent implements AfterViewInit, OnDestroy {
 
   protected dragStart(ev: PointerEvent): void {
     if (ev.button !== 0) return;
-    (ev.target as HTMLElement).setPointerCapture(ev.pointerId);
+    (ev.currentTarget as HTMLElement).setPointerCapture(ev.pointerId);
     this.dragging.set(true);
     bridge.hud.dragStart();
   }
 
   protected dragEnd(ev: PointerEvent): void {
     if (!this.dragging()) return;
-    (ev.target as HTMLElement).releasePointerCapture?.(ev.pointerId);
+    (ev.currentTarget as HTMLElement).releasePointerCapture?.(ev.pointerId);
     this.dragging.set(false);
     bridge.hud.dragEnd();
   }
 
   protected readonly titleParts = hudTitleParts;
-  protected readonly kindIcon = hudKindIcon;
 }

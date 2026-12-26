@@ -4,14 +4,10 @@ const { clipboard, ipcMain } = require('electron');
 const shared = require('../app/shared.cjs');
 const { dlog } = require('../app/debug-log.cjs');
 const { foregroundInfo, focusGameWindow, sendCtrlTap } = require('../app/win32.cjs');
-const { EMOTIONS } = require('../app/item-route.cjs');
 const chat = require('../shortcuts/chat.cjs');
-const clipboardWatch = require('../shortcuts/clipboard-watch.cjs');
 const mainWindow = require('../windowing/main-window.cjs');
-const overlays = require('../windowing/overlays.cjs');
 
-// Same limits as web/anoints/anoint-logic.ts.
-const MAX_COUNT = 99999;
+// Same limit as web/anoints/anoint-logic.ts.
 const SEARCH_MAX = 250;
 // Same waits as the F6 menu (tested in game).
 const PASTE_WAIT_BEFORE_FIND = 15;
@@ -22,41 +18,11 @@ const FOCUS_WAIT_MS = 1500;
 const FOCUS_POLL_MS = 50;
 /** A double click does not paste twice. */
 const CLICK_GAP_MS = 800;
-/** A settings save built before the omnikey count reached the UI must not put the old stock back (see staleStock). */
-const STALE_STOCK_MS = 2000;
 
 let lastSearchAt = 0;
 let searching = false;
-let stockChange = null;
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-
-// Returns false so the item popup still shows the emotion.
-function takeEmotionStack(_text, parsed) {
-  if (!parsed || parsed.ancient || !EMOTIONS.includes(parsed.emotion)) return false;
-  if (!(Number(parsed.max) > 0)) return false;
-  const count = Math.max(0, Math.min(MAX_COUNT, Math.floor(Number(parsed.count) || 0)));
-  const prev = shared.config?.anoints || {};
-  if (prev.stock?.[parsed.emotion] === count) return false;
-  const stock = { ...(prev.stock || {}), [parsed.emotion]: count };
-  stockChange = { before: prev.stock, after: stock, at: Date.now() };
-  shared.config = { ...shared.config, anoints: { ...prev, stock } };
-  shared.configStore.write(shared.config);
-  overlays.broadcastConfig();
-  dlog('unções: estoque pela omnikey', { emocao: parsed.emotion, qtd: count });
-  return false;
-}
-
-function emotionRouteEnabled() {
-  return shared.config?.itemInfo?.enabled !== false;
-}
-
-function staleStock(nextStock) {
-  const c = stockChange;
-  if (!c || Date.now() - c.at > STALE_STOCK_MS) return false;
-  if (shared.config?.anoints?.stock !== c.after) return false;
-  return JSON.stringify(nextStock ?? {}) === JSON.stringify(c.before ?? {});
-}
 
 async function bringGame() {
   if (foregroundInfo().poeFocused) return true;
@@ -121,7 +87,6 @@ function lostGame() {
 
 function registerAnointsIpc() {
   ipcMain.handle('anoints:search', (_e, text) => searchInGame(text));
-  clipboardWatch.registerItemRoute('emotion', takeEmotionStack, emotionRouteEnabled);
 }
 
-Object.assign(exports, { registerAnointsIpc, searchInGame, staleStock, bringGame });
+Object.assign(exports, { registerAnointsIpc, searchInGame, bringGame });

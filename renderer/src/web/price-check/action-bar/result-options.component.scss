@@ -50,8 +50,9 @@
 
 .drow {
   display: flex;
-  gap: 3px;
-  margin: 4px 0;
+  flex: none;
+  gap: 5px;
+  margin: 0 0 5px;
 }
 
 // All four on one line; a long choice is cut and shown whole in its list.
@@ -69,12 +70,12 @@
 
 .drow .dd-b {
   width: 100%;
-  min-height: 28px;
+  min-height: 27px;
   display: flex;
   justify-content: space-between;
   align-items: center;
   gap: 2px;
-  padding: 3px 4px;
+  padding: 2px 7px;
   border-radius: 6px;
   font-size: 12px;
   white-space: nowrap;

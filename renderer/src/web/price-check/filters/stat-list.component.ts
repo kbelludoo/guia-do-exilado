@@ -7,6 +7,7 @@ import { PriceCheckState } from '../price-check.state';
 import { PriceService } from '../trade/price.service';
 import type { StatFilter } from './interfaces';
 import { NumFieldComponent } from './num-field.component';
+import { MOD_KIND_ITEM, numberParts, tierTone } from '../../ui/mod-row';
 
 @Component({
   selector: 'app-stat-list',
@@ -26,7 +27,6 @@ export class StatListComponent {
     const all = this.state.plan()?.stats ?? [];
     return this.state.showHidden() ? all : all.filter((s) => !s.hidden);
   });
-  protected readonly hiddenCount = computed(() => (this.state.plan()?.stats ?? []).filter((s) => s.hidden).length);
 
   // Row whose cut text is shown whole over the row (only when it does not fit).
   protected readonly fullAt = signal(-1);
@@ -56,11 +56,21 @@ export class StatListComponent {
     this.state.touch();
   }
 
+  // Plain mods and properties need no mark; a checked fractured, crafted or desecrated mod already has its box.
+  protected showsKind(s: StatFilter): boolean {
+    const kind = s.origin ?? s.tag;
+    return kind !== 'explicit' && kind !== 'property' && !(s.alt && s.enabled);
+  }
+
+  // Written only for the kinds that have neither an item icon nor the box.
+  protected kindLabel(s: StatFilter): string {
+    return s.alt || s.origin === 'corrupted' || ['property', 'explicit', 'pseudo', 'rune'].includes(s.tag) ? '' : 'price.tag.' + s.tag;
+  }
+
   // '' = uses the symbol.
   protected statIcon(s: StatFilter): string {
     const o = s.origin ?? s.tag;
-    const name = o === 'corrupted' ? 'Vaal Orb' : o === 'fractured' ? 'Fracturing Orb' : o === 'desecrated' ? 'Preserved Rib' : o === 'crafted' ? 'Essence of Abrasion' : o === 'rune' ? 'Desert Rune' : '';
-    return name ? this.icons.get(name) : '';
+    return MOD_KIND_ITEM[o] ? this.icons.get(MOD_KIND_ITEM[o]) : '';
   }
 
   protected statGlyph(s: StatFilter): string {
@@ -68,12 +78,8 @@ export class StatListComponent {
     return o === 'pseudo' ? 'Σ' : o === 'implicit' ? '◆' : o === 'enchant' ? '✦' : o === 'property' ? '▣' : o === 'sanctum' ? '✧' : '•';
   }
 
-  protected segs(text: string): { t: string; b: boolean }[] {
-    return text
-      .split(/([+-]?\d+(?:[.,]\d+)?%?)/)
-      .filter((t) => t !== '')
-      .map((t) => ({ t, b: /^[+-]?\d/.test(t) }));
-  }
+  protected readonly numberParts = numberParts;
+  protected readonly tierTone = tierTone;
 
   protected oilsOf(s: StatFilter): { oils: { name: string; icon: string }[]; div: number | null } | null {
     const a = this.state.anoints();

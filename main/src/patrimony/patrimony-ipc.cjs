@@ -38,12 +38,12 @@ function loadSaved() {
 
 // Another account's reading is never shown as this one's: the screen asks for an Update instead.
 function current() {
-  return saved && saved.account === account() ? saved : null;
+  return saved?.account && saved.account === account() ? saved : null;
 }
 
 function state() {
   const mine = current();
-  return { account: account(), league: String(shared.config?.price?.league || '').trim() || mine?.league || '', reading: !!reading, progress, saved: mine, readyAt: readyAt(saved?.lockAt || 0) };
+  return { account: account(), league: String(shared.config?.price?.league || '').trim() || mine?.league || '', reading: !!reading, progress, saved: mine, noTabs: !!saved?.noTabs && saved.noTabs === account(), readyAt: readyAt(saved?.lockAt || 0) };
 }
 
 function sendProgress(p) {

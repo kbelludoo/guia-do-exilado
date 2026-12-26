@@ -1,0 +1,174 @@
+{
+  "_source": "Árvore 1_0 do Path of Building 2 (classes e ascendências) e nomes em português do poe2db.tw/pt/.",
+  "generated": "2026-12-20",
+  "classes": [
+    {
+      "en": "Witch",
+      "pt": "Bruxa",
+      "ascendancies": [
+        {
+          "en": "Infernalist",
+          "pt": "Infernalista"
+        },
+        {
+          "en": "Blood Mage",
+          "pt": "Maga Sangrenta"
+        },
+        {
+          "en": "Lich",
+          "pt": "Lich"
+        },
+        {
+          "en": "Abyssal Lich",
+          "pt": "Lich Abissal"
+        }
+      ]
+    },
+    {
+      "en": "Ranger",
+      "pt": "Patrulheira",
+      "ascendancies": [
+        {
+          "en": "Deadeye",
+          "pt": "Atiradora"
+        },
+        {
+          "en": "Pathfinder",
+          "pt": "Desbravadora"
+        }
+      ]
+    },
+    {
+      "en": "Duelist",
+      "pt": "Duelista",
+      "ascendancies": [
+        {
+          "en": "Master at Arms",
+          "pt": "Mestre de Armas"
+        },
+        {
+          "en": "Knight",
+          "pt": "Cavaleiro"
+        }
+      ]
+    },
+    {
+      "en": "Shadow",
+      "pt": "Sombra",
+      "ascendancies": [
+        {
+          "en": "Assassin",
+          "pt": "Assassino"
+        },
+        {
+          "en": "Infiltrator",
+          "pt": "Infiltrador"
+        }
+      ]
+    },
+    {
+      "en": "Warrior",
+      "pt": "Guerreiro",
+      "ascendancies": [
+        {
+          "en": "Titan",
+          "pt": "Titã"
+        },
+        {
+          "en": "Warbringer",
+          "pt": "Arauto da Guerra"
+        },
+        {
+          "en": "Smith of Kitava",
+          "pt": "Ferreiro de Kitava"
+        }
+      ]
+    },
+    {
+      "en": "Sorceress",
+      "pt": "Feiticeira",
+      "ascendancies": [
+        {
+          "en": "Stormweaver",
+          "pt": "Tempesta"
+        },
+        {
+          "en": "Chronomancer",
+          "pt": "Cronomante"
+        },
+        {
+          "en": "Disciple of Varashta",
+          "pt": "Discípula de Varashta"
+        }
+      ]
+    },
+    {
+      "en": "Huntress",
+      "pt": "Caçadora",
+      "ascendancies": [
+        {
+          "en": "Amazon",
+          "pt": "Amazona"
+        },
+        {
+          "en": "Spirit Walker",
+          "pt": "Andarilha Espiritual"
+        },
+        {
+          "en": "Ritualist",
+          "pt": "Ritualista"
+        }
+      ]
+    },
+    {
+      "en": "Mercenary",
+      "pt": "Mercenário",
+      "ascendancies": [
+        {
+          "en": "Tactician",
+          "pt": "Estrategista"
+        },
+        {
+          "en": "Witchhunter",
+          "pt": "Caçador de Bruxas"
+        },
+        {
+          "en": "Gemling Legionnaire",
+          "pt": "Legionário Gemante"
+        }
+      ]
+    },
+    {
+      "en": "Monk",
+      "pt": "Monge",
+      "ascendancies": [
+        {
+          "en": "Martial Artist",
+          "pt": "Artista Marcial"
+        },
+        {
+          "en": "Invoker",
+          "pt": "Invocador"
+        },
+        {
+          "en": "Acolyte of Chayula",
+          "pt": "Acólito de Chayula"
+        }
+      ]
+    },
+    {
+      "en": "Druid",
+      "pt": "Druida",
+      "ascendancies": [
+        {
+          "en": "Oracle",
+          "pt": "Oráculo"
+        },
+        {
+          "en": "Shaman",
+          "pt": "Xamã"
+        }
+      ]
+    }
+  ]
+}

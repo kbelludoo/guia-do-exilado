@@ -1,5 +1,4 @@
-import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/core';
-import { FormsModule } from '@angular/forms';
+import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { TPipe } from '../i18n/i18n';
 import { IconComponent } from '../ui/icon.component';
 import { GROUP_ICON } from './regex';
@@ -9,24 +8,33 @@ import { VENDOR_GROUPS, VendorGroup, optionAllowed } from './vendor-regex';
 @Component({
   selector: 'app-regex-vendor-mods',
   host: { style: 'display: contents' },
-  imports: [TPipe, IconComponent, FormsModule],
+  imports: [TPipe, IconComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './regex-vendor-mods.component.html',
-  styleUrl: './regex-common.scss',
+  styleUrls: ['./regex-picks.scss', './regex-vendor-mods.component.scss'],
 })
 export class RegexVendorModsComponent {
   protected readonly state = inject(RegexState);
   protected readonly moveOptions = [0, 10, 15, 20, 25, 30];
   protected readonly icon = GROUP_ICON;
 
+  protected readonly onlyMarked = signal(false);
+  protected readonly markedCount = computed(() => {
+    const cls = this.state.classes();
+    const mods = VENDOR_GROUPS.filter((g) => g.id !== 'rarity').flatMap((g) => g.options.filter((o) => optionAllowed(cls, g.id, o.id) && this.state.isOn(g.id, o.id)));
+    return mods.length + (this.state.moveSpeed() ? 1 : 0);
+  });
+
+  // Rarity stays in the search panel.
   protected readonly modsFiltered = computed(() => {
     const q = this.state.modQuery().trim().toLowerCase();
-    const groups = ['damage', 'defmods', 'res', 'speed', 'skills', 'attr', 'other', 'rarity', 'defence', 'props']
+    const groups = ['damage', 'defmods', 'res', 'speed', 'skills', 'attr', 'other', 'defence', 'props']
       .map((id) => VENDOR_GROUPS.find((g) => g.id === id))
       .filter((g): g is VendorGroup => !!g);
     const cls = this.state.classes();
+    const only = this.onlyMarked();
     return groups
-      .map((g) => ({ ...g, options: g.options.filter((o) => optionAllowed(cls, g.id, o.id) && (!q || o.en.toLowerCase().includes(q) || o.pt.toLowerCase().includes(q))) }))
+      .map((g) => ({ ...g, options: g.options.filter((o) => optionAllowed(cls, g.id, o.id) && (!only || this.state.isOn(g.id, o.id)) && (!q || o.en.toLowerCase().includes(q) || o.pt.toLowerCase().includes(q))) }))
       .filter((g) => g.options.length);
   });
 
@@ -65,9 +73,4 @@ export class RegexVendorModsComponent {
   }
 
   protected readonly moveHot = computed(() => this.ctx().has('move'));
-
-  protected num(v: string, max = 99): number {
-    const n = Math.floor(Number(v) || 0);
-    return Math.max(0, Math.min(max, n));
-  }
 }

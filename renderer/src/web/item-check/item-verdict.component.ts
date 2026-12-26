@@ -1,27 +1,16 @@
 import { ChangeDetectionStrategy, Component, Input, computed, inject } from '@angular/core';
+import { NgTemplateOutlet } from '@angular/common';
 import type { MapInfo } from '../../parser/map-parser';
 import { ConfigService } from '../background/config.service';
 import { DataService } from '../background/data.service';
 import { IconsService } from '../background/icons.service';
 import { I18n, TPipe } from '../i18n/i18n';
-import { skullsOf } from '../map-check/map-info.service';
-import { IconComponent } from '../ui/icon.component';
+import { ItemHeadComponent } from './item-head.component';
 import { ItemInfoState } from './item-info.state';
 import { ItemMapModsComponent } from './item-map-mods.component';
+import { modLabel } from './item-text';
 
-// The first four found are used.
-const STAT_TILES: [prop: string, term: string][] = [
-  ['Item Quantity', 'stat.quantity'],
-  ['Item Rarity', 'stat.rarity'],
-  ['Waystone Drop Chance', 'stat.waystones'],
-  ['Monster Effectiveness', 'stat.effect'],
-  ['Monster Rarity', 'stat.rares'],
-  ['Monster Pack Size', 'stat.pack'],
-  ['Pack Size', 'stat.pack'],
-];
-const MAX_TILES = 4;
-// Segment 1 is always lit for listed mods, so 3 skulls fill all 4.
-const METER_SLOTS = [1, 2, 3, 4];
+const MIN_TILE_COLS = 4;
 
 const STATE_CHIPS: { key: 'corrupted' | 'sanctified'; icon: string }[] = [
   { key: 'corrupted', icon: 'Vaal Orb' },
@@ -31,7 +20,7 @@ const STATE_CHIPS: { key: 'corrupted' | 'sanctified'; icon: string }[] = [
 @Component({
   selector: 'app-item-verdict',
   host: { style: 'display: contents' },
-  imports: [TPipe, IconComponent, ItemMapModsComponent],
+  imports: [NgTemplateOutlet, TPipe, ItemHeadComponent, ItemMapModsComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './item-verdict.component.html',
   styleUrls: ['./shared.scss', './item-verdict.component.scss'],
@@ -44,11 +33,20 @@ export class ItemVerdictComponent {
   protected readonly state = inject(ItemInfoState);
   @Input({ required: true }) mp!: MapInfo;
 
-  protected readonly meterSlots = METER_SLOTS;
+  protected readonly modLabel = modLabel;
 
-  constructor() {
-    void this.icons.load();
+  protected plural(key: string, n: number): string {
+    return n === 1 ? key + '.one' : key;
   }
+
+  // One line under the verdict: what makes it so.
+  protected readonly why = computed(() => {
+    const v = this.state.verdict();
+    if (v.key.length) return this.i18n.t(this.plural('map.v.why', v.key.length), { n: v.key.length });
+    if (v.kind === 'unid') return this.i18n.t('map.v.whyUnid');
+    if (v.hiddenAvoid) return '';
+    return this.i18n.t(v.missing.length ? 'map.v.whyMiss' : 'map.v.whyNone');
+  });
 
   protected wayName(): string {
     return this.data.gameName('Waystone', 'items');
@@ -64,23 +62,10 @@ export class ItemVerdictComponent {
     }));
   });
 
-  protected readonly stats = computed(() => {
-    const mp = this.state.mapInfo();
-    if (!mp) return [];
-    const seen = new Set<string>();
-    const out: { label: string; value: string; ok?: boolean }[] = [];
-    for (const [prop, term] of STAT_TILES) {
-      const s = mp.summary.find((x) => x.prop === prop);
-      if (!s || seen.has(term) || out.length >= MAX_TILES) continue;
-      seen.add(term);
-      out.push({ label: this.data.term(term), value: s.value, ok: s.ok });
-    }
-    return out;
-  });
+  protected readonly stats = computed(() => this.state.tiles().map((x) => ({ label: this.data.term(x.term), value: x.value, ok: x.ok })));
 
-  protected skulls(rank: number): number {
-    return skullsOf(rank);
-  }
+  // Four columns as before; more only when starred properties need them.
+  protected readonly statCols = computed(() => `repeat(${Math.max(MIN_TILE_COLS, this.stats().length)}, minmax(0, 1fr))`);
 
   protected stars(n: number): string {
     return '★'.repeat(Math.max(0, Math.min(3, n)));

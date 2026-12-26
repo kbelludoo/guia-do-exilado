@@ -96,11 +96,16 @@ export function isEe2Category(itemClass: string, expected: string): boolean {
   return EE2_CATEGORY[cls] === expected;
 }
 
+// A crossbow base that only fires grenades: it is worth another price, so it is never mixed with the other crossbows.
+export const CANNON_BASE = 'Trarthan Cannon';
+
 const AUG_CATEGORY: Record<string, string> = {
   Staves: 'Staff',
   Quarterstaves: 'Warstaff',
   Foci: 'Focus',
   'Body Armours': 'Body Armour',
+  Gloves: 'Gloves',
+  Boots: 'Boots',
   'Tower Shields': 'Shield',
   'Crest Shields': 'Shield',
   Targes: 'Shield',

@@ -1,17 +1,13 @@
 import { Injectable, signal } from '@angular/core';
 import { bridge } from './bridge';
-import type { AppConfig, SavedString } from './models';
-import { osLang, seedName, translateDefaults, vendorCategory } from './default-names';
+import type { AppConfig } from './models';
+import { osLang, seedName, seedTexts, seedsInGame, translateDefaults, vendorCategory } from './default-names';
+import { refreshSavedSearches } from '../stash-search/vendor-regex-recover';
 
-const SEED_STRINGS: SavedString[] = [
-  { id: 'seed-ms', name: 'Botas com velocidade de movimento', category: 'Vendedor', variants: ['"movement speed"'] },
-  { id: 'seed-res', name: 'Resistências elementais', category: 'Vendedor', variants: ['"to (fire|cold|lightning) res"', '"all elemental res"'] },
-  { id: 'seed-life', name: 'Vida máxima', category: 'Vendedor', variants: ['"to maximum life"'] },
-  { id: 'seed-lvl', name: '+ nível de gemas', category: 'Vendedor', variants: ['"level of all"'] },
-];
+const SEED_IDS = ['seed-ms', 'seed-res', 'seed-life', 'seed-lvl'];
 
 /** Config format version; goes up when a default changes and needs migration. */
-const CONFIG_VERSION = 22;
+const CONFIG_VERSION = 23;
 
 export const APP_SCALE_DEFAULT = 1;
 
@@ -20,12 +16,12 @@ const DEFAULT_CONFIG: AppConfig = {
   log: { file: null, character: '' },
   guide: { style: 'complete', autoAdvance: true },
   timer: { enabled: true, autoStart: true },
-  hud: { enabled: true, locked: true, onlyWithGame: true, opacity: 0.94, showTimers: true, hideOutsideCampaign: true, scale: 1, sizes: { hud: 1, alarm: 1, note: 1, price: 1, compare: 1, layouts: 1, gems: 1, tree: 1, stash: 1, runes: 1, follow: 1, notice: 1, live: 1, castles: 1 }, layout: 'panel' },
-  hotkeys: { prev: '', next: '', pause: '', toggleHud: 'Alt+H', guideHold: 'Escape', openGuide: '', omnikey: 'Capslock', hideout: 'F5', macroMenu: 'F3', regexMenu: 'F6', priceCheck: 'Ctrl+D', priceLocked: 'Ctrl+Alt+D', pobCompare: 'Ctrl+Shift+C', zoneLayouts: 'Alt+L', passiveTree: 'Alt+T', stashPrices: 'F7', runeshape: 'F9', followBuild: 'Alt+B', liveSearch: 'F8', gemSetPrev: 'Q', gemSetNext: 'E', treePrev: 'Q', treeNext: 'E', treeZoomIn: '=', treeZoomOut: '-', treeUp: 'Up', treeDown: 'Down', treeLeft: 'Left', treeRight: 'Right' },
+  hud: { enabled: true, locked: true, onlyWithGame: true, opacity: 0.94, showTimers: true, hideOutsideCampaign: true, scale: 1, sizes: { hud: 1, alarm: 1, note: 1, price: 1, compare: 1, layouts: 1, gems: 1, tree: 1, stash: 1, runes: 1, follow: 1, notice: 1, live: 1, castles: 1, treq: 1 }, layout: 'panel' },
+  hotkeys: { prev: '', next: '', pause: '', toggleHud: 'Alt+H', guideHold: 'Escape', openGuide: '', omnikey: 'Capslock', hideout: 'F5', macroMenu: 'F3', regexMenu: 'F6', priceCheck: 'Ctrl+D', priceLocked: 'Ctrl+Alt+D', pobCompare: 'Ctrl+Shift+C', zoneLayouts: 'Alt+L', passiveTree: 'Alt+T', stashPrices: 'F7', runeshape: 'F9', followBuild: 'Alt+B', liveSearch: 'F8', gemSetPrev: 'Q', gemSetNext: 'E', treePrev: 'Q', treeNext: 'E', treeZoomIn: '=', treeZoomOut: '-', treeUp: 'Up', treeDown: 'Down', treeLeft: 'Left', treeRight: 'Right', lastWhisperInvite: '', lastWhisperTrade: '', lastWhisperHideout: '', lastWhisperThanks: '', whiteboard: '', rewardsScan: '' },
   layouts: { enabled: true, pos: null, pinned: false },
   // New sections and keys need no migration: merge() fills them in.
   // --- slot: anoints ---
-  anoints: { stock: {}, reforge: false, sortDesc: false },
+  anoints: { sortDesc: false },
 
   // --- slot: gems ---
   gems: { enabled: true, pos: null, pinned: false },
@@ -38,14 +34,26 @@ const DEFAULT_CONFIG: AppConfig = {
 
   // --- slot: runes ---
   runes: { enabled: true, pos: null, pinned: false },
+  // --- slot: rewards ---
+  rewardsScan: { enabled: false, minExalted: 50 },
   // --- slot: follow ---
   follow: { enabled: true, activeId: '', notify: true, pos: null, pinned: false },
   // --- slot: live ---
   live: { card: true, sound: true, volume: 0.6, pos: null, pinned: false },
+  // --- slot: whiteboard ---
+  whiteboard: { enabled: true, color: '#ff9b4a', width: 5, medalAt: null, collapsed: false },
   // --- slot: castles ---
   castles: { account: '', league: '', card: false, notifyAttack: true, notifyLost: true, follow: [], faction: '', pos: null, pinned: false },
+  // --- slot: vaal temple ---
+  temple: { current: null, saved: [], run: null },
+  // --- slot: treq ---
+  tradeRequests: { card: true, notify: true, sound: true, waitText: '', thanksText: '', pos: null, pinned: false },
+  // --- slot: sessions ---
+  sessions: { summary: true, idleMin: 30 },
+  // --- slot: display ---
+  display: { ultrawide: 'auto' },
 
-  price: { enabled: true, league: '', statRange: 10, exact: true, listing: 'securable', coreCurrency: 'exalted', showSeller: false, accountName: '', defaultAll: false, restoreClipboard: false },
+  price: { enabled: true, league: '', statRange: 10, exact: true, listing: 'securable', coreCurrency: 'exalted', showSeller: false, accountName: '', bestMods: true, defaultAll: false, restoreClipboard: false },
   pob: { enabled: false, pobPath: '', activeProfileId: '', profiles: [], overlayPosition: 'cursor' },
   character: { profileId: '', pastedAt: 0, level: null, className: '', ascendancy: '', sourceUrl: '' },
   macros: {
@@ -58,7 +66,7 @@ const DEFAULT_CONFIG: AppConfig = {
       { id: 'm-deaths', label: 'Mortes', command: '/deaths' },
     ],
   },
-  itemInfo: { enabled: true, omnikey: true },
+  itemInfo: { enabled: true, omnikey: true, tiers: true },
   updates: { autoCheck: true },
   ui: { lang: 'pt-BR', gameNames: 'en', appScale: APP_SCALE_DEFAULT, welcomed: false },
   window: { escMenu: true, startMinimized: false, disableGpu: false },
@@ -130,12 +138,20 @@ function withDefaults(stored: unknown): AppConfig {
   return isPlainObject(interest) ? { ...cfg, mapInfo: { ...cfg.mapInfo, interest: { ...(interest as Record<string, number>) } } } : cfg;
 }
 
+const seedsFollowGame = (cfg: AppConfig): AppConfig => ({ ...cfg, regex: { ...cfg.regex, saved: seedsInGame(cfg.regex.saved, cfg.ui.gameNames === 'pt' ? 'pt' : 'en') } });
+
+// An overlay still opens, with the defaults filled in, if the main window never answers.
+const CONVERT_WAIT_MS = 15_000;
+const isConverted = (c: Partial<AppConfig> | null): boolean => Number(c?.version) >= CONFIG_VERSION && !!c?.ui?.lang && !!c?.regex?.seeded;
+
 @Injectable({ providedIn: 'root' })
 export class ConfigService {
   readonly config = signal<AppConfig>(structuredClone(DEFAULT_CONFIG));
   readonly loaded = signal(false);
 
-  async load(): Promise<void> {
+  // Main window and overlays open together: only the main one converts and saves an old config.
+  async load(convert = true): Promise<void> {
+    if (!convert) return this.waitConverted();
     const stored = await bridge.config.get();
     let cfg = withDefaults(stored);
     if (!stored?.ui?.lang) {
@@ -147,23 +163,19 @@ export class ConfigService {
     if ((cfg.version ?? 1) < 2) {
       // v2: omnikey on by default, on CapsLock.
       cfg = { ...cfg, version: 2, hotkeys: { ...cfg.hotkeys, omnikey: cfg.hotkeys.omnikey || 'Capslock' }, itemInfo: { ...cfg.itemInfo, omnikey: true } };
-      await bridge.config.set(cfg);
     }
     if ((cfg.version ?? 1) < 3) {
       // v3: the "English + Portuguese" option was removed.
       const gn = (cfg.ui?.gameNames as string) === 'pt' ? 'pt' : 'en';
       cfg = { ...cfg, version: 3, ui: { ...cfg.ui, gameNames: gn } };
-      await bridge.config.set(cfg);
     }
     if ((cfg.version ?? 1) < 4) {
       // v4: default hotkeys F5 (hideout) and F3 (macro menu), keeping the player's choices.
       cfg = { ...cfg, version: 4, hotkeys: { ...cfg.hotkeys, hideout: cfg.hotkeys.hideout || 'F5', macroMenu: cfg.hotkeys.macroMenu || 'F3' } };
-      await bridge.config.set(cfg);
     }
     if ((cfg.version ?? 1) < 5) {
       // v5: farm interest per mod, starting with the Currency template.
       cfg = { ...cfg, version: 5, mapInfo: { ...cfg.mapInfo, interest: { '001': 2, '002': 2, '005': 2 }, farmProfile: 'Currency' } };
-      await bridge.config.set(cfg);
     }
     if ((cfg.version ?? 1) < 6) {
       // v6: rarity, quantity, pack size and waystones are waystone properties, not mods.
@@ -177,7 +189,6 @@ export class ConfigService {
       const mi = cfg.mapInfo;
       const farmProfiles = Object.fromEntries(Object.entries(mi.farmProfiles ?? {}).map(([n, p]) => [n, { ...p, interest: fix(p.interest, p.mins) }]));
       cfg = { ...cfg, version: 6, mapInfo: { ...mi, interest: fix(mi.interest, mi.mins), farmProfiles } };
-      await bridge.config.set(cfg);
     }
     if ((cfg.version ?? 1) < 7) {
       // v7: interest has 3 stars (old 1 and 2 become 2 and 3).
@@ -185,27 +196,23 @@ export class ConfigService {
       const mi = cfg.mapInfo;
       const farmProfiles = Object.fromEntries(Object.entries(mi.farmProfiles ?? {}).map(([n, p]) => [n, { ...p, interest: up(p.interest) }]));
       cfg = { ...cfg, version: 7, mapInfo: { ...mi, interest: up(mi.interest), farmProfiles } };
-      await bridge.config.set(cfg);
     }
     if ((cfg.version ?? 1) < 8) {
       // v8: overlay 100% = old 80% (old scale ÷ 0.8).
       const old = cfg.hud?.scale ?? 1;
       const scale = Math.max(0.6, Math.min(1.6, Math.round((old / 0.8) * 20) / 20));
       cfg = { ...cfg, version: 8, hud: { ...cfg.hud, scale } };
-      await bridge.config.set(cfg);
     }
     if ((cfg.version ?? 1) < 9) {
       // v9: 100% = old 80% again; adjusted sizes keep their look (÷ 0.8).
       const old = cfg.hud?.scale ?? 1;
       const scale = old === 1 ? 1 : clampOverlayScale(Math.round((old / 0.8) * 20) / 20);
       cfg = { ...cfg, version: 9, hud: { ...cfg.hud, scale } };
-      await bridge.config.set(cfg);
     }
     if ((cfg.version ?? 1) < 10) {
       // v10: default text size 100% (was 110%).
       const appScale = cfg.ui.appScale === undefined || cfg.ui.appScale === 1.1 ? APP_SCALE_DEFAULT : cfg.ui.appScale;
       cfg = { ...cfg, version: 10, ui: { ...cfg.ui, appScale } };
-      await bridge.config.set(cfg);
     }
     if ((cfg.version ?? 1) < 11) {
       // v11: PoB2 hotkey; never Shift+letter alone, it would swallow that capital in the game chat.
@@ -218,14 +225,12 @@ export class ConfigService {
       // Never Ctrl+Alt+C: the omnikey sends it to copy the item.
       const pobCompare = used.has('ctrl+shift+c') ? '' : 'Ctrl+Shift+C';
       cfg = { ...cfg, version: 11, hotkeys: { ...cfg.hotkeys, pobCompare } };
-      await bridge.config.set(cfg);
     }
     if ((cfg.version ?? 1) < 12) {
       // v12: overlay 100% = old 90%; adjusted sizes keep their look (÷ 0.9).
       const old = cfg.hud?.scale ?? 1;
       const scale = old === 1 ? 1 : clampOverlayScale(Math.round((old / 0.9) * 20) / 20);
       cfg = { ...cfg, version: 12, hud: { ...cfg.hud, scale } };
-      await bridge.config.set(cfg);
     }
     if ((cfg.version ?? 1) < 13) {
       // v13: stash prices on F7 (held Alt+S walked the character: PoE2 reads raw input); F8 if F7 is taken.
@@ -238,14 +243,12 @@ export class ConfigService {
       const free = ['F7', 'F8'].find((k) => !used.has(k.toLowerCase())) ?? 'Alt+S';
       const stashPrices = cfg.hotkeys.stashPrices === 'Alt+S' ? free : cfg.hotkeys.stashPrices;
       cfg = { ...cfg, version: 13, hotkeys: { ...cfg.hotkeys, stashPrices } };
-      await bridge.config.set(cfg);
     }
     if ((cfg.version ?? 1) < 14) {
       // v14: stash prices fixed over the slots again; drop the old offsets and pin flag.
       const stash: Record<string, unknown> = { ...cfg.stash, offsetX: 0, offsetY: 0 };
       delete stash['pinned'];
       cfg = { ...cfg, version: 14, stash: stash as AppConfig['stash'] };
-      await bridge.config.set(cfg);
     }
     if ((cfg.version ?? 1) < 15) {
       // v15: layouts, gems and runes lost the 0.9 card zoom; adjusted sizes keep their look (× 0.9).
@@ -255,14 +258,12 @@ export class ConfigService {
         if (Number.isFinite(old) && old > 0 && old !== 1) sizes[k] = clampOverlaySize(Math.round(old * 0.9 * 20) / 20);
       }
       cfg = { ...cfg, version: 15, hud: { ...cfg.hud, sizes: sizes as AppConfig['hud']['sizes'] } };
-      await bridge.config.set(cfg);
     }
     let overlaysRescaled = false;
     if ((cfg.version ?? 1) < 16) {
       // v16: overlay 100% = old 110% (zoom.cjs BASE_SCALE). Also does v18's ×1.1 in one step, so the 0.05 rounding happens once.
       cfg = { ...rescaleOverlays(cfg, 1.21), version: 16 };
       overlaysRescaled = true;
-      await bridge.config.set(cfg);
     }
     if ((cfg.version ?? 1) < 17) {
       // v17: live search list off Alt+W (the W walked the character, as Alt+S did in v13); F8, F9 or F10 (runes default to F9).
@@ -277,12 +278,10 @@ export class ConfigService {
       const cur = String(cfg.hotkeys.liveSearch || '').trim();
       const liveSearch = !cur || cur === 'Alt+W' || used.has(cur.toLowerCase()) ? free : cur;
       cfg = { ...cfg, version: 17, hotkeys: { ...cfg.hotkeys, liveSearch } };
-      await bridge.config.set(cfg);
     }
     if ((cfg.version ?? 1) < 18) {
       // v18: overlay 100% = old 110% again.
       cfg = { ...(overlaysRescaled ? cfg : rescaleOverlays(cfg, 1.1)), version: 18 };
-      await bridge.config.set(cfg);
     }
     if ((cfg.version ?? 1) < 19) {
       // v19: Guide keys can be changed, HUD toggle on Alt+H; a key the player already gave another action keeps it.
@@ -300,37 +299,56 @@ export class ConfigService {
       };
       cfg = { ...cfg, hotkeys: { ...cfg.hotkeys, toggleHud: keep('toggleHud', 'Alt+H') } };
       cfg = { ...cfg, version: 19, hotkeys: { ...cfg.hotkeys, openGuide: keep('openGuide', 'Shift+Space') } };
-      await bridge.config.set(cfg);
     }
     if ((cfg.version ?? 1) < 20) {
       // v20: the Guide opens only by holding ESC; Shift+Space goes back to the game (the player can set it again in Help).
       const open = String(cfg.hotkeys.openGuide || '').trim().toLowerCase();
       cfg = { ...cfg, version: 20, hotkeys: { ...cfg.hotkeys, openGuide: open === 'shift+space' ? '' : cfg.hotkeys.openGuide } };
       // Configs from before the welcome existed belong to players who already know the app.
-      if (stored?.ui?.welcomed === undefined) cfg = { ...cfg, ui: { ...cfg.ui, welcomed: true } };
-      await bridge.config.set(cfg);
+      cfg = { ...cfg, ui: { ...cfg.ui, welcomed: true } };
     }
     if ((cfg.version ?? 1) < 21) {
       // v21: putting the clipboard back after a price check starts off, as an explicit choice.
       cfg = { ...cfg, version: 21, price: { ...cfg.price, restoreClipboard: cfg.price.restoreClipboard === true } };
-      await bridge.config.set(cfg);
     }
     if ((cfg.version ?? 1) < 22) {
       // v22: "show optionals" became a guide style; off = Rush, on or missing = Complete.
       const { showOptionals, ...guide } = cfg.guide as AppConfig['guide'] & { showOptionals?: unknown };
       cfg = { ...cfg, version: 22, guide: { ...guide, style: showOptionals === false ? 'rush' : 'complete' } };
-      await bridge.config.set(cfg);
+    }
+    if ((cfg.version ?? 1) < 23) {
+      // v23: the reward reading was hidden but saved as on; it stays on only for whoever had picked a key.
+      const enabled = cfg.rewardsScan.enabled && !!cfg.hotkeys.rewardsScan;
+      cfg = { ...cfg, version: 23, rewardsScan: { ...cfg.rewardsScan, enabled } };
     }
     if (!cfg.regex.seeded) {
       const lg = cfg.ui.lang;
-      const seeds = SEED_STRINGS.map((x) => ({ ...x, name: seedName(x.id, lg, x.name), category: vendorCategory(lg) }));
+      const seeds = SEED_IDS.map((id) => ({ id, name: seedName(id, lg, id), category: vendorCategory(lg), variants: seedTexts(id, 'en') }));
       cfg = { ...cfg, regex: { ...cfg.regex, saved: [...seeds, ...cfg.regex.saved], seeded: true } };
-      await bridge.config.set(cfg);
     }
+    cfg = seedsFollowGame(cfg);
+    // Searches saved with patterns that hit the wrong items are fixed before F6 or copy can paste them.
+    const refreshed = refreshSavedSearches(cfg.regex.saved);
+    if (refreshed) cfg = { ...cfg, regex: { ...cfg.regex, saved: refreshed } };
     if (JSON.stringify(stored ?? {}) !== JSON.stringify(cfg)) await bridge.config.set(cfg);
     this.config.set(cfg);
     this.loaded.set(true);
     bridge.config.onChanged((c) => this.config.set(withDefaults(c)));
+  }
+
+  private async waitConverted(): Promise<void> {
+    let received = () => undefined as void;
+    const converted = new Promise<void>((resolve) => (received = resolve));
+    let newer = false;
+    bridge.config.onChanged((c) => {
+      newer = true;
+      this.config.set(withDefaults(c));
+      if (isConverted(c)) received();
+    });
+    const stored = await bridge.config.get();
+    if (!newer) this.config.set(withDefaults(stored));
+    if (!isConverted(stored)) await Promise.race([converted, new Promise((resolve) => setTimeout(resolve, CONVERT_WAIT_MS))]);
+    this.loaded.set(true);
   }
 
   // Resolves once the main process has the new config (most callers do not wait).
@@ -338,8 +356,9 @@ export class ConfigService {
     const prev = this.config();
     let next = fn(structuredClone(prev));
     if (next.ui?.lang && next.ui.lang !== prev.ui?.lang) next = translateDefaults(next, next.ui.lang);
+    if (next.ui?.gameNames !== prev.ui?.gameNames) next = seedsFollowGame(next);
     this.config.set(next);
-    return bridge.config.set(next);
+    return bridge.config.set(next, prev);
   }
 
   patch<K extends Exclude<keyof AppConfig, 'version'>>(section: K, values: Partial<AppConfig[K]>): Promise<boolean> {

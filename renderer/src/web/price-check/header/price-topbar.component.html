@@ -11,7 +11,7 @@
       @for (l of svc.leagues(); track l.id) {
         <button [class.on]="l.id === svc.league()" (click)="chooseLeague(l.id)">{{ l.text }}</button>
       } @empty {
-        <span class="muted">{{ 'price.loading' | t }}</span>
+        <span class="muted">{{ svc.leaguesError() || ('price.loading' | t) }}</span>
       }
     </div>
   }

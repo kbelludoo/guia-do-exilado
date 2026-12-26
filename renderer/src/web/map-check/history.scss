@@ -1,0 +1,122 @@
+// What Map history and Sessions add to the Stash Tracker's sheet.
+
+// These rows have no eye button, so the value goes up to the edge.
+.tb .pick:only-child {
+  margin-right: 8px;
+}
+
+.here,
+.tb .sub.here {
+  color: var(--blue);
+}
+
+.search {
+  width: 100%;
+  margin-bottom: 8px;
+}
+
+.tools input[type='text'] {
+  min-width: 12rem;
+}
+
+.bx-h.mid {
+  align-items: center;
+  .m {
+    flex: 1;
+  }
+}
+
+.del {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border: 1px solid var(--glass-line);
+  border-radius: 8px;
+  background: rgba(255, 240, 220, 0.03);
+  color: var(--text-2);
+  cursor: pointer;
+  &:hover {
+    color: var(--danger);
+  }
+  &:focus-visible {
+    outline: 2px solid var(--copper);
+    outline-offset: 2px;
+  }
+}
+
+.follow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+  color: var(--text-2);
+  font-size: var(--fs-xs);
+  cursor: pointer;
+}
+
+// Same height with and without the boss icon, so nothing moves when a map opens.
+.hero .bx-h {
+  align-items: center;
+  min-height: 22px;
+}
+.boss {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--copper-2);
+}
+.ok {
+  color: var(--ok);
+}
+.bad,
+.kinds b.bad,
+.kinds .pic.bad {
+  color: var(--danger);
+}
+.hint {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--fs-sm);
+}
+
+td b {
+  color: var(--title);
+}
+tbody tr:nth-child(even) td {
+  background: var(--zebra);
+}
+tbody tr:hover td {
+  background: rgba(255, 255, 255, 0.06);
+}
+tbody tr.go-map {
+  cursor: pointer;
+  &:hover td {
+    background: rgba(201, 138, 82, 0.12);
+  }
+}
+.open-map {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  &:focus-visible {
+    outline: 2px solid var(--copper);
+    outline-offset: 3px;
+  }
+}
+.dead {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 1em;
+  color: var(--danger);
+  vertical-align: -2px;
+}

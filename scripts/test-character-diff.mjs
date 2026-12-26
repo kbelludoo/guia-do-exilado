@@ -69,7 +69,7 @@ for (const k of ['pob', 'pobbin', 'paste', 'ninja', null]) ok(!diff.characterDif
 same(diff.characterDiff(mine, null, null).missingSkills, [], 'sem build seguida: nada a comparar');
 
 // --- old code: 3 levels or more behind ---
-same([diff.isStaleLevel(50, 47), diff.isStaleLevel(49, 47), diff.isStaleLevel(null, 47), diff.isStaleLevel(50, null), diff.isStaleLevel(40, 47)], [true, false, false, false, false], 'aviso de nível');
+same([diff.isStaleLevel(48, 47), diff.isStaleLevel(47, 47), diff.isStaleLevel(null, 47), diff.isStaleLevel(50, null), diff.isStaleLevel(40, 47)], [true, false, false, false, false], 'aviso de nível');
 
 if (errors) {
   console.log(`\n${errors} erro(s) em ${checked} verificações.`);

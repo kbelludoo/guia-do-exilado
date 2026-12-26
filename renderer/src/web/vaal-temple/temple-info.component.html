@@ -1,0 +1,71 @@
+<div class="title">
+  <app-temple-room-icon [room]="room()" [mask]="cell()?.mask ?? mask()" [size]="44" />
+  <div>
+    <b>{{ names.room(room()) }}{{ cell() && hasTiers() ? ' ' + roman[cell()!.t] : '' }}</b>
+    <small>{{ sub() }}</small>
+  </div>
+</div>
+<p class="desc">{{ 'temple.d.' + room() | t }}</p>
+@if (hasTiers()) {
+  <table>
+    <tr>
+      <td></td>
+      @for (t of tiers(); track $index) {
+        <th scope="col" [class.on]="cell()?.t === $index + 1">{{ roman[$index + 1] }}</th>
+      }
+    </tr>
+    @for (s of stats(); track s) {
+      <tr>
+        <th scope="row">{{ names.stat(s) }}</th>
+        @for (t of tiers(); track $index) {
+          <td [class.on]="cell()?.t === $index + 1">{{ t[s] ? '+' + t[s] + '%' : '–' }}</td>
+        }
+      </tr>
+    }
+  </table>
+} @else {
+  @for (s of stats(); track s) {
+    <p class="one">+{{ tiers()[0][s] }}% {{ names.stat(s) }}</p>
+  }
+}
+@if (room() === 'path') {
+  <div class="label">{{ 'temple.exits' | t }}</div>
+  <app-temple-exits [value]="cell()?.mask ?? mask()" [options]="exitOptions()" (pick)="exits.emit($event)" />
+}
+@if (tierChoices().length) {
+  <div class="label">{{ 'temple.setTier' | t }}</div>
+  <div class="tiers" role="group" [attr.aria-label]="'temple.setTier' | t">
+    @for (t of tierChoices(); track t) {
+      <button type="button" [class.on]="cell()?.t === t" [attr.aria-pressed]="cell()?.t === t" (click)="tier.emit(t)">{{ roman[t] }}</button>
+    }
+  </div>
+}
+@if (links().length) {
+  <div class="label">{{ 'temple.links' | t }}</div>
+  <div class="minis">
+    @for (id of links(); track id) {
+      <span><app-temple-room-icon [room]="id" [size]="22" />{{ names.room(id) }}</span>
+    }
+  </div>
+}
+@if (raisedBy().length) {
+  <div class="label">{{ 'temple.raises' | t }}</div>
+  <div class="minis">
+    @for (r of raisedBy(); track r.id) {
+      <span><app-temple-room-icon [room]="r.id" [size]="22" />{{ r.n ? r.n + ' × ' : '' }}{{ names.room(r.id) }}</span>
+    }
+  </div>
+}
+@if (note()) {
+  <p class="rule"><app-icon name="info" [size]="15" />{{ note() | t }}</p>
+}
+@if (raisable() || removable()) {
+  <div class="row">
+    @if (raisable()) {
+      <button type="button" class="btn small" (click)="raise.emit()"><img [src]="raiseArt" width="18" height="18" alt="" />{{ 'temple.raise' | t }}</button>
+    }
+    @if (removable()) {
+      <button type="button" class="btn small danger" (click)="removed.emit()"><app-icon name="trash" [size]="15" />{{ 'temple.remove' | t }}</button>
+    }
+  </div>
+}

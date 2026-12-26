@@ -1,1 +1,1 @@
-<input class="srch" type="search" [placeholder]="'eco.search' | t" [ngModel]="state.filter()" (ngModelChange)="onFilter($event)" />
+<app-eco-search-box [value]="state.filter()" (valueChange)="onFilter($event)" />

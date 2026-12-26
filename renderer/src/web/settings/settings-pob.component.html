@@ -4,14 +4,14 @@
 <div class="set-row">
   <div class="set-label">
     <span class="t">{{ 'set.pob.folder' | t }}</span>
-    <span class="d" [class.ok]="installState() === 'ok'" [class.warn]="installState() !== 'ok'">{{ installText() }}</span>
+    <span class="d" [class.ok]="installState() === 'ok'" [class.warn]="installState() === 'bad' || installState() === 'missing'">{{ installText() }}</span>
     @if (pob.pobConfig().pobPath) {
       <span class="d"><code [title]="pob.pobConfig().pobPath">{{ shortPath(pob.pobConfig().pobPath) }}</code></span>
     }
   </div>
   <div class="set-ctrl">
-    <button class="btn small" [disabled]="pob.busy()" (click)="pob.discover(true)"><app-icon name="search" [size]="16" /> {{ 'pob.install.detect' | t }}</button>
-    <button class="btn small" [disabled]="pob.busy()" (click)="pob.pickPobFolder()"><app-icon name="folder" [size]="16" /> {{ 'pob.install.pick' | t }}</button>
+    <button class="btn small" [disabled]="pob.busy()" [appBusy]="pob.busy()" (click)="pob.discover(true)"><app-icon name="search" [size]="16" /> {{ 'pob.install.detect' | t }}</button>
+    <button class="btn small" [disabled]="pob.busy() || pob.picking()" [appBusy]="pob.picking()" (click)="pob.pickPobFolder()"><app-icon name="folder" [size]="16" /> {{ 'pob.install.pick' | t }}</button>
   </div>
 </div>
 

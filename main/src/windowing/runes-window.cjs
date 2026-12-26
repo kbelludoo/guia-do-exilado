@@ -6,7 +6,7 @@ const shared = require('../app/shared.cjs');
 const { dlog } = require('../app/debug-log.cjs');
 const { PRELOAD } = require('../app/constants.cjs');
 const { applyZoom, kindZoom } = require('./zoom.cjs');
-const { placeOnGame, gameBounds } = require('./game-place.cjs');
+const { placeOnGame, gameBounds, uiArea } = require('./game-place.cjs');
 const overlays = require('./overlays.cjs');
 const overlayExclusive = require('./overlay-exclusive.cjs');
 const overlayDrag = require('./overlay-drag.cjs');
@@ -25,7 +25,7 @@ const FOCUS_GRACE_MS = 300;
 const FOCUS_CHECKS_MS = [0, 40, 80];
 
 // Content size in page pixels; the window is this times the zoom.
-const runesState = { visible: false, booting: false, width: 480, height: 500, prevFg: null, focusMovedAt: 0 };
+const runesState = { visible: false, booting: false, width: 490, height: 440, prevFg: null, focusMovedAt: 0 };
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -69,7 +69,7 @@ function placeRunesWindow() {
   const size = windowSize();
   const saved = overlayDrag.savedPos('runes');
   if (saved) return shared.runesWin.setBounds(overlayDrag.clampToScreen(saved.x, saved.y, size.width, size.height));
-  const ref = gameBounds() || screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).bounds;
+  const ref = uiArea(gameBounds() || screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).bounds);
   const fx = ref.width > 0 ? (ref.height * REGION_RIGHT + GAP) / ref.width : 0.5;
   placeOnGame(shared.runesWin, { fx, fy: REGION_TOP, anchor: 'top-left', ...size });
 }

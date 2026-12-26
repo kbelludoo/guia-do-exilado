@@ -5,6 +5,7 @@
 - [poe.re](https://github.com/veiset/poe.re)
 - [ExileLens](https://github.com/arewoz/ExileLens)
 - [Path of Building Community (PoE2)](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2)
+- [Temple Solver](https://github.com/HonorCodes/a-temple-solver)
 
 ## Exile-UI (MIT)
 
@@ -109,6 +110,13 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
+
+## Temple Solver (MPL-2.0)
+
+As regras e o cálculo da aba Vaal Temple são do [Temple Solver](https://github.com/HonorCodes/a-temple-solver), de HonorCodes, sob a [Mozilla Public License 2.0](https://mozilla.org/MPL/2.0/).
+
+- Código original: https://github.com/HonorCodes/a-temple-solver/tree/02f56f1
+- Arquivos usados aqui: `renderer/src/web/vaal-temple/engine/`, com a licença completa em `renderer/src/web/vaal-temple/engine/LICENSE`
 
 ---
 

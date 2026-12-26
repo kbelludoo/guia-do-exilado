@@ -127,7 +127,7 @@ function stripHtml(html) {
     String(html || '')
       .replace(/<br\s*\/?>/gi, '\n')
       .replace(/<\/(?:p|div|li|h\d)>/gi, '\n')
-      .replace(/<[^>]*>/g, '')
+      .replace(/<[^<>]*>/g, '')
       .replace(/&nbsp;/g, ' ')
       .replace(/&lt;/g, '<')
       .replace(/&gt;/g, '>')
@@ -139,7 +139,7 @@ function stripHtml(html) {
 
 function tidy(text) {
   return text
-    .replace(/[ \t]+\n/g, '\n')
+    .replace(/(?<![ \t])[ \t]+\n/g, '\n')
     .replace(/\n• \n/g, '\n')
     .replace(/\n{3,}/g, '\n\n')
     .trim();
@@ -147,7 +147,7 @@ function tidy(text) {
 
 function joinNotes(parts) {
   const text = parts.filter(Boolean).join('\n\n');
-  return text.length > MAX_NOTES_CHARS ? text.slice(0, MAX_NOTES_CHARS).trimEnd() + '…' : text;
+  return text.length > MAX_NOTES_CHARS ? text.slice(0, MAX_NOTES_CHARS - 1).trimEnd() + '…' : text;
 }
 
 Object.assign(exports, {

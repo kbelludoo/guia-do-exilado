@@ -10,8 +10,9 @@ const clipboardWatch = require('../shortcuts/clipboard-watch.cjs');
 const clipRestore = require('../shortcuts/clip-restore.cjs');
 const itemWindow = require('./item-window.cjs');
 const overlays = require('./overlays.cjs');
+const { besidePanel } = require('./game-place.cjs');
 const { isPtItem } = require('../app/item-text.cjs');
-const { comparatorProfile } = require('../character/character-profile.cjs');
+const { characterProfile } = require('../character/character-profile.cjs');
 
 // The first Portuguese item downloads the trade lists used for the translation.
 const TRANSLATE_WAIT_MS = 20000;
@@ -72,15 +73,15 @@ function createCompareWindow() {
 function placeCompareWindow(keepTop = false) {
   if (!shared.compareWin || shared.compareWin.isDestroyed()) return;
   const c = compareState.anchor;
-  const { bounds } = screen.getDisplayNearestPoint(c);
+  const { bounds } = screen.getDisplayNearestPoint(compareState.moved || c);
   const w = compareWidth();
   const h = Math.min(compareState.height, bounds.height - 16);
   let x;
   let y;
   if (shared.config?.pob?.overlayPosition === 'side') {
-    const panel = Math.round(bounds.height * (986 / 1600));
-    x = c.x - bounds.x > bounds.width / 2 ? bounds.x + bounds.width - panel - w : bounds.x + panel;
-    y = bounds.y + 12;
+    const side = besidePanel(c, bounds, w);
+    x = side.x;
+    y = side.y + 12;
   } else {
     x = c.x + 28;
     if (x + w > bounds.x + bounds.width - 8) x = c.x - w - 28;
@@ -99,10 +100,10 @@ function placeCompareWindow(keepTop = false) {
   shared.compareWin.setBounds({ x: Math.round(x), y: Math.round(y), width: w, height: h });
 }
 
-// The player's character when set, else only the active build (the followed one).
+// Never the followed build: comparing with someone else's gear would mislead.
 function resolveActivePobProfile() {
-  const { profile, isCharacter } = comparatorProfile(shared.config);
-  return profile && isCharacter ? { ...profile, name: tr('Meu personagem', 'My character') } : profile;
+  const profile = characterProfile(shared.config);
+  return profile && { ...profile, name: tr('Meu personagem', 'My character') };
 }
 
 function emitCompareState(payload) {
@@ -139,6 +140,7 @@ function evaluateWithProfile(text, prof) {
     itemSet: prof.itemSetId || '',
     treeSet: prof.treeSetId || '',
     loadout: prof.loadoutId || '',
+    skill: prof.skillId || '',
   });
 }
 
@@ -169,8 +171,7 @@ async function showCompare(text) {
   shared.compareWin.showInactive();
   startCompareWatch();
 
-  // Following a build with no PoB (Maxroll, most of Mobalytics): the card says so instead of "no build".
-  if (!prof?.xmlPath) return emit({ status: shared.config?.follow?.activeId ? 'no-pob' : 'no-build', profileName: '', context: 'MAP' });
+  if (!prof?.xmlPath) return emit({ status: 'no-build', profileName: '', context: 'MAP' });
   let evalText = text;
   if (isPtItem(text)) {
     const translated = await askTranslation(mySeq, emit);
@@ -286,15 +287,18 @@ function startCompareCheck() {
   }
   const accel = shared.config?.hotkeys?.pobCompare || 'Ctrl+Shift+C';
   compareState.pending = { since: now, until: now + COPY_WAIT_MS };
-  clipRestore.beforeCopy();
+  compareState.copyId = -1;
   // One key from the player = one Ctrl+C, sent once the letter is let go; the wait counts from then.
-  compareState.copyId = copyItemAfterRelease(
-    accel,
-    () => {
-      if (compareState.pending) compareState.pending = { ...compareState.pending, until: Date.now() + COPY_WAIT_MS };
-    },
-    () => foregroundInfo().poeFocused,
-  );
+  const sendCopy = () => {
+    compareState.copyId = copyItemAfterRelease(
+      accel,
+      () => {
+        if (compareState.pending) compareState.pending = { ...compareState.pending, until: Date.now() + COPY_WAIT_MS };
+      },
+      () => foregroundInfo().poeFocused,
+    );
+  };
+  clipRestore.copySaved(sendCopy, () => compareState.pending?.since === now);
   if (comparePoll) clearInterval(comparePoll);
   comparePoll = setInterval(() => {
     // Keys still held: the game may only copy when they are let go, so the wait goes on.
@@ -336,6 +340,10 @@ function isCompareVisible() {
   return compareState.visible;
 }
 
+function isComparePinned() {
+  return compareState.pinned;
+}
+
 function hasPendingCompare() {
   return !!compareState.pending;
 }
@@ -355,7 +363,9 @@ function takePendingCompare() {
 }
 
 Object.assign(exports, {
+  hideCompare,
   isCompareVisible,
+  isComparePinned,
   hasPendingCompare,
   compareRequestAge,
   takePendingCompare,

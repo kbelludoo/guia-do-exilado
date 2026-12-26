@@ -44,8 +44,7 @@ export class RegexComponent {
 
   protected readonly categoryList = CATEGORIES;
   protected readonly savedCount = computed(() => this.cfg.config().regex.saved.length);
-  // Maps has no Create/saved-searches switch, so the library only shows on the other categories.
-  protected readonly showLib = computed(() => this.state.view() === 'lib' && this.category() !== 'maps');
+  protected readonly showLib = computed(() => this.state.view() === 'lib');
 
   // In the saved-searches view a category tab opens Create of that category.
   protected openCategory(id: RegexCategory): void {
@@ -66,9 +65,8 @@ export class RegexComponent {
       if (type) this.category.set(type);
       if (view === 'lib' || view === 'create') this.state.view.set(view);
       else if (tab === 'saved' || tab === 'library') this.state.view.set('lib');
-      else if (tab === 'vendor') this.state.view.set('create');
+      else if (type || tab === 'vendor') this.state.view.set('create');
       if (tab && !type) this.category.set('vendor');
-      if (tab === 'library') this.state.libFilter.set('vendor');
     });
 
     // Keeps the address in step, so going back to Regex reopens the same place.

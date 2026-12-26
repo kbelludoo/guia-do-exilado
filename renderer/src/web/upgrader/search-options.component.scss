@@ -1,0 +1,144 @@
+:host {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(17rem, 100%), 1fr));
+  gap: var(--space-md) var(--space-xl);
+  align-items: start;
+  min-width: 0;
+}
+
+.box {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+  min-width: 0;
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+}
+
+h3 {
+  margin: 0;
+  color: var(--copper-2);
+  font-family: var(--font-title);
+  font-size: var(--fs-md);
+  font-weight: 600;
+}
+
+.box-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-sm);
+}
+
+.box-sub {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--fs-xs);
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.lbl {
+  color: var(--muted);
+  font-size: var(--fs-xs);
+}
+
+input:not([type='checkbox']) {
+  width: 100%;
+  min-width: 0;
+  font-size: var(--fs-sm);
+}
+
+input[type='range'],
+input[type='checkbox'] {
+  accent-color: var(--copper);
+}
+
+.w-row {
+  display: grid;
+  grid-template-columns: minmax(5rem, 1fr) minmax(4rem, 1fr) 4rem auto;
+  align-items: center;
+  gap: var(--space-sm);
+}
+
+.w-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pair {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-sm);
+
+  > input {
+    flex: 1 1 4rem;
+  }
+
+  > app-select {
+    flex: 1 1 10rem;
+    min-width: 0;
+  }
+}
+
+.o-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(8.5rem, 1fr));
+  gap: var(--space-sm);
+}
+
+.checks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-xs) var(--space-lg);
+}
+
+.check {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-xs);
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  font-size: var(--fs-xs);
+
+  b {
+    color: var(--ok);
+  }
+
+  &.blk b {
+    color: var(--danger);
+  }
+
+  button {
+    border: 0;
+    background: none;
+    color: var(--muted);
+    cursor: pointer;
+  }
+}
+
+.acts-end {
+  display: flex;
+  justify-content: flex-end;
+}

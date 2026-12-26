@@ -14,6 +14,8 @@ const RE_SLUG = new RegExp(`^[A-Za-z0-9_-]{1,${MAX_SEGMENT_CHARS}}$`);
 // Every host the importers may contact, without "www.".
 const HOSTS = Object.freeze({
   pobbin: 'pobb.in',
+  pobcodes: 'pob.codes',
+  pobcodesApi: 'api.pob.codes',
   ninja: 'poe.ninja',
   maxroll: 'maxroll.gg',
   maxrollPlanner: 'planners.maxroll.gg',
@@ -79,6 +81,18 @@ function pobbin(seg) {
   if (!RE_ID.test(id || '') || (tail.length && !(tail.length === 1 && tail[0] === 'raw')))
     return null;
   return paste('pobbin', HOSTS.pobbin, `https://pobb.in/${id}/raw`, `https://pobb.in/${id}`);
+}
+
+// The page is pob.codes/b/<id>, the code itself api.pob.codes/<id>/raw.
+function pobcodes(seg) {
+  if (seg[0] !== 'b' || seg.length !== 2) return null;
+  return pobcodesRaw(seg.slice(1));
+}
+
+function pobcodesRaw(seg) {
+  const id = seg[0];
+  if (!RE_ID.test(id || '') || seg.length > 2 || (seg[1] && seg[1] !== 'raw')) return null;
+  return paste('paste', HOSTS.pobcodesApi, `https://api.pob.codes/${id}/raw`, `https://pob.codes/b/${id}`);
 }
 
 function ninja(seg) {
@@ -205,6 +219,8 @@ function rentry(seg) {
 
 const BY_HOST = {
   [HOSTS.pobbin]: pobbin,
+  [HOSTS.pobcodes]: pobcodes,
+  [HOSTS.pobcodesApi]: pobcodesRaw,
   [HOSTS.ninja]: ninja,
   [HOSTS.maxroll]: maxroll,
   [HOSTS.maxrollPlanner]: maxrollPlanner,

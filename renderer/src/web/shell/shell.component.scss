@@ -64,7 +64,8 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  margin: 14px 10px 6px;
+  height: 14px; /* the same with and without the text, so the icons stay in place when the menu opens */
+  margin: 8px 10px 4px;
   font-family: var(--font-title);
   font-size: var(--fs-xs);
   font-weight: 600;
@@ -233,6 +234,16 @@
   &.help {
     --c: 110, 196, 132;
   }
+  &.gear {
+    --c: 226, 140, 78;
+  }
+  &.temple {
+    --c: 230, 185, 138;
+    .lab {
+      font-size: 0.92em;
+      letter-spacing: 0;
+    }
+  }
 }
 
 .side-foot {
@@ -251,15 +262,14 @@
 @mixin side-icons {
   .lab,
   .fi .badge,
-  .cap-t,
-  .side-dot {
+  .cap-t {
     display: none;
   }
   .side-nav {
     padding: 6px 10px 8px;
   }
   .cap {
-    margin: 12px 6px 6px;
+    margin-inline: 6px;
     &::after {
       background: var(--line-2);
     }
@@ -269,7 +279,8 @@
     justify-content: center;
     padding: 0;
   }
-  .fi .dot {
+  .fi .dot,
+  .side-dot {
     position: absolute;
     top: 5px;
     right: 9px;
@@ -288,15 +299,16 @@
 .side.auto {
   width: 68px;
   // On hover it opens over the screen instead of pushing it: the negative margin keeps the column 68px wide.
+  // Keyboard focus opens it too; the focus a click leaves behind does not, or it would stay over the screen.
   transition:
     width var(--dur) var(--ease-out),
     margin var(--dur) var(--ease-out),
     box-shadow var(--dur) var(--ease-out);
-  &:not(:hover):not(:focus-within) {
+  &:not(:hover):not(:has(:focus-visible)) {
     @include side-icons;
   }
   &:hover,
-  &:focus-within {
+  &:has(:focus-visible) {
     width: 236px;
     margin-right: -168px;
     box-shadow: 18px 0 40px rgba(0, 0, 0, 0.55);
@@ -304,20 +316,17 @@
   }
 }
 :host ::ng-deep .side.mini .side-nav .slide-ind--y::after,
-:host ::ng-deep .side.auto:not(:hover):not(:focus-within) .side-nav .slide-ind--y::after {
+:host ::ng-deep .side.auto:not(:hover):not(:has(:focus-visible)) .side-nav .slide-ind--y::after {
   left: -10px;
 }
 
-// Short windows (the minimum is 680px): tighter rows before the list has to scroll.
+// Short windows (the minimum is 680px): slightly tighter rows.
 @media (max-height: 800px) {
   .side-item {
     height: 33px;
   }
   .fi {
     height: 35px;
-  }
-  .cap {
-    margin: 9px 10px 4px;
   }
 }
 
@@ -414,6 +423,34 @@
   -webkit-app-region: no-drag;
 }
 
+// Purchases waiting for a rating.
+.rate {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+  padding: 0 7px 0 12px;
+  border: 1px solid var(--buy-line);
+  border-radius: 9px;
+  background: linear-gradient(180deg, var(--buy-bg-2), var(--buy-bg));
+  color: var(--buy);
+  font: 600 var(--fs-sm) var(--font-body);
+  cursor: pointer;
+  &:hover {
+    border-color: var(--buy);
+    color: var(--buy-hi);
+  }
+  b {
+    min-width: 20px;
+    padding: 1px 6px;
+    border-radius: 99px;
+    background: var(--buy);
+    color: var(--buy-bg);
+    font-size: var(--fs-xs);
+    text-align: center;
+  }
+}
+
 // Settings drawn like the window buttons beside it: same height, colour and hover.
 .caption-btn {
   align-self: stretch;
@@ -494,43 +531,63 @@
   view-transition-name: statusbar;
   display: flex;
   align-items: center;
-  gap: 22px;
-  padding: 8px 34px 10px;
+  height: 44px;
+  padding: 0 24px 0 20px;
   border-top: 1px solid var(--line);
   font-size: var(--fs-sm);
   color: var(--text-2);
-  background: rgba(10, 9, 8, 0.6);
+  background: linear-gradient(0deg, #1b1714, rgba(24, 22, 19, 0.75));
+  &::before {
+    content: '';
+    position: absolute;
+    inset: -1px 0 auto;
+    height: 1px;
+    background: linear-gradient(90deg, transparent, rgba(201, 138, 82, 0.55) 50%, transparent);
+  }
 }
 
 // The partner card takes the free space; the channel links sit right after it.
 .statusbar app-channel-badge {
   margin-left: 0;
+  padding-left: 14px;
+  border-left: 1px solid var(--line);
 }
 
 .st-item {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
+  gap: 8px;
+  height: 22px;
+  min-width: 0;
+  padding: 0 18px;
+  border-left: 1px solid var(--line);
   white-space: nowrap;
-  strong {
-    font-family: var(--font-title);
-    color: var(--text);
-    font-weight: 600;
+  &:first-child {
+    padding-left: 0;
+    border-left: 0;
   }
+  app-icon {
+    color: var(--copper-2);
+  }
+  strong,
   .val {
+    color: var(--title);
+    font-weight: 600;
     font-variant-numeric: tabular-nums;
-    color: var(--text);
   }
   &.update {
     color: #f6e2cc;
-    app-icon {
-      color: var(--copper-2);
-    }
   }
 }
 
 .reason {
   font-style: italic;
+}
+
+.st-item .muted {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .muted {
@@ -572,5 +629,11 @@
   text-underline-offset: 3px;
   &.muted {
     color: var(--muted);
+  }
+  &.renew {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    color: var(--renew);
   }
 }

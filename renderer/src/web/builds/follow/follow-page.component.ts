@@ -1,6 +1,7 @@
 import { ChangeDetectionStrategy, Component, computed, inject, linkedSignal, output, signal } from '@angular/core';
 import { DataService } from '../../background/data.service';
 import { I18n, TPipe } from '../../i18n/i18n';
+import { classArt } from '../../ui/class-art';
 import { IconComponent } from '../../ui/icon.component';
 import { FollowDollComponent } from './follow-doll.component';
 import { FollowGemsComponent } from './follow-gems.component';
@@ -11,8 +12,8 @@ import { FollowImportStore } from './follow-import.store';
 import { FollowNotesComponent } from './follow-notes.component';
 import { FollowStagesComponent } from './follow-stages.component';
 import { FollowSwapDialogComponent } from './follow-swap-dialog.component';
-import { previousStage } from './follow-stage';
 import { FollowTreeComponent } from './follow-tree.component';
+import { SavedBuildsComponent } from './saved-builds.component';
 import { FollowService } from './follow.service';
 import { FollowAiPanelComponent } from './follow-ai-panel.component';
 
@@ -22,10 +23,10 @@ type Popup = 'how' | 'change' | null;
 
 @Component({
   selector: 'app-follow-page',
-  imports: [TPipe, IconComponent, FollowStagesComponent, FollowGemsComponent, FollowDollComponent, FollowTreeComponent, FollowNotesComponent, FollowImportComponent, FollowHowtoComponent, FollowHowDialogComponent, FollowSwapDialogComponent, FollowAiPanelComponent],
+  imports: [TPipe, IconComponent, FollowStagesComponent, FollowGemsComponent, FollowDollComponent, FollowTreeComponent, FollowNotesComponent, FollowImportComponent, SavedBuildsComponent, FollowHowtoComponent, FollowHowDialogComponent, FollowSwapDialogComponent, FollowAiPanelComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './follow-page.component.html',
-  styleUrl: './follow-page.component.scss',
+  styleUrls: ['../../patrimony/patrimony.component.scss', './follow-side.scss', './follow-page.component.scss'],
 })
 export class FollowPageComponent {
   protected readonly follow = inject(FollowService);
@@ -35,22 +36,28 @@ export class FollowPageComponent {
   readonly openLibrary = output<void>();
 
   protected readonly confirmStop = signal(false);
+  protected readonly build = this.follow.build;
+  private readonly buildId = computed(() => this.build()?.id);
   // "How it works" or "Change build" pop-up; a new build closes it.
-  protected readonly popup = linkedSignal<string | undefined, Popup>({ source: () => this.build()?.id, computation: () => null });
+  protected readonly popup = linkedSignal<string | undefined, Popup>({ source: () => this.buildId(), computation: () => null });
   // The side button of the open pop-up gets focus back on close.
   protected opener: HTMLElement | null = null;
 
   // Shared with Alt+B and Alt+T: the level's stage, or the one picked here or with Q/E on the card.
   protected readonly selected = computed(() => Math.max(0, this.follow.viewed()));
-  protected readonly build = this.follow.build;
   protected readonly stage = computed(() => this.build()?.stages[this.selected()] ?? null);
-  protected readonly prev = computed(() => previousStage(this.build()?.stages ?? [], this.selected()));
+  protected readonly prev = computed(() => this.build()?.stages[this.follow.bases()[this.selected()]] ?? null);
   protected readonly stageTitle = computed(() => this.stage()?.title.trim() || this.i18n.t('follow.stage.n', { n: this.selected() + 1 }));
   protected readonly hasGems = computed(() => !!this.stage()?.groups.some((g) => g.gems.length));
   protected readonly hasTree = computed(() => !!this.stage()?.tree?.nodes.length);
   protected readonly isEmptyStage = computed(() => {
     const s = this.stage();
     return !!s && !this.hasGems() && !s.items.length && !this.hasTree() && !s.notes.trim();
+  });
+
+  protected readonly portrait = computed(() => {
+    const b = this.build();
+    return b ? classArt(b.className, b.ascendancy) : null;
   });
 
   protected readonly classLine = computed(() => {

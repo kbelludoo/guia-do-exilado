@@ -69,7 +69,7 @@
         <div class="blk rise" style="--i: 4">
           <span class="k"><app-icon name="bag" [size]="15" /> {{ 'camp.vendor' | t }}</span>
           <span class="v">
-            {{ 'camp.vendorFavs' | t: { n: favCount() } }}
+            {{ (favCount() === 1 ? 'camp.vendorFavs.one' : 'camp.vendorFavs') | t: { n: favCount() } }}
             · <button class="link" (click)="openRegex()">{{ 'camp.openWith' | t: { key: cfg.config().hotkeys.regexMenu || 'F6' } }} →</button>
           </span>
         </div>
@@ -120,7 +120,7 @@
 
       <div class="actions">
         <button class="btn small" (click)="guide.prev()" [disabled]="!guide.hasPrev()"><app-icon name="arrowLeft" [size]="16" /> {{ 'campaign.back' | t }}</button>
-        <button class="btn small ghost" (click)="resetGuide()" [title]="'campaign.reset' | t" [attr.aria-label]="'campaign.reset' | t"><app-icon name="reset" [size]="15" /></button>
+        <button class="btn small ghost" (click)="resetGuide()" [title]="'campaign.reset' | t" [attr.aria-label]="'campaign.reset' | t"><app-icon name="undo" [size]="15" /></button>
         <button class="btn small ghost" (click)="toggleTimer()" [title]="timerTitle() | t" [attr.aria-label]="timerTitle() | t"><app-icon [name]="timerIcon()" [size]="15" /></button>
         <button class="btn small primary" (click)="guide.next()" [disabled]="!guide.hasNext() && guide.finished()">
           {{ (guide.hasNext() ? 'campaign.next' : 'campaign.end') | t }} <app-icon name="arrowRight" [size]="16" />

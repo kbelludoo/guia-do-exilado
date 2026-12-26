@@ -1,0 +1,66 @@
+.panel {
+  padding: 14px 10px 10px;
+}
+
+button {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  width: 100%;
+  min-height: 56px;
+  padding: 4px 16px;
+  border: 0;
+  border-radius: 10px;
+  background: none;
+  color: var(--copper-2);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+// As specific as the zebra lines of shared.scss, or the odd rows would never light up.
+.zebra > button:hover {
+  background: rgba(201, 138, 82, 0.14);
+}
+
+.pic {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  img {
+    max-width: 38px;
+    max-height: 38px;
+  }
+  &.portrait img {
+    width: 38px;
+    height: 38px;
+    border-radius: 50%;
+    object-fit: cover;
+    object-position: 50% 12%;
+  }
+}
+
+.tx {
+  flex: 1;
+  min-width: 0;
+}
+
+b {
+  display: block;
+  color: var(--title);
+  font-size: var(--fs-md);
+  font-weight: 600;
+}
+
+small {
+  color: var(--muted);
+  font-size: var(--fs-sm);
+}
+
+i {
+  color: var(--muted);
+  font-size: var(--fs-lg);
+  font-style: normal;
+}

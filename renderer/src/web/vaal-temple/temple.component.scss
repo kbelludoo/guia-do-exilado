@@ -1,0 +1,47 @@
+:host ::ng-deep [tabindex='-1']:not(polygon):focus {
+  outline: none;
+}
+:host {
+  display: block;
+  padding: var(--space-md) var(--page-x) var(--space-xl);
+}
+.page {
+  container: temple / inline-size;
+}
+header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 12px;
+  min-height: 42px;
+  margin-bottom: 14px;
+  border-bottom: 1px solid var(--line);
+}
+.actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.icon-btn:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+label {
+  display: grid;
+  gap: 6px;
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+}
+textarea {
+  width: 100%;
+  resize: vertical;
+}
+.bad {
+  margin: 8px 0 0;
+  color: #ff9d8f;
+  font-size: var(--fs-sm);
+}
+.toast .link-btn {
+  margin-left: 12px;
+}

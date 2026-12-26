@@ -1,15 +1,15 @@
-import { Injectable, computed, inject, signal } from '@angular/core';
-import { parseItem } from '../../parser/item-parser';
-import type { MapModHit } from '../../parser/map-parser';
+import { Injectable, computed, inject, resource, signal } from '@angular/core';
+import { modifiersPage, parseItem } from '../../parser/item-parser';
 import { bridge } from '../background/bridge';
 import { ConfigService } from '../background/config.service';
+import { canSimulate } from '../craft/craft-import';
 import { I18n } from '../i18n/i18n';
 import { MapInfoService } from '../map-check/map-info.service';
+import { mapVerdict, statTiles } from '../map-check/map-verdict';
 import { ItemLangService } from './item-lang.service';
-
-// Rating 1 = easy, no skull.
-const DANGER_RANK = 2;
-const UNKNOWN_ID = '000';
+import { copiedHead } from './item-text';
+import { tierView } from './item-tiers-view';
+import { classTiers, craftIndex, craftSlug } from './mod-tiers-data';
 
 @Injectable()
 export class ItemInfoState {
@@ -21,38 +21,59 @@ export class ItemInfoState {
   readonly raw = signal('');
   readonly langError = signal('');
   readonly item = computed(() => parseItem(this.lang.translate(this.raw())));
+  readonly head = computed(() => copiedHead(this.raw()));
   unsub: (() => void) | null = null;
   ro: ResizeObserver | null = null;
+
+  private readonly slug = computed(() => {
+    const it = this.item();
+    return it && this.cfg.config().itemInfo.tiers !== false ? craftSlug(modifiersPage(it)) : '';
+  });
+  private readonly index = resource({ params: () => this.slug() || undefined, loader: ({ params }) => classTiers(params) });
+
+  private readonly craftClasses = resource({ loader: () => craftIndex().then((ix) => ix?.classes ?? []) });
+  readonly simulable = computed(() => {
+    const it = this.item();
+    return !!it && canSimulate(it, this.craftClasses.value() ?? []);
+  });
+
+  // Tier and roll of each modifier; null = nothing to show or turned off.
+  readonly tierView = computed(() => {
+    const it = this.item();
+    if (!it || this.cfg.config().itemInfo.tiers === false) return null;
+    const v = tierView(it, this.raw(), this.index.value() ?? null);
+    return v.rows.length ? v : null;
+  });
+
+  // Same options as the stash search of the Maps tab.
+  private readonly prefs = computed(() => this.maps.searchPrefs());
 
   readonly mapInfo = computed(() => {
     const it = this.item();
     if (!it || !this.cfg.config().mapInfo.enabled || !this.maps.isMap(it)) return null;
-    return this.maps.parse(it);
+    return this.maps.parse(it, this.prefs().round);
   });
 
   readonly expanded = signal(false);
 
-  // Rating 2-4 goes to "Avoid" (worst first), starred to "Find", rating 1 to "See all"; rating 0 is never listed.
+  private readonly mapSearch = computed(() => this.maps.searchBy(this.prefs()));
+
   readonly verdict = computed(() => {
     const mp = this.mapInfo();
-    const empty = [] as MapModHit[];
-    if (!mp) return { key: empty, wanted: empty, rest: empty };
-    const key = mp.mods.filter((m) => m.rank >= DANGER_RANK);
-    if (mp.unknown.length && !this.maps.isHidden(UNKNOWN_ID) && this.maps.rank(UNKNOWN_ID) >= DANGER_RANK) {
-      key.push({ id: UNKNOWN_ID, type: 'area', label: this.maps.label(UNKNOWN_ID), value: '', rank: this.maps.rank(UNKNOWN_ID) });
-    }
-    key.sort((a, b) => b.rank - a.rank);
-    const wanted = mp.mods.filter((m) => (m.interest ?? 0) > 0 && m.rank < DANGER_RANK).sort((x, y) => (y.interest ?? 0) - (x.interest ?? 0));
-    const rest = mp.mods.filter((m) => m.rank > 0 && m.rank < DANGER_RANK && !(m.interest ?? 0));
-    return { key, wanted, rest };
+    if (!mp) return { key: [], wanted: [], rest: [], missing: [], hiddenAvoid: 0, kind: 'good' as const };
+    return mapVerdict(mp, this.maps.profileNow(), this.prefs(), this.mapSearch());
   });
 
-  // 0 = Good, 1 = Low risk, 2 = Medium risk, 3 = High risk.
-  readonly status = computed(() => {
+  readonly allWanted = computed(() => this.prefs().all);
+
+  readonly tiles = computed(() => {
     const mp = this.mapInfo();
-    if (!mp) return { kind: 'good', title: '' };
-    const kind = mp.danger >= 4 ? 'high' : mp.danger === 3 ? 'mid' : mp.danger === 2 ? 'low' : 'good';
-    return { kind, title: this.i18n.t('map.st.' + kind + 't') };
+    return mp ? statTiles(mp, this.maps.profileNow()) : [];
+  });
+
+  readonly status = computed(() => {
+    const kind = this.verdict().kind;
+    return { kind, title: this.mapInfo() ? this.i18n.t('map.st.' + kind + 't') : '' };
   });
 
   interactive(on: boolean): void {

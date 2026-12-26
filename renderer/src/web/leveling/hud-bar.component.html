@@ -1,25 +1,20 @@
 @let s = snap();
-<div class="where">
-  <span class="act">{{ s.actLabel }}</span>
-  <span class="area">{{ s.areaName }}</span>
-</div>
-
 <div class="body">
   <div class="row main">
     <span class="it objective">
-      <app-icon [name]="kindIcon(s.stepKind)" [size]="20" [stroke]="2" class="obj-ic" />
       @if (s.optionalFocus) {
         <span class="opt-tag">({{ 'hud.optional' | t }})</span>
       }
       @let tp = titleParts(s.stepTitle);
-      <span class="title"><app-guide-text [text]="tp.pre" [iconSize]="21" /><em><app-guide-text [text]="tp.hl" [iconSize]="21" /></em><app-guide-text [text]="tp.post" [iconSize]="21" /></span>
+      <span class="title"><app-guide-text [text]="tp.pre" [iconSize]="19" /><em><app-guide-text [text]="tp.hl" [iconSize]="19" /></em><app-guide-text [text]="tp.post" [iconSize]="19" /></span>
     </span>
-    @for (b of s.bonuses; track $index) {
-      <app-hud-bonus class="it bonus" [bonus]="b" [iconSize]="18" />
-    }
+    <span class="area">{{ s.areaName }}</span>
   </div>
 
   <div class="row sub">
+    @for (b of s.bonuses; track $index) {
+      <app-hud-bonus class="it bonus" [bonus]="b" [iconSize]="16" />
+    }
     @for (r of rewardLines(); track $index) {
       <app-reward-line class="it rw" [from]="r.from" [items]="r.items" [iconSize]="17" />
     }
@@ -38,14 +33,13 @@
     @if (s.destination) {
       <span class="it dest">
         <app-icon name="pin" [size]="17" [stroke]="2" class="pin" />
-        <span class="muted">{{ 'hud.destination' | t }} ·</span>
         <span class="dest-name">{{ s.destination }}</span>
       </span>
     }
     @if (s.vendorTip; as v) {
       <span class="it vendor">
         <app-icon name="bag" [size]="17" [stroke]="1.8" />
-        <span>{{ 'hud.vendorTip' | t: { n: v.count } }}</span>
+        <span>{{ (v.count === 1 ? 'hud.vendorTip.one' : 'hud.vendorTip') | t: { n: v.count } }}</span>
         @if (v.key) {
           <kbd>{{ v.key }}</kbd>
         }
@@ -74,7 +68,7 @@
   }
   <div class="nav">
     <button class="chev" [disabled]="!s.hasPrev" (click)="cmd.emit('prev')">
-      <app-icon name="chevronLeft" [size]="18" [stroke]="2.2" />
+      <app-icon name="chevronLeft" [size]="15" [stroke]="2.2" />
     </button>
     @if (s.level.char) {
       <span [class]="'lvl lvl-' + s.level.state" [title]="s.level.recommended ? ('level.recommended' | t) + ': ' + s.level.recommended : ''">
@@ -85,11 +79,10 @@
       </span>
     }
     <button class="chev" [disabled]="!s.hasNext" (click)="cmd.emit('next')">
-      <app-icon name="chevronRight" [size]="18" [stroke]="2.2" />
+      <app-icon name="chevronRight" [size]="15" [stroke]="2.2" />
     </button>
     <button class="route" (click)="cmd.emit('openRoute')">
-      <app-icon name="map" [size]="17" [stroke]="2" />
-      <span>{{ 'hud.viewRoute' | t }}</span>
+      {{ 'hud.viewRoute' | t }}
     </button>
   </div>
 </div>

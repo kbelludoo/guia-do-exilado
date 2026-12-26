@@ -5,13 +5,15 @@ const { dlog } = require('../app/debug-log.cjs');
 const chat = require('../shortcuts/chat.cjs');
 const tradeAuth = require('./trade-auth.cjs');
 const checkWindow = require('./trade-check-window.cjs');
+const { economyHistory } = require('./economy-history.cjs');
 
 // One message per player click, only with PoE2 focused; only the '@account ...' text the site provides, never '/' commands.
 let lastWhisperAt = 0;
-// 'sent', 'busy' (invalid text or inside the 3 s lock) or 'failed' (the game lost focus before typing).
+// 'sent', 'invalid' (text), 'busy' (inside the 3 s lock) or 'failed' (the game lost focus before typing).
 async function sendWhisper(text) {
   const msg = String(text || '').split(/\r?\n/)[0].trim();
-  if (!/^@\S+ \S/.test(msg) || msg.length > 256 || Date.now() - lastWhisperAt < 3000) return 'busy';
+  if (!/^@\S+ \S/.test(msg) || msg.length > 256) return 'invalid';
+  if (Date.now() - lastWhisperAt < 3000) return 'busy';
   lastWhisperAt = Date.now();
   const sent = await chat.sendChatCommand(msg).catch((err) => {
     dlog('whisper: erro', { msg: err.message });
@@ -31,7 +33,7 @@ function registerTradeIpc() {
       return { ok: false, error: String(err.message || err), retry: err.retry || 0, status: err.status || 0, ...(typeof err.code === 'string' ? { code: err.code } : {}) };
     }
   };
-  ipcMain.on('price:whisper', (_e, text) => void sendWhisper(text));
+  ipcMain.handle('price:whisper', (_e, text) => sendWhisper(text));
   // Opens the site so the player passes its check by hand; nothing is typed or clicked for them.
   ipcMain.on('price:open-check', () => {
     void Promise.resolve()
@@ -39,6 +41,8 @@ function registerTradeIpc() {
       .then((passed) => passed && shared.trade.forgetFailures())
       .catch((err) => dlog('trade: verificação não abriu', { msg: err.message }));
   });
+  // The player asked to try again: failures kept for a few minutes are dropped first.
+  ipcMain.on('price:forget-failures', () => shared.trade.forgetFailures());
   ipcMain.on('price:log-unmatched', (_e, list) => {
     if (!Array.isArray(list) || !list.length) return;
     const mods = list.slice(0, 60).map((m) => `${String(m?.id ?? '').slice(0, 24)}: ${String(m?.text ?? '').slice(0, 120)}`);
@@ -52,17 +56,26 @@ function registerTradeIpc() {
   ipcMain.handle('price:travel', priceCall((token) => shared.trade.travelToHideout(token)));
   ipcMain.handle('price:exchange', priceCall((league, query) => shared.trade.exchange(String(league), query)));
   ipcMain.handle('trade:auth-status', priceCall((force) => tradeAuth.status(force === true)));
-  ipcMain.handle('trade:auth-login', priceCall(() => tradeAuth.login()));
+  ipcMain.handle(
+    'trade:auth-login',
+    priceCall(async () => {
+      const r = await tradeAuth.login();
+      shared.trade.forgetSearches();
+      return r;
+    }),
+  );
   ipcMain.handle(
     'trade:auth-logout',
     priceCall(async () => {
       const r = await tradeAuth.logout();
+      shared.trade.forgetSearches();
       // Required here: trade-live-ipc already requires this file.
       require('./trade-live-ipc.cjs').pauseLiveForLogout();
       return r;
     }),
   );
   ipcMain.handle('price:ninja', priceCall((league, type, force) => shared.trade.ninja(String(league), String(type), force === true)));
+  ipcMain.handle('price:history', priceCall((league, force) => economyHistory(String(league), force === true)));
 }
 
 Object.assign(exports, { registerTradeIpc, sendWhisper });

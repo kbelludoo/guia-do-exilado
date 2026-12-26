@@ -9,7 +9,8 @@ import { SlideIndicatorDirective } from '../ui/slide-indicator.directive';
 import { CampaignSettingsComponent } from '../leveling/campaign-settings.component';
 import { MapsSettingsComponent } from '../map-check/maps-settings.component';
 import { RegexSettingsComponent } from '../stash-search/regex-settings.component';
-import { COMMUNITY_SECTION, SECTIONS, SUPPORT_SECTION, SettingsState, sectionAlias } from './settings.state';
+import { COMMUNITY_SECTION, SECTIONS, SUPPORT_SECTION, knownSection } from './settings-sections';
+import { SettingsState } from './settings.state';
 import { SettingsGameComponent } from './settings-game.component';
 import { SettingsHotkeysComponent } from './settings-hotkeys.component';
 import { SettingsOverlaysComponent } from './settings-overlays.component';
@@ -52,6 +53,7 @@ export class SettingsComponent {
   protected readonly sections = SECTIONS;
   protected readonly support = SUPPORT_SECTION;
   protected readonly community = COMMUNITY_SECTION;
+  protected readonly searchSections = [...SECTIONS, SUPPORT_SECTION, COMMUNITY_SECTION];
   // -1 while not searching.
   protected readonly found = signal(-1);
   private router = inject(Router);
@@ -77,8 +79,8 @@ export class SettingsComponent {
 
     // Links like ?s=hotkeys open their section even with Settings already open.
     this.router.events.pipe(filter((e) => e instanceof NavigationEnd), takeUntilDestroyed()).subscribe(() => {
-      const s = sectionAlias(/[?&]s=([a-z]+)/.exec(location.hash)?.[1]);
-      if (s && (s === COMMUNITY_SECTION.id || SECTIONS.some((x) => x.id === s))) this.state.section.set(s);
+      const s = knownSection(/[?&]s=([a-z]+)/.exec(location.hash)?.[1]);
+      if (s) this.state.section.set(s);
     });
   }
 

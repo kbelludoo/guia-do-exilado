@@ -1,12 +1,24 @@
 import { Injectable } from '@angular/core';
 import { bridge } from '../background/bridge';
-import type { PersistedState } from '../background/models';
+import type { PersistedState, SavedCampaign } from '../background/models';
 
 const EMPTY: PersistedState = {
   guide: { stepId: null },
   timer: { run: null, currentAct: 1, manualPause: false },
   history: [],
+  owner: '',
+  unsure: false,
+  characters: {},
 };
+
+const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
+
+function readCharacters(raw: unknown): Record<string, SavedCampaign> {
+  if (!isRecord(raw)) return {};
+  return Object.fromEntries(
+    Object.entries(raw as Record<string, SavedCampaign>).filter(([name, c]) => name && isRecord(c) && isRecord(c.guide) && isRecord(c.timer) && Number.isFinite(c.at)),
+  );
+}
 
 @Injectable({ providedIn: 'root' })
 export class PersistedStateService {
@@ -19,6 +31,9 @@ export class PersistedStateService {
       guide: { ...EMPTY.guide, ...(s?.guide ?? {}) },
       timer: { ...EMPTY.timer, ...(s?.timer ?? {}) },
       history: s?.history ?? [],
+      owner: typeof s?.owner === 'string' ? s.owner : '',
+      unsure: !!s?.unsure,
+      characters: readCharacters(s?.characters),
     };
     // Only after the saved state is in memory: closing earlier must not overwrite it with the empty one.
     addEventListener('beforeunload', () => void bridge.state.set(this.data));

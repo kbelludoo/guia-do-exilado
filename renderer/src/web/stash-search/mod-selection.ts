@@ -38,11 +38,16 @@ export const emptySelection = (cls = 'rings', allMods = false): ModSelection => 
   needN: 2,
 });
 
+// The list had another text than the game: a search saved with it opens with the right one.
+const RENAMED: Record<string, string> = { '#% increased Charges': '#% increased maximum Charges', '#% increased Crossbow Reload Speed': '#% increased Crossbow Reload speed' };
+const renamed = (key: string): string => RENAMED[key] ?? key;
+
 // A saved search from before avoid/needN (or from an import) gets the defaults; its own mode is kept.
 export function selectionFromSaved(sel: SavedModSel): ModSelection {
   const base = emptySelection(sel.cls);
-  const avoid = (sel.avoid ?? []).filter((k) => !Object.hasOwn(sel.mods, k));
-  return { ...base, ...sel, allMods: !!sel.allMods, avoid, needN: sel.needN && sel.needN >= 1 ? Math.floor(sel.needN) : base.needN };
+  const mods = Object.fromEntries(Object.entries(sel.mods).map(([k, min]) => [renamed(k), min]));
+  const avoid = (sel.avoid ?? []).map(renamed).filter((k) => !Object.hasOwn(mods, k));
+  return { ...base, ...sel, mods, allMods: !!sel.allMods, avoid, needN: sel.needN && sel.needN >= 1 ? Math.floor(sel.needN) : base.needN };
 }
 
 // Picks that cannot roll on the chosen types are removed, not hidden: a hidden pick would still change the search.

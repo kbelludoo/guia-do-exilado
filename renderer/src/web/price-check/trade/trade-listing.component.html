@@ -33,9 +33,10 @@
           <span class="dot" [class]="r.status" [title]="statusTitle(r.status)"></span>
           {{ rate(r.amount) }}
           @if (r.image) {
-            <img [src]="r.image" alt="" class="ico s" />
+            <img [src]="r.image" [alt]="r.currencyText | game" [title]="r.currencyText | game" class="ico s" />
+          } @else {
+            <small>{{ r.currencyText | game }}</small>
           }
-          <small>{{ r.currencyText | game }}</small>
           @if (svc.normalized(r); as nv) {
             <small class="norm">({{ nv }})</small>
           }
@@ -76,17 +77,17 @@
         <span class="c-m" [title]="r.agoFull">{{ r.ago }}</span>
         <span class="acts">
           @if (r.whisper) {
-            <button class="eye-b" [disabled]="r.gone" (click)="svc.whisper(r)" [title]="'price.whisper' | t" [attr.aria-label]="'price.whisper' | t">
+            <button class="eye-b buy" [disabled]="r.gone" (click)="svc.whisper(r)" [title]="'price.whisper' | t" [attr.aria-label]="'price.whisper' | t">
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H8l-5 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" /></svg>
             </button>
-          } @else {
-            <button class="eye-b" [disabled]="r.gone || !svc.tradeUrl()" (click)="openSite.emit()" [title]="'price.noWhisper' | t" [attr.aria-label]="'live.openTrade' | t">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5" /></svg>
+          } @else if (!r.hideoutToken) {
+            <button class="eye-b buy" [disabled]="r.gone || !svc.tradeUrl()" (click)="openSite.emit()" [title]="'price.noWhisper' | t" [attr.aria-label]="'live.openTrade' | t">
+              <app-icon name="cart" [size]="16" [stroke]="1.8" />
             </button>
           }
           @if (r.hideoutToken) {
-            <button class="eye-b go" [disabled]="r.gone || svc.travelling()" (click)="svc.travel(r)" [title]="'price.travel' | t" [attr.aria-label]="'price.travel' | t">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11l9-7 9 7M5 10v10h14V10M10 20v-6h4v6" /></svg>
+            <button class="eye-b go" [disabled]="r.gone || svc.travelling()" [appBusy]="svc.travelling()" (click)="svc.travel(r)" [title]="'price.travel' | t" [attr.aria-label]="'price.travel' | t">
+              <app-icon name="house" [size]="16" [stroke]="1.8" />
             </button>
           }
         </span>
@@ -115,7 +116,7 @@
     </div>
   }
   @if (moreOnSite() && svc.tradeUrl()) {
-    <button class="more-site" (click)="openSite.emit()">{{ 'price.moreOnSite' | t: { n: rate(svc.total()) } }} ↗</button>
+    <button class="more-site" (click)="openSite.emit()"><app-icon name="cart" [size]="14" /> {{ 'price.moreOnSite' | t: { n: rate(svc.total()) } }}</button>
   }
 } @else if (svc.busy()) {
   <div class="skel" role="status">

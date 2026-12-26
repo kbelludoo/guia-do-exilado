@@ -6,7 +6,7 @@
   width: 100%;
   height: 2.5rem;
   padding: 0 14px;
-  border-radius: 999px;
+  border-radius: 10px;
   border: 1px solid var(--line-2);
   background: var(--bg-2);
   color: var(--text);
@@ -41,16 +41,17 @@
 .jump {
   display: flex;
   gap: 4px;
-  margin-bottom: 10px;
+  margin-bottom: 12px;
   flex-wrap: wrap;
+  border-bottom: 1px solid var(--line-2);
 }
 
 .jump button {
-  padding: 6px 8px;
-  border-radius: 9px;
-  border: 1px solid var(--line-2);
+  position: relative;
+  padding: 6px 8px 11px;
+  border: 0;
   background: transparent;
-  color: var(--muted);
+  color: var(--text-2);
   font: inherit;
   font-size: var(--fs-sm);
   cursor: pointer;
@@ -61,10 +62,21 @@
   flex: 1 1 auto;
 }
 
+.jump button:hover {
+  color: var(--text);
+}
+
 .jump button.on {
-  background: rgba(194, 122, 67, 0.2);
-  border-color: var(--copper);
   color: var(--copper-2);
+}
+
+.jump button.on::after {
+  content: '';
+  position: absolute;
+  inset: auto 0 -1px;
+  height: 3px;
+  border-radius: 3px;
+  background: linear-gradient(90deg, var(--copper), var(--copper-2));
 }
 
 .oh {
@@ -204,30 +216,36 @@
 
 .side2 {
   display: flex;
+  align-items: baseline;
   justify-content: space-between;
-  padding: 10px 6px 4px;
+  margin-bottom: 4px;
+  padding: 8px 8px 6px;
   color: var(--copper-2);
-  font-size: var(--fs-xs);
-  letter-spacing: 0.1em;
+  font: 600 var(--fs-sm) / 1.3 var(--font-title);
+  letter-spacing: 0.04em;
 }
 
 .side2 em {
   font-style: normal;
-  color: var(--title);
-  font-size: var(--fs-sm);
+  color: var(--muted);
+  font: 400 var(--fs-sm) / 1.3 var(--font-body);
   letter-spacing: 0;
 }
 
 .prow {
-  border-bottom: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+.prow:nth-of-type(even) {
+  background: var(--zebra);
 }
 
 .pr {
   width: 100%;
-  padding: 7px 6px;
+  padding: 8px;
   background: transparent;
   border: 0;
-  border-radius: 6px;
+  border-radius: 8px;
   color: var(--text);
   font: inherit;
   text-align: left;
@@ -235,7 +253,7 @@
 }
 
 .pr:hover {
-  background: rgba(255, 255, 255, 0.03);
+  background: rgba(201, 138, 82, 0.1);
 }
 
 .pi {
@@ -244,8 +262,6 @@
   justify-content: center;
   width: 1.6rem;
   height: 1.6rem;
-  border-radius: 6px;
-  background: var(--bg-2);
   color: var(--muted);
 }
 
@@ -454,10 +470,10 @@
   gap: 8px;
   margin: 16px 0 8px;
   padding-bottom: 4px;
-  border-bottom: 1px solid var(--copper-dim);
-  color: var(--title);
-  font-family: var(--font-title);
-  font-size: var(--fs-md);
+  border-bottom: 1px solid var(--line-2);
+  color: var(--copper-2);
+  font: 600 var(--fs-md) / 1.3 var(--font-title);
+  letter-spacing: 0.04em;
 }
 
 .secx:first-child {
@@ -493,15 +509,16 @@
 }
 
 .pn .tagb {
+  display: inline-block;
   margin-left: 6px;
-  padding: 0 5px;
-  border-radius: 4px;
-  background: #28406a;
-  color: #cfe0ff;
+  padding: 0 7px;
+  border: 1px solid rgba(127, 184, 240, 0.22);
+  border-radius: 6px;
+  background: rgba(127, 184, 240, 0.08);
+  color: #a9c4e0;
   font-style: normal;
   font-size: var(--fs-xs);
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
+  text-transform: capitalize;
   white-space: nowrap;
 }
 
@@ -513,15 +530,14 @@
 // Green = tiers (dim when none can roll now), grey = top tier level, red = family weight.
 .pills {
   display: inline-flex;
-  gap: 2px;
+  gap: 3px;
   font-variant-numeric: tabular-nums;
 }
 
 .pills i {
   min-width: 1.6rem;
   padding: 1px 6px;
-  border-radius: 999px;
-  color: #fff;
+  border-radius: 6px;
   font-style: normal;
   font-weight: 600;
   font-size: var(--fs-xs);
@@ -529,20 +545,23 @@
 }
 
 .pills .pt {
-  background: #2f7a3c;
+  background: rgba(127, 209, 139, 0.13);
+  color: var(--ok);
 }
 
 .pills .pt.dim {
-  background: #3d4a3f;
+  background: rgba(255, 240, 220, 0.05);
   color: var(--muted);
 }
 
 .pills .pl {
-  background: #5a544b;
+  background: rgba(255, 240, 220, 0.07);
+  color: var(--text-2);
 }
 
 .pills .pw {
-  background: #a8392b;
+  background: rgba(236, 106, 90, 0.13);
+  color: #ec8d7f;
 }
 
 .egrid {

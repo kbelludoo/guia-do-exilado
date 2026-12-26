@@ -113,7 +113,7 @@ await test('leitura: buscas por tipo, segunda busca só passando de 100, anúnci
   const seen = [];
   const r = await p.readStash({ trade: t, league: 'Standard', account: 'Exilado#1234', onProgress: (x) => seen.push(x.stage) });
   const searches = t.calls.filter((c) => c.kind === 'search');
-  assert.deepEqual(searches.map((c) => c.q.sort.price), ['desc', 'asc', 'desc', 'desc', 'desc']);
+  assert.deepEqual(searches.map((c) => c.q.sort.price), ['desc', 'asc', 'desc', 'desc', 'desc', 'asc']);
   assert.ok(searches.every((c) => c.opts.reserve === p.RESERVE && c.opts.maxWaitMs === p.WAIT_MS && c.opts.noCache === true && c.opts.anonRetry === false));
   const fetches = t.calls.filter((c) => c.kind === 'fetch');
   assert.ok(fetches.every((c) => c.ids.length <= 10 && c.opts.reserve === p.RESERVE && c.opts.noCache === true && c.opts.anonRetry === false));
@@ -122,6 +122,24 @@ await test('leitura: buscas por tipo, segunda busca só passando de 100, anúnci
   assert.ok(r.requests <= p.MAX_REQUESTS);
   assert.ok(seen.includes('search') && seen.includes('fetch'));
   assert.equal(r.unread, Math.max(0, 400 - r.listings.length));
+});
+
+await test('mais de 100 itens comuns: segunda busca ao contrário lê até 200', async () => {
+  const t = fakeTrade({ totals: { currency: 0, 'map.fragment': 0, unique: 0, all: 250 } });
+  const r = await p.readStash({ trade: t, league: 'Standard', account: 'Exilado#1234' });
+  assert.equal(r.listings.length, 200);
+  assert.equal(r.unread, 50);
+  assert.ok(r.requests <= p.MAX_REQUESTS);
+});
+
+await test('gema bruta: nível pelas propriedades quando não vem no nome', () => {
+  const idx = p.buildPriceIndex({ Currency: PAGES.Currency, UncutGems: { lines: { g: { name: 'Uncut Skill Gem (Level 20)', value: 3.33 } } } });
+  const plain = p.readListing(listing('Gemas', { typeLine: 'Uncut Skill Gem', baseType: 'Uncut Skill Gem', rarity: 'Normal', properties: [{ name: 'Level', values: [['20', 0]] }] }));
+  assert.equal(plain.name, 'Uncut Skill Gem (Level 20)');
+  assert.equal(p.priceFor(idx, plain).div, 3.33);
+  const named = p.readListing(listing('Gemas', { typeLine: 'Uncut Skill Gem (Level 20)', baseType: 'Uncut Skill Gem', rarity: 'Normal' }));
+  assert.equal(named.name, 'Uncut Skill Gem (Level 20)');
+  assert.equal(p.priceFor(idx, named).div, 3.33);
 });
 
 await test('teto de pedidos: nunca passa e conta o que não foi lido', async () => {
@@ -283,6 +301,66 @@ await test('trava de 30 min: conta da última leitura com itens e vale depois de
   s = store.nextSaved(s, { ...base, account: 'Outro#9999', at: t0 + 4 * CD, items: [], partial: { code: 'error', retry: 0 } });
   assert.equal(s.lockAt, t0 + CD + 1, 'trocar de conta não zera a trava');
   assert.equal(store.withTabs(s, []).lockAt, s.lockAt, 'marcar abas mantém a trava');
+});
+
+await test('leitura completa sem nenhum item não apaga a leitura salva', () => {
+  const items = [{ name: 'Divine Orb', base: 'Divine Orb', icon: '', qty: 3, price: 1, tab: 'Moedas', kind: 'Currency', unique: false }];
+  const base = { league: 'Standard', account: 'Exilado#1234', pricesAt: 7, exPerDiv: 100, unread: 0, capped: false, partial: null, items };
+  const good = store.withTabs(store.nextSaved(null, { ...base, at: 1 }), ['Moedas']);
+  const typo = store.nextSaved(good, { ...base, account: 'Exilbdo#1234', at: 2, items: [] });
+  assert.deepEqual({ ...typo, noTabs: '', lockAt: good.lockAt }, good, 'conta errada: tudo da outra conta continua');
+  assert.equal(typo.noTabs, 'Exilbdo#1234');
+  assert.equal(typo.lockAt, 2, 'a espera continua valendo');
+  assert.deepEqual(store.cleanSaved(JSON.parse(JSON.stringify(typo))), typo, 'o aviso continua depois de reabrir');
+  const same = store.nextSaved(good, { ...base, at: 3, items: [] });
+  assert.deepEqual([same.items.length, same.history.length, same.noTabs], [1, 1, 'Exilado#1234'], 'a própria conta com as abas fechadas também não perde nada');
+  assert.equal(store.nextSaved(typo, { ...base, at: 4 }).noTabs, '', 'uma leitura com itens tira o aviso');
+  const first = store.nextSaved(null, { ...base, at: 5, items: [] });
+  assert.deepEqual([first.account, first.noTabs, first.lockAt, first.history.length], ['', 'Exilado#1234', 5, 0], 'primeira leitura vazia: nenhum ponto no gráfico');
+  assert.equal(store.cleanSaved({ ...good, noTabs: 'estragado' }).noTabs, '');
+});
+
+await test('histórico: cada ponto guarda o valor por aba, inclusive das que estão fora do total', () => {
+  const item = (tab, price, qty = 1) => ({ name: 'X' + tab, base: '', icon: '', qty, price, tab, kind: price == null ? '' : 'Currency', unique: false });
+  const reading = (at, items, extra = {}) => ({ league: 'L', account: 'A#1234', at, pricesAt: at, exPerDiv: 100, unread: 0, capped: false, partial: null, items, ...extra });
+  let s = store.nextSaved(null, reading(1, [item('A', 40), item('B', 10), item('C', null)]));
+  s = store.withTabs(s, ['A']);
+  s = store.nextSaved(s, reading(2, [item('A', 41), item('B', 12)]));
+  assert.equal(s.history[1].div, 12);
+  assert.deepEqual(s.history.map((h) => h.tabs), [[['A', 40], ['B', 10]], [['A', 41], ['B', 12]]]);
+  assert.deepEqual(store.cleanSaved(JSON.parse(JSON.stringify(s))).history, s.history, 'sobrevive a salvar e abrir');
+});
+
+await test('histórico antigo: a última leitura completa ganha o valor por aba; as outras ficam como estão', () => {
+  const items = [{ name: 'X', base: '', icon: '', qty: 2, price: 5, tab: 'A', kind: 'Currency', unique: false }];
+  const raw = { v: store.VERSION, league: 'L', account: 'A#1234', at: 9, items, off: [], history: [{ at: 5, div: 8 }, { at: 9, div: 10 }] };
+  assert.deepEqual(store.cleanSaved(raw).history, [{ at: 5, div: 8 }, { at: 9, div: 10, tabs: [['A', 10]] }]);
+  assert.ok(!store.cleanSaved({ ...raw, at: 12 }).history[1].tabs, 'leitura parcial depois: os itens não são daquele ponto');
+});
+
+await test('histórico: valor por aba estragado é descartado e o tamanho do arquivo tem limite', () => {
+  const bad = { v: store.VERSION, league: 'L', account: 'A#1234', at: 1, items: [], off: [], history: [{ at: 5, div: 8, tabs: [['A', 3], ['B', -1], 'x', ['C'], ['__proto__', 2]] }, { at: 6, div: 8, tabs: 'x' }] };
+  const h = store.cleanSaved(bad).history;
+  assert.deepEqual(h[0].tabs, [['A', 3], ['__proto__', 2]]);
+  assert.ok(!('tabs' in h[1]));
+  const many = Array.from({ length: 300 }, (_, i) => ({ name: 'X', base: '', icon: '', qty: 1, price: 5, tab: 'Aba ' + i, kind: 'Currency', unique: false }));
+  let s = null;
+  for (let at = 1; at <= 80; at++) s = store.nextSaved(s, { league: 'L', account: 'A#1234', at, pricesAt: at, exPerDiv: 1, unread: 0, capped: false, partial: null, items: many });
+  assert.equal(s.history.length, store.MAX_TAB_VALUES / 300, 'o ponto mais velho sai inteiro: sem o detalhe ele contaria as abas erradas');
+  assert.ok(s.history.every((x) => x.tabs.length === 300));
+  assert.equal(s.history.at(-1).at, 80);
+});
+
+await test('aba fora do total que ficou vazia continua fora quando volta', () => {
+  const item = (tab, price) => ({ name: 'X', base: '', icon: '', qty: 1, price, tab, kind: 'Currency', unique: false });
+  const reading = (at, items) => ({ league: 'L', account: 'A#1234', at, pricesAt: at, exPerDiv: 1, unread: 0, capped: false, partial: null, items });
+  let s = store.withTabs(store.nextSaved(null, reading(1, [item('A', 40), item('B', 10)])), ['A']);
+  s = store.nextSaved(s, reading(2, [item('B', 11)]));
+  assert.deepEqual(s.off, ['A']);
+  s = store.withTabs(s, ['A']);
+  assert.deepEqual(s.off, ['A'], 'mexer nas outras abas não perde a marca');
+  s = store.nextSaved(s, reading(3, [item('A', 30), item('B', 12)]));
+  assert.deepEqual(s.history.map((h) => h.div), [50, 11, 12]);
 });
 
 console.log(`${checked - errors}/${checked} ok`);

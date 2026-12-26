@@ -1,8 +1,11 @@
 // One saved search (ModSelection) makes the stash regex here and the trade search in mod-trade.ts. Tests: npm run test:mod-search.
 import { BASE_CLASSES } from './base-classes';
-import { type ModLang, type ModSearch, type ModTokens, type RegexBase, type RegexModData, type StatLine, buildModSearch, numberAtLeast, statLines } from './mod-regex';
+import { type ModLang, type ModSearch, type ModTokens, type RegexBase, type RegexModData, type StatLine, buildModSearch, hasMin, numberAtLeast, statLines } from './mod-regex';
 import type { ModKind, ModSelection } from './mod-selection';
 import { VENDOR_GROUPS, type VendorOption, optPattern } from './vendor-regex';
+
+// "Item Class: Tablet" / "Classe do Item: Tábua": with no type chosen, mods alone also hit other items.
+const TABLET_CLASS: Record<ModLang, string> = { en: 's: tab', pt: 'm: t.bua' };
 
 export const MOD_RARITIES: Record<ModKind, string[]> = { tablet: ['rare', 'magic', 'normal'], relic: [], base: ['rare', 'magic', 'normal'] };
 
@@ -15,13 +18,23 @@ export function chosenBases(data: RegexModData, sel: ModSelection): RegexBase[] 
   return data.bases.filter((b) => sel.bases.includes(b.en));
 }
 
+// Highest value the line has on these types ("additional Shrines": 2 only on the Overseer Tablet).
+function onTypes(l: StatLine, subs: ReadonlySet<string>): StatLine {
+  const max = Math.max(0, ...[...subs].map((s) => l.maxBySub[s] ?? 0));
+  return max && max < l.max ? { ...l, max } : l;
+}
+
+// A minimum typed for another type does not count where the modifier only rolls 1.
+export const minOf = (sel: ModSelection, l: StatLine): number => (hasMin(l) ? sel.mods[l.key] : 0);
+
 // Lines that can roll on the chosen types (all of them when no type); `all` = every equipment's lines (bases "all mods").
 export function possibleLines(data: RegexModData, sel: ModSelection, all = false): StatLine[] {
-  const lines = statLines(data);
+  // A line that left the game shows only where the player already picked it.
+  const lines = statLines(data).filter((l) => !l.old || Object.hasOwn(sel.mods, l.key) || sel.avoid?.includes(l.key));
   if (all) return lines;
   const subs = new Set(chosenBases(data, sel).map((b) => b.sub).filter(Boolean));
   if (!subs.size && sel.attr) subs.add(sel.attr);
-  return lines.filter((l) => !subs.size || !l.subs.length || l.subs.some((s) => subs.has(s)));
+  return lines.filter((l) => !subs.size || !l.subs.length || l.subs.some((s) => subs.has(s))).map((l) => onTypes(l, subs));
 }
 
 // Mode "1 of each" with picks on one side only would be a plain "any of these".
@@ -46,13 +59,15 @@ export function selectionSearch(i: SelectionSearchInput): ModSearch {
   const required: string[] = [];
   const bases = chosenBases(data, sel);
   if (bases.length) required.push(bases.map((b) => tokens.base(b.en)).join('|'));
+  else if (kind === 'tablet') required.push(TABLET_CLASS[lang]);
   // A base token is only unique inside its class ("gold" is also in other items), so the class always goes along.
   if (kind === 'base') {
     const cls = BASE_CLASSES.find((c) => c.id === sel.cls);
     if (cls) required.push(optPattern(cls, lang));
   }
   required.push(rarityOptions(kind).filter((r) => sel.rarity.includes(r.id)).map((r) => optPattern(r, lang)).join('|'));
-  if (kind === 'tablet' && sel.minUses > 0) required.push(lang === 'pt' ? `restam ${numberAtLeast(sel.minUses)} util` : `${numberAtLeast(sel.minUses)} uses rem`);
+  // Every tablet has at least 1 use, and 1 is singular in the game ("1 use remaining", "Resta 1 utilização").
+  if (kind === 'tablet' && sel.minUses > 1) required.push(lang === 'pt' ? `restam ${numberAtLeast(sel.minUses)} util` : `${numberAtLeast(sel.minUses)} uses rem`);
   if (kind === 'base' && sel.minItemLevel > 0) required.push(`${lang === 'pt' ? 'do item: ' : 'm level: '}${numberAtLeast(sel.minItemLevel)}`);
   const possible = possibleLines(data, sel, i.all);
   const byKey = new Map(possible.map((l) => [l.key, l]));
@@ -60,7 +75,7 @@ export function selectionSearch(i: SelectionSearchInput): ModSearch {
   const pickedLines = Object.keys(sel.mods).flatMap((k) => byKey.get(k) ?? []);
   if (needsBothSides(sel, pickedLines)) return EMPTY;
   const avoid = (sel.avoid ?? []).filter((k) => byKey.has(k) && !Object.hasOwn(sel.mods, k));
-  const picked = pickedLines.map((l) => ({ key: l.key, gen: l.gen, min: sel.mods[l.key] }));
+  const picked = pickedLines.map((l) => ({ key: l.key, gen: l.gen, min: minOf(sel, l) }));
   // A class alone (nothing chosen) is not worth a search.
   const something = picked.length || avoid.length || bases.length || sel.rarity.length || sel.minUses || sel.minItemLevel;
   return something ? buildModSearch({ required, picked, mode: sel.mode, avoid }, tokens) : EMPTY;

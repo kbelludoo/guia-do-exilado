@@ -1,5 +1,5 @@
 <div class="hist-panel">
-  <h3>{{ 'craft.history' | t }} <span class="n">{{ 'craft.actions' | t: { n: state.history().length } }}</span></h3>
+  <h3>{{ 'craft.history' | t }} <span class="n">{{ (state.history().length === 1 ? 'craft.action' : 'craft.actions') | t: { n: state.history().length } }}</span></h3>
   <div class="hlist">
     @for (x of historyRev(); track x.i) {
       <button class="hrow" (click)="undoTo(x.i)" [title]="'craft.history.back' | t">

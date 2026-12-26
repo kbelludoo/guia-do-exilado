@@ -1,44 +1,93 @@
-.tiles-card {
-  padding: 8px;
+.card {
+  --name: #f3e6d3;
+  &[data-rarity='Magic'] {
+    --glow: 122, 140, 255;
+    --name: #a3aaff;
+  }
+  &[data-rarity='Rare'] {
+    --glow: 241, 196, 83;
+    --name: #ffde64;
+  }
+  &[data-rarity='Unique'] {
+    --glow: 224, 138, 72;
+    --name: #f0a466;
+  }
+  &[data-rarity='Gem'] {
+    --glow: 60, 170, 160;
+    --name: #5fd0c5;
+  }
+}
+
+.name {
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--name);
+  font: 600 21px/25px var(--font-title);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.info {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 12px;
+  margin-top: 3px;
+  color: #a99c8a;
+  font-size: 15px;
+  b {
+    color: #fff;
+    font-weight: 600;
+  }
+}
+
+.room {
+  display: block;
 }
 
 .tiles {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(90px, 1fr));
-  gap: 6px;
+  display: flex;
+  justify-content: space-between;
+  gap: 4px;
+  margin-top: 10px;
+  padding-top: 11px;
+  border-top: 1px solid rgba(201, 138, 82, 0.3);
 }
 
 .tile {
+  flex: 1;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 10px;
-  padding: 18px 6px 14px;
+  gap: 5px;
+  padding: 0;
   border: none;
-  border-radius: 8px;
-  background: transparent;
-  color: #ead9bf;
-  font-family: var(--font-body);
-  font-size: 19px;
-  line-height: 1.15;
+  background: none;
+  color: #e3d3bf;
+  font: 500 14px/16px var(--font-body);
   text-align: center;
   cursor: pointer;
+  &:hover:not(:disabled) {
+    color: #ffd9b0;
+  }
+  &:disabled {
+    opacity: 0.35;
+    cursor: default;
+  }
 }
 
-.tile app-icon {
-  color: #d49a5c;
-}
-
-.tile:hover:not(:disabled) {
-  background: rgba(194, 122, 67, 0.2);
-  color: #fff3df;
-}
-
-.tile:hover:not(:disabled) app-icon {
-  color: #ffc796;
-}
-
-.tile:disabled {
-  opacity: 0.35;
-  cursor: default;
+.dot {
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  background: #17110d;
+  box-shadow:
+    0 0 0 1px #6b4c30,
+    0 0 0 2.5px #000;
+  color: #d3a271;
+  .tile:hover:not(:disabled) & {
+    background: #7c4822;
+    color: #fff1de;
+  }
 }

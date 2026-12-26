@@ -1,6 +1,5 @@
 :host {
   container-type: inline-size;
-  --cell: 52px;
 }
 
 .bx-h {
@@ -59,6 +58,7 @@
 }
 
 .eq {
+  --cell: clamp(40px, 5.4cqi, 62px);
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
   gap: var(--space-lg);
@@ -66,7 +66,7 @@
 }
 
 // Narrow panel: smaller slots and the list below the grid.
-@container (max-width: 46rem) {
+@container (max-width: 40rem) {
   .eq {
     grid-template-columns: minmax(0, 1fr);
     justify-items: center;
@@ -76,7 +76,7 @@
   }
 }
 @container (max-width: 30rem) {
-  :host {
+  .eq {
     --cell: 36px;
   }
 }
@@ -209,46 +209,74 @@
   line-height: 1.2;
 }
 
+// One list beside the doll: both sides flow together, in the doll order.
+.side {
+  display: grid;
+}
+
 .list {
-  list-style: none;
+  display: contents;
   margin: 0;
   padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
+  list-style: none;
   li {
+    order: var(--rank);
     display: grid;
-    grid-template-columns: 28px minmax(4.8rem, auto) minmax(0, 1fr) auto minmax(4.6rem, auto);
+    grid-template-columns: 4.6rem 26px minmax(0, 1fr) auto;
     align-items: center;
-    gap: 8px;
-    min-width: 0;
-    padding: 4px 7px;
-    border-bottom: 1px solid rgba(255, 255, 255, 0.05);
-    border-radius: 5px;
-    font-size: var(--fs-xs);
+    gap: 9px;
+    padding: 5px 10px;
+    border-radius: 7px;
+    font-size: var(--fs-sm);
     cursor: pointer;
     outline: none;
     transition: background var(--dur);
+    &.alt {
+      background: var(--zebra);
+    }
     &:hover,
     &:focus-visible,
     &.on {
-      background: rgba(201, 138, 82, 0.12);
+      background: rgba(201, 138, 82, 0.17);
     }
   }
   .k {
     color: var(--muted);
-    white-space: nowrap;
-    em {
-      color: var(--ok);
-      font-style: normal;
+    font-size: var(--fs-xs);
+  }
+  .ic {
+    display: grid;
+    place-items: center;
+    height: 26px;
+    color: var(--muted);
+    img {
+      max-width: 26px;
+      max-height: 26px;
+      object-fit: contain;
+      filter: brightness(1.35);
     }
+  }
+  .row-end {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    white-space: nowrap;
   }
   .nm {
     min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
     font-weight: 600;
+    line-height: 1.35;
+  }
+  em {
+    justify-self: start;
+    padding: 0 6px;
+    border-radius: 5px;
+    background: var(--ok);
+    color: #0f1a10;
+    font-size: var(--fs-xs);
+    font-style: normal;
+    font-weight: 700;
+    line-height: 1.4;
   }
 }
 
@@ -368,10 +396,83 @@
 }
 
 .hint {
-  margin: var(--space-sm) 0 0;
+  order: 999;
+  margin: var(--space-sm) 10px 0;
   color: var(--muted);
   font-size: var(--fs-xs);
   &.err {
     color: #e07a5f;
+  }
+}
+
+// Maximized window: bigger doll in the middle, the list split on both sides of it (labels outside, swaps next to the doll).
+@container (min-width: 68rem) {
+  .eq {
+    --cell: clamp(56px, 4cqi, 66px);
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    grid-template-areas: 'l inv r' '. hint .';
+    align-items: center;
+    gap: var(--space-sm) var(--space-lg);
+  }
+  .inv {
+    grid-area: inv;
+  }
+  .side {
+    display: contents;
+  }
+  .list {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    li {
+      grid-template-columns: 4.6rem minmax(0, 1fr) auto 26px;
+      &:nth-child(even) {
+        background: var(--zebra);
+      }
+      &:nth-child(odd):not(.on) {
+        background: none;
+      }
+    }
+    .k {
+      grid-area: 1 / 1;
+    }
+    b {
+      grid-area: 1 / 2;
+      text-align: right;
+    }
+    em {
+      grid-area: 1 / 3;
+    }
+    .ic {
+      grid-area: 1 / 4;
+    }
+  }
+  .l {
+    grid-area: l;
+  }
+  .r {
+    grid-area: r;
+    li {
+      grid-template-columns: 26px auto minmax(0, 1fr) 4.6rem;
+    }
+    .k {
+      grid-area: 1 / 4;
+      text-align: right;
+    }
+    b {
+      grid-area: 1 / 3;
+      text-align: left;
+    }
+    em {
+      grid-area: 1 / 2;
+    }
+    .ic {
+      grid-area: 1 / 1;
+    }
+  }
+  .hint {
+    grid-area: hint;
+    margin: 0;
+    text-align: center;
   }
 }

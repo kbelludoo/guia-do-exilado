@@ -1,0 +1,14 @@
+<h4>{{ 'eco2.flip.steps' | t }}</h4>
+<ol>
+  @for (s of steps(); track $index) {
+    <li>
+      <app-eco-amount [text]="eco.fmt(s.give)" [src]="h.itemIcon(s.from)" [name]="h.name(s.from)" />
+      <span class="muted">{{ 'eco2.flip.for' | t }}</span>
+      <app-eco-amount [text]="eco.fmt(s.get)" [src]="h.itemIcon(s.to)" [name]="h.name(s.to)" />
+    </li>
+  }
+</ol>
+<div class="facts">
+  <span>{{ 'eco2.flip.gainEnd' | t }}</span>
+  <b class="up"><app-eco-amount [text]="'+' + eco.fmt(gain())" [src]="h.itemIcon(loop().steps[0])" [name]="h.name(loop().steps[0])" /> ({{ h.pct(loop().gain) }})</b>
+</div>

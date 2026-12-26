@@ -1,0 +1,128 @@
+:host {
+  display: flex;
+  flex-direction: column;
+  gap: 0.7rem;
+  min-width: 0;
+}
+
+header {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-sm);
+  h2 {
+    margin-right: auto;
+    font-size: var(--fs-xl);
+  }
+}
+
+h3 {
+  margin-top: 0.5rem;
+  padding-top: 0.9rem;
+  border-top: 1px solid var(--line);
+}
+
+p {
+  margin: 0;
+}
+
+p,
+li,
+.krow {
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+  line-height: 1.55;
+}
+
+.intro {
+  color: var(--text);
+  font-size: var(--fs-md);
+}
+
+ul {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding-left: 1.3em;
+  li::marker {
+    color: var(--copper);
+  }
+}
+
+ol {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  li {
+    display: flex;
+    gap: 0.7rem;
+  }
+  i {
+    flex: none;
+    width: 1.1rem;
+    color: var(--copper-2);
+    font-family: var(--font-title);
+    font-style: normal;
+    text-align: right;
+  }
+}
+
+.tip {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-sm);
+  color: var(--copper-2);
+  &.warn {
+    color: var(--warn);
+  }
+  app-icon {
+    flex: none;
+    margin-top: 2px;
+  }
+}
+
+.keys {
+  display: flex;
+  flex-direction: column;
+}
+
+.krow {
+  display: grid;
+  // Same key column in every row and block, so the descriptions line up.
+  grid-template-columns: 13rem minmax(0, 1fr);
+  gap: var(--space-md);
+  align-items: center;
+  padding: 0.4rem 0.6rem;
+  border-radius: 8px;
+}
+
+figure {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-md);
+  margin: var(--space-xs) 0;
+  padding: var(--space-xl) var(--space-lg) var(--space-md);
+  border: 1px dashed var(--line-2);
+  border-radius: 14px;
+  background: rgba(0, 0, 0, 0.18);
+}
+
+figcaption {
+  color: var(--muted);
+  font-size: var(--fs-xs);
+  text-align: center;
+}
+
+.demo-tag {
+  position: absolute;
+  top: var(--space-sm);
+  left: var(--space-md);
+  color: var(--muted);
+  font-size: var(--fs-xs);
+}

@@ -1,0 +1,295 @@
+// Shared look of Live search, Macros, Alarms, Notes and Class wheel.
+:host {
+  display: block;
+  container: tool / inline-size;
+  font-size: var(--fs-sm);
+}
+
+.two {
+  display: grid;
+  grid-template-columns: 22.5rem minmax(0, 1fr);
+  gap: 12px;
+  align-items: start;
+}
+
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.pn {
+  min-width: 0;
+  padding: 14px 16px 16px;
+}
+
+.ph {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  min-height: 30px;
+  margin-bottom: 10px;
+}
+
+h3 {
+  margin: 0;
+  font-family: var(--font-title);
+  font-size: var(--fs-md);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: var(--copper-2);
+}
+
+h4 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 8px;
+  font-family: var(--font-body);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  letter-spacing: 0;
+  color: var(--text-2);
+}
+
+.gr {
+  flex: 1;
+  min-width: 0;
+}
+
+.mut,
+small {
+  color: var(--muted);
+  font-size: var(--fs-xs);
+  font-weight: 400;
+}
+
+.ln {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.tx {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 1.3;
+  b {
+    overflow: hidden;
+    font-weight: 600;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+
+.el {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.note {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 12px 0 0;
+  color: var(--muted);
+  font-size: var(--fs-xs);
+}
+
+.empty {
+  margin: 0;
+  padding: 14px 4px;
+  color: var(--muted);
+  text-align: center;
+}
+
+.bad {
+  margin: 6px 0 0;
+  color: var(--danger);
+  font-size: var(--fs-xs);
+}
+
+input:not([type='range']):not([type='checkbox']) {
+  width: 100%;
+  min-width: 0;
+  height: 38px;
+  padding: 0 12px;
+  border: 1px solid var(--line-2);
+  background: rgba(0, 0, 0, 0.25);
+  color: var(--text);
+  font: inherit;
+  &:focus {
+    outline: none;
+    border-color: var(--copper-dim);
+  }
+}
+
+.vol {
+  width: 84px;
+}
+
+.al {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-2);
+  font-size: var(--fs-xs);
+  cursor: pointer;
+}
+
+kbd {
+  padding: 1px 7px;
+  border: 1px solid var(--line-2);
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.3);
+  color: var(--copper-2);
+  font: 600 var(--fs-xs) var(--font-body);
+}
+
+.btn.full {
+  justify-content: center;
+  width: 100%;
+  margin-top: 12px;
+}
+
+.btn.sq {
+  flex: none;
+  justify-content: center;
+  width: 34px;
+  padding-inline: 0;
+}
+
+// Striped list, edge to edge in the panel.
+.rows.z {
+  margin: 0 -8px;
+  > * {
+    border-bottom: 1px solid rgba(255, 220, 180, 0.05);
+  }
+  > :nth-child(even) {
+    background: var(--zebra);
+  }
+}
+
+// Icon button.
+.ib {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+  &:hover:not(:disabled) {
+    background: rgba(255, 240, 220, 0.06);
+    color: var(--title);
+  }
+  &:disabled {
+    opacity: 0.4;
+    cursor: default;
+  }
+  &.bx {
+    border-color: var(--glass-line);
+    background: rgba(255, 240, 220, 0.03);
+    color: var(--text-2);
+  }
+  &:focus-visible {
+    outline: 2px solid var(--copper);
+    outline-offset: 1px;
+  }
+}
+
+.sel.sel {
+  background: linear-gradient(90deg, rgba(201, 138, 82, 0.26), rgba(201, 138, 82, 0.08));
+  box-shadow: 0 0 0 1px rgba(201, 138, 82, 0.3);
+}
+
+.seg {
+  display: grid;
+  grid-auto-columns: 1fr;
+  grid-auto-flow: column;
+  padding: 3px;
+  border: 1px solid var(--line-2);
+  border-radius: 10px;
+  background: rgba(0, 0, 0, 0.25);
+}
+
+.seg button,
+.opt {
+  height: 32px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: none;
+  color: var(--text-2);
+  font: 600 var(--fs-sm) var(--font-body);
+  cursor: pointer;
+  &:hover:not(:disabled) {
+    color: var(--title);
+  }
+  &.on {
+    border-color: rgba(201, 138, 82, 0.5);
+    background: rgba(201, 138, 82, 0.2);
+    color: #fff3e2;
+  }
+}
+
+// Small menu under a button.
+.more {
+  position: relative;
+  flex: none;
+}
+
+.pop {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  min-width: 11rem;
+  padding: 5px;
+  border: 1px solid var(--line-2);
+  border-radius: 11px;
+  background: #1b1612;
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.5);
+  button {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    padding: 8px 10px;
+    border: 0;
+    border-radius: 7px;
+    background: none;
+    color: var(--text);
+    font: inherit;
+    text-align: left;
+    white-space: nowrap;
+    cursor: pointer;
+    &:hover {
+      background: rgba(201, 138, 82, 0.16);
+    }
+    app-icon {
+      color: var(--copper-2);
+    }
+    &.del:hover,
+    &.del:hover app-icon {
+      color: var(--danger);
+    }
+  }
+}
+
+// The room left by the side menu, not the window.
+@container tool (max-width: 850px) {
+  .two {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

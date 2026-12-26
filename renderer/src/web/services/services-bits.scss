@@ -2,7 +2,7 @@
   display: inline-flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 4px 8px;
+  gap: 1px 8px;
   min-width: 0;
 }
 
@@ -64,7 +64,7 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 4px 6px;
+  gap: 1px 6px;
   min-width: 0;
 }
 
@@ -79,10 +79,11 @@
   display: inline-flex;
   align-items: center;
   gap: 3px;
-  padding: 0 8px;
+  padding: 0 7px;
   border: 1px solid;
   border-radius: 999px;
   font-size: var(--fs-xs);
+  line-height: 1.35;
   white-space: nowrap;
 }
 
@@ -111,14 +112,12 @@
 .avail {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 1px 9px;
-  border: 1px solid var(--line-2);
-  border-radius: 999px;
+  gap: 7px;
   color: var(--muted);
-  font-size: var(--fs-xs);
-  white-space: nowrap;
+  font-size: var(--fs-sm);
+  line-height: 1.35;
   i {
+    flex: none;
     width: 7px;
     height: 7px;
     border-radius: 50%;
@@ -126,11 +125,17 @@
   }
   &.on {
     color: var(--ok);
-    border-color: rgba(127, 209, 139, 0.35);
-    background: rgba(127, 209, 139, 0.06);
-    i {
-      box-shadow: 0 0 6px currentColor;
-    }
+    font-weight: 600;
+  }
+}
+
+.note {
+  flex-basis: 100%;
+  color: var(--muted);
+  font-size: var(--fs-xs);
+  line-height: 1.45;
+  b {
+    color: #e8c35a;
   }
 }
 
@@ -138,6 +143,7 @@
   flex-basis: 100%;
   color: var(--muted);
   font-size: var(--fs-xs);
+  line-height: 1.45;
 }
 
 .week {

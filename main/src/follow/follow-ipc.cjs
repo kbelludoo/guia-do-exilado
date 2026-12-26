@@ -83,14 +83,29 @@ function readPob(xmlPath) {
   }
 }
 
-// The imported PoB goes to the Upgrader builds folder; the page then lists it in Minhas builds (profile id = build id).
+const pobFileName = (id) => `follow-${id}.xml`;
+
+const MAX_EDITED = 3;
+
+// What the player changed in PoB2 stays beside the new file: the last few versions.
+function keepEdited(id, xmlPath) {
+  const pob = store.loadBuild(id)?.pob;
+  if (!pob || !fs.existsSync(xmlPath) || (!pob.edited && fs.statSync(xmlPath).mtimeMs === pob.mtimeMs)) return;
+  const prefix = `follow-${id}.old-`;
+  fs.copyFileSync(xmlPath, path.join(pobDir, `${prefix}${Date.now()}.xml`));
+  const kept = fs.readdirSync(pobDir).filter((f) => f.startsWith(prefix)).sort();
+  for (const f of kept.slice(0, -MAX_EDITED)) fs.unlinkSync(path.join(pobDir, f));
+}
+
+// The imported PoB goes to the app's builds folder; the page then lists it in the saved builds (profile id = build id).
 function withPobFile(build) {
   const xml = pobXmlOf(build);
   // Same cap as reading it back, so a written file is never refused later.
   if (!xml || !pobDir || Buffer.byteLength(xml, 'utf8') > MAX_POB_BYTES) return build;
   try {
     fs.mkdirSync(pobDir, { recursive: true });
-    const xmlPath = path.join(pobDir, `follow-${build.id}.xml`);
+    const xmlPath = path.join(pobDir, pobFileName(build.id));
+    keepEdited(build.id, xmlPath);
     fs.writeFileSync(xmlPath, xml, 'utf8');
     return { ...build, pob: { profileId: build.id, xmlPath, mtimeMs: fs.statSync(xmlPath).mtimeMs } };
   } catch (err) {
@@ -108,21 +123,34 @@ function follow(build) {
   return build;
 }
 
-// The same link imported again updates that build (same id, same entry in Minhas builds); typed start levels stay.
+// The same link imported again updates that build (same id, same saved build); typed start levels and the name given by the player stay.
 function sameAsSaved(build) {
   const url = build.source.url;
-  if (!url) return build;
+  // A planner link that carries the whole build keeps only the site address: it does not say which build it is.
+  if (!url || classifyInput(url).error) return build;
   const known = store
     .listBuilds()
     .map((b) => store.loadBuild(b.id))
     .find((b) => b && b.source.url === url && b.source.kind === build.source.kind);
-  if (!known) return build;
-  const mine = new Map(known.stages.map((s) => [s.id, s]));
-  const stages = build.stages.map((s) => {
-    const old = mine.get(s.id);
-    return old ? { ...s, userLevel: old.userLevel ?? s.userLevel, skipped: old.skipped === true } : s;
-  });
-  return withPobXml({ ...build, id: known.id, stages }, pobXmlOf(build));
+  return known ? keepPlayerChanges(build, known) : asLinkedProfile(build);
+}
+
+// Only the last few builds are kept, but the saved builds list still has the older ones: following one again reuses it.
+function asLinkedProfile(build) {
+  const linked = (p) => p?.sourceRef === build.source.url && p.id !== CHARACTER_PROFILE_ID && path.basename(String(p.xmlPath)) === pobFileName(p.id);
+  const profile = pobProfiles().filter(linked).at(-1);
+  if (!profile) return build;
+  // Its record is only busy, or its file is not what the site gives (maybe edited in PoB2): a new entry, nothing is written over.
+  if (store.loadBuild(profile.id, { busy: true }) === undefined) return build;
+  if (fs.existsSync(profile.xmlPath) && readPob(profile.xmlPath)?.xml !== pobXmlOf(build)) return build;
+  // Its name there is cut at 50.
+  const name = profile.name && profile.name !== build.name.slice(0, 50) ? profile.name : build.name;
+  return withPobXml({ ...build, id: profile.id, name }, pobXmlOf(build));
+}
+
+function keepPlayerChanges(build, known) {
+  const stages = followPob.keepMarks(build.stages, known.stages, build.source.kind);
+  return withPobXml({ ...build, id: known.id, name: known.name || build.name, stages }, pobXmlOf(build));
 }
 
 async function importAndFollow(input, deps) {
@@ -187,7 +215,7 @@ async function refreshActive() {
   return { build, changed: !oldXml || oldXml !== newXml };
 }
 
-// Upgrader › Minhas builds: picking a build follows it (the same saved build when it was followed before).
+// Trocar build › Builds salvas: picking a build follows it (the same saved build when it was followed before).
 function followProfile(profileId) {
   const id = String(profileId || '');
   // The player's own character is never followed: stop would leave it as the followed build.
@@ -203,8 +231,14 @@ function followProfile(profileId) {
   let build;
   if (!known) build = followPob.fromProfile(profile, pob.xml, { id: store.newId(), importedAt: Date.now(), mtimeMs: pob.mtimeMs });
   else if (known.pob.mtimeMs === pob.mtimeMs && known.pob.xmlPath === profile.xmlPath) build = known;
-  else build = followPob.refreshFromXml({ ...known, pob: { ...known.pob, xmlPath: profile.xmlPath } }, pob.xml, pob.mtimeMs);
-  return follow(build);
+  else {
+    const read = followPob.refreshFromXml({ ...known, pob: { ...known.pob, xmlPath: profile.xmlPath } }, pob.xml, pob.mtimeMs);
+    // Changed in PoB2 while it was not the followed one: the check on app start must not undo it.
+    build = known.pob.mtimeMs === pob.mtimeMs ? read : { ...read, pob: { ...read.pob, edited: true } };
+  }
+  // Renamed in the saved builds (its name there is cut at 50).
+  const renamed = profile.name && profile.name !== build.name.slice(0, 50);
+  return follow(renamed ? { ...build, name: profile.name } : build);
 }
 
 const unlink = (build) => {
@@ -270,6 +304,8 @@ function activeBuild() {
     return null;
   }
   const build = refreshed(saved);
+  // Read here before the watcher saw the edit: the watcher would find nothing new and the main window would keep the old stages.
+  if (build !== saved) changed(build);
   watchPob(build);
   return build;
 }
@@ -280,9 +316,10 @@ function followBuildData() {
   if (!build) {
     return { ok: false, code: 'NO_BUILD', error: tr('Você ainda não escolheu a sua build. Escolha uma na aba Build do guia.', 'You have not picked your build yet. Pick one in the Guide build tab.') };
   }
-  const current = require('../windowing/follow-window.cjs').publishedStage();
+  const { publishedBuild, publishedStage, publishedBases } = require('../windowing/follow-window.cjs');
   const name = (n) => tr(`Etapa ${n}`, `Stage ${n}`);
-  const data = followPob.toBuildData(build, current, name);
+  const shown = followPob.inShownOrder(build, publishedBuild());
+  const data = followPob.toBuildData(shown, followPob.shownStage(shown, publishedBuild(), publishedStage()), name, publishedBases());
   return { ok: true, data: { ...data, treeSpecs: data.treeSpecs.map((t) => withTreeClass(t, build)) } };
 }
 
@@ -364,4 +401,4 @@ function registerFollowIpc() {
   });
 }
 
-Object.assign(exports, { registerFollowIpc, followBuildData, activeBuild, checksOnStart, followProfile, stop });
+Object.assign(exports, { registerFollowIpc, followBuildData, activeBuild, checksOnStart, followProfile, sameAsSaved, keepPlayerChanges, stop });

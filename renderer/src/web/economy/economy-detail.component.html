@@ -23,20 +23,10 @@
   @if (chart(); as c) {
     <div class="var-line">
       <span>{{ 'eco.variation' | t }}</span>
-      <b [class.up]="c.up" [class.down]="!c.up">{{ (d.change ?? 0) > 0 ? '+' : '' }}{{ (d.change ?? 0).toFixed(0) }}%</b>
+      <b [class.up]="c.change >= 0" [class.down]="c.change < 0">{{ (d.change ?? 0) > 0 ? '+' : '' }}{{ (d.change ?? 0).toFixed(0) }}%</b>
     </div>
-    <svg class="chart" [attr.viewBox]="'0 0 ' + c.W + ' ' + (c.H + 22)" aria-hidden="true">
-      @for (g of c.grid; track g.y) {
-        <line x1="8" [attr.x2]="c.W - 54" [attr.y1]="g.y" [attr.y2]="g.y" stroke="#3a3027" stroke-dasharray="4 5" />
-        <text [attr.x]="c.W - 48" [attr.y]="g.y + 4" fill="#9a8c78" font-size="12">{{ g.label }}</text>
-      }
-      <path [attr.d]="c.area" [attr.fill]="c.up ? 'rgba(127,191,147,.12)' : 'rgba(224,132,112,.12)'" />
-      <path [attr.d]="c.line" fill="none" [attr.stroke]="c.up ? '#7fbf93' : '#e08470'" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round" />
-      <circle [attr.cx]="c.last[0]" [attr.cy]="c.last[1]" r="4.5" [attr.fill]="c.up ? '#9fd8a8' : '#f0a090'" />
-      @for (l of c.labels; track l.x) {
-        <text [attr.x]="l.x" [attr.y]="c.H + 14" fill="#9a8c78" font-size="12" text-anchor="middle">{{ l.text }}</text>
-      }
-    </svg>
+    <app-eco-chart [series]="c.series" [change]="c.change" [format]="format" />
+
   } @else {
     <p class="muted">{{ 'eco.noChart' | t }}</p>
   }

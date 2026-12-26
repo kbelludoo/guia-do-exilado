@@ -1,0 +1,55 @@
+<header>
+  <h2>{{ section().title }}</h2>
+  @for (g of gotos(); track g.route) {
+    <button type="button" class="btn small" (click)="nav.open(g.route)">{{ g.label }} →</button>
+  }
+</header>
+<p class="intro"><app-help-rich [text]="section().intro" /></p>
+
+@for (b of blocks(); track $index) {
+  @switch (b.t) {
+    @case ('h') {
+      <h3>{{ b.text }}</h3>
+    }
+    @case ('p') {
+      <p><app-help-rich [text]="b.text" /></p>
+    }
+    @case ('steps') {
+      <ol>
+        @for (it of b.items; track $index) {
+          <li><i>{{ $index + 1 }}</i><app-help-rich [text]="it" /></li>
+        }
+      </ol>
+    }
+    @case ('list') {
+      <ul>
+        @for (it of b.items; track $index) {
+          <li><app-help-rich [text]="it" /></li>
+        }
+      </ul>
+    }
+    @case ('tip') {
+      <p class="tip" [class.warn]="b.kind === 'warn'">
+        <app-icon [name]="b.kind === 'warn' ? 'bell' : 'info'" [size]="18" />
+        <app-help-rich [text]="b.text" />
+      </p>
+    }
+    @case ('keys') {
+      <div class="keys zebra">
+        @for (r of b.rows; track $index) {
+          <div class="krow">
+            <app-help-rich [text]="r.hk ? '[[hk:' + r.hk + ']]' : '[[k:' + r.key + ']]'" />
+            <app-help-rich [text]="r.text" />
+          </div>
+        }
+      </div>
+    }
+    @case ('demo') {
+      <figure>
+        <span class="demo-tag">{{ 'help.demo.example' | t }}</span>
+        <app-help-demo [demo]="b.demo" />
+        <figcaption>{{ b.caption }}</figcaption>
+      </figure>
+    }
+  }
+}

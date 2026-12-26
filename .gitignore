@@ -57,6 +57,8 @@ Thumbs.db
 /scripts/.privacy-patterns.txt
 /.claude/
 dataParser/.cache-poe2db*/
+dataParser/zone-layouts/.layouts-new/
+dataParser/.cache-economy/
 
 # Internal documentation: only the public GGG rules, security and privacy pages stay on GitHub
 docs/*

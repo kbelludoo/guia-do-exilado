@@ -35,6 +35,8 @@ async function resolveLogFile() {
 
 function createWatcher() {
   watcher = new LogWatcher((ev) => {
+    // Whispers go only to the trade requests card: chat stays out of the other windows.
+    if (ev.type === 'whisper') return void require('../trade/trade-requests-ipc.cjs').onWhisper(ev);
     if (ev.type === 'area') {
       shared.game.hasArea = true;
       shared.game.atLogin = false;
@@ -72,8 +74,8 @@ async function autoDetect() {
   detecting = true;
   const run = startRun;
   try {
-    const found = await candidateLogs();
-    if (run === startRun && found.length && found[0].file !== watcher.file) watchFile(found[0].file);
+    const file = await resolveLogFile();
+    if (run === startRun && file && file !== watcher.file) watchFile(file);
   } catch (err) {
     dlog('log: busca falhou', String(err?.message || err));
   } finally {
@@ -100,7 +102,8 @@ async function startWatcher() {
     dlog('log: falha ao iniciar', String(err?.message || err));
   }
   // Automatic mode: if another install's log becomes the most recent one, switch to it.
-  if (!shared.config?.log?.file) autoDetectTimer = setInterval(() => void autoDetect(), 15000);
+  // The file the player chose may still be missing (deleted, drive not ready): it is picked up once it exists.
+  if (!shared.config?.log?.file || file !== shared.config.log.file) autoDetectTimer = setInterval(() => void autoDetect(), 15000);
 }
 
 function registerLogIpc() {
@@ -120,4 +123,6 @@ function registerLogIpc() {
   });
 }
 
-Object.assign(exports, { createWatcher, stopWatcher, startWatcher, registerLogIpc });
+const hasLogFile = () => !!watcher?.file;
+
+Object.assign(exports, { hasLogFile, createWatcher, stopWatcher, startWatcher, registerLogIpc });

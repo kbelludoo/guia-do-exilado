@@ -1,121 +1,102 @@
-<app-page-head>
-  <div class="new" (appClickOutside)="menu.set(false)">
-    <button class="btn primary" (click)="menu.set(!menu())" [attr.aria-expanded]="menu()"><app-icon name="plus" [size]="16" /> {{ 'tools.newNote' | t }}</button>
-    @if (menu()) {
-      <div class="menu">
-        @for (t of templates(); track t.id) {
-          <button (click)="create(t)">
-            <app-icon [name]="t.icon" [size]="20" [stroke]="1.6" />
-            <span>{{ t.title || ('notes.blank' | t) }}</span>
-          </button>
-        }
-      </div>
-    }
-  </div>
-</app-page-head>
-
-<div class="diary">
-  <aside class="side" appSlideInd=".nrow.on" slideAxis="y">
-    <input class="search" type="text" [placeholder]="'notes.search' | t" [ngModel]="search()" (ngModelChange)="search.set($event)" />
-
-    @if (pinned().length) {
-      <span class="sec"><app-icon name="pin" [size]="14" /> {{ 'notes.pinned' | t }} <b>{{ pinned().length }}</b></span>
-      @for (n of pinned(); track n.id) {
-        <button class="nrow" [class.on]="note()?.id === n.id" (click)="selected.set(n.id)">
-          <span class="n-line">
-            <app-icon [name]="iconOf(n)" [size]="18" [stroke]="1.6" />
-            <span class="n-title">{{ titleOf(n) || ('tools.untitled' | t) }}</span>
-            @if (n.tasks?.length) {
-              <span class="n-count">{{ done(n) }}/{{ n.tasks?.length }}</span>
-            }
-          </span>
+<div class="two">
+  <section class="card pn">
+    <header class="ph">
+      <h3>{{ 'notes.mine' | t }}</h3>
+      <span class="gr"></span>
+      <span class="mut">{{ tools.notes().length }}</span>
+    </header>
+    <input type="text" [placeholder]="'notes.search' | t" [attr.aria-label]="'notes.search' | t" [ngModel]="search()" (ngModelChange)="search.set($event)" />
+    <div class="rows list">
+      @for (n of shown(); track n.id) {
+        <button class="nr" [class.sel]="note()?.id === n.id" [attr.aria-pressed]="note()?.id === n.id" (click)="selected.set(n.id)">
+          <app-icon [name]="iconOf(n)" [size]="19" />
+          <b class="el">{{ titleOf(n) || ('tools.untitled' | t) }}</b>
+          <span class="gr"></span>
+          @if (n.pinned) {
+            <app-icon class="pin" name="pin" [size]="15" />
+          }
           @if (n.tasks?.length) {
-            <span class="bar mini"><i [style.width.%]="pct(n)"></i></span>
+            <small>{{ done(n) }}/{{ n.tasks?.length }}</small>
           }
         </button>
+      } @empty {
+        <p class="empty">{{ (search().trim() ? 'notes.noMatch' : 'tools.noNotes') | t }}</p>
       }
-    }
-    @if (others().length) {
-      <span class="sec"><app-icon name="book" [size]="14" /> {{ 'notes.mine' | t }} <b>{{ others().length }}</b></span>
-      @for (n of others(); track n.id) {
-        <button class="nrow" [class.on]="note()?.id === n.id" (click)="selected.set(n.id)">
-          <span class="n-line">
-            <app-icon [name]="iconOf(n)" [size]="18" [stroke]="1.6" />
-            <span class="n-title">{{ titleOf(n) || ('tools.untitled' | t) }}</span>
-            @if (n.tasks?.length) {
-              <span class="n-count">{{ done(n) }}/{{ n.tasks?.length }}</span>
-            }
-          </span>
-          @if (n.tasks?.length) {
-            <span class="bar mini"><i [style.width.%]="pct(n)"></i></span>
+    </div>
+    <div class="more" (appClickOutside)="menu.set(false)">
+      <button class="btn primary full" (click)="menu.set(!menu())" [attr.aria-expanded]="menu()"><app-icon name="plus" [size]="16" /> {{ 'tools.newNote' | t }}</button>
+      @if (menu()) {
+        <div class="pop">
+          @for (t of templates(); track t.id) {
+            <button (click)="create(t)"><app-icon [name]="t.icon" [size]="17" /> {{ t.title || ('notes.blank' | t) }}</button>
           }
-        </button>
+        </div>
       }
-    }
-    @if (!tools.notes().length) {
-      <p class="muted">{{ 'tools.noNotes' | t }}</p>
-    }
-  </aside>
+    </div>
+  </section>
 
-  <section class="edit">
-    @if (note(); as n) {
-      <div class="e-top">
-        <div class="icon-pick" (appClickOutside)="iconMenu.set(false)">
-          <button class="big-ic" (click)="iconMenu.set(!iconMenu())" [title]="'notes.icon' | t"><app-icon [name]="iconOf(n)" [size]="26" [stroke]="1.6" /></button>
+  @if (note(); as n) {
+    <section class="card pn sheet">
+      <div class="nh">
+        <div class="more" (appClickOutside)="iconMenu.set(false)">
+          <button class="nic" (click)="iconMenu.set(!iconMenu())" [attr.aria-expanded]="iconMenu()" [title]="'notes.icon' | t" [attr.aria-label]="'notes.icon' | t"><app-icon [name]="iconOf(n)" [size]="24" /></button>
           @if (iconMenu()) {
-            <div class="icon-menu">
+            <div class="pop icons">
               @for (i of icons; track i) {
-                <button [class.on]="iconOf(n) === i" (click)="pickIcon(n, i)"><app-icon [name]="i" [size]="19" /></button>
+                <button [class.on]="iconOf(n) === i" [attr.aria-label]="i" (click)="pickIcon(n, i)"><app-icon [name]="i" [size]="19" /></button>
               }
             </div>
           }
         </div>
-        <span class="spacer"></span>
-        <button class="ic pin" [class.on]="n.pinned" (click)="tools.togglePin(n.id)" [title]="(n.pinned ? 'tools.unpin' : 'tools.pin') | t"><app-icon name="pin" [size]="18" /></button>
-        <button class="ic" (click)="remove(n)" [title]="'tools.remove' | t"><app-icon name="trash" [size]="18" /></button>
-      </div>
-
-      <input class="title" type="text" maxlength="60" [placeholder]="'tools.titlePh' | t" [ngModel]="n.title" (input)="tools.updateNote(n.id, { title: value($event) })" />
-      <textarea class="area" rows="3" [placeholder]="'tools.textPh' | t" [ngModel]="n.text" (input)="tools.updateNote(n.id, { text: value($event) })"></textarea>
-
-      <div class="goals-head">
-        <b>{{ 'notes.goals' | t }}</b>
-        <span>{{ done(n) }}/{{ n.tasks?.length ?? 0 }}</span>
-      </div>
-      <div class="bar"><i [style.width.%]="pct(n)"></i></div>
-
-      <ul class="tasks">
-        @for (t of n.tasks ?? []; track t.id) {
-          <li [class.done]="t.done">
-            <button class="chk" (click)="tools.toggleTask(n.id, t.id)" [attr.aria-label]="t.text">
-              @if (t.done) {
-                <app-icon name="check" [size]="15" [stroke]="2.6" />
-              }
-            </button>
-            <span class="t-text">{{ t.text }}</span>
-            <button class="x" (click)="tools.removeTask(n.id, t.id)" [title]="'tools.remove' | t">×</button>
-          </li>
+        <input class="nt" type="text" maxlength="60" [placeholder]="'tools.titlePh' | t" [attr.aria-label]="'tools.titlePh' | t" [ngModel]="n.title" (input)="tools.updateNote(n.id, { title: value($event) })" />
+        <button class="btn small tog" [class.on]="n.pinned" [attr.aria-pressed]="!!n.pinned" (click)="togglePin(n)" [title]="(n.pinned ? 'tools.unpin' : 'tools.pin') | t"><app-icon name="pin" [size]="15" /> {{ (n.pinned ? 'notes.pinnedGame' : 'tools.pin') | t }}</button>
+        @if (sureId() === n.id) {
+          <button class="btn small danger" (click)="remove(n)"><app-icon name="trash" [size]="15" /> {{ 'tools.removeSure' | t }}</button>
+        } @else {
+          <button class="ib" (click)="remove(n)" [title]="'tools.remove' | t" [attr.aria-label]="'tools.remove' | t"><app-icon name="trash" [size]="17" /></button>
         }
-      </ul>
-      <div class="add">
-        <input type="text" maxlength="120" [placeholder]="'notes.addTask' | t" [ngModel]="newTask()" (ngModelChange)="newTask.set($event)" (keydown.enter)="addTask(n)" />
-        <button class="plus" (click)="addTask(n)" [attr.aria-label]="'notes.addTask' | t"><app-icon name="plus" [size]="18" /></button>
       </div>
+      <textarea rows="2" [placeholder]="'tools.textPh' | t" [attr.aria-label]="'tools.textPh' | t" [ngModel]="n.text" (input)="tools.updateNote(n.id, { text: value($event) })"></textarea>
 
-      <footer class="foot"><app-icon name="check" [size]="15" [stroke]="2.2" /> {{ 'notes.local' | t }}</footer>
-    } @else {
-      <div class="empty">
-        <h3>{{ 'notes.start' | t }}</h3>
-        <p class="muted">{{ 'tools.pickNote' | t }}</p>
-        <div class="tpl-grid">
-          @for (t of templates(); track t.id) {
-            <button class="tpl" (click)="create(t)">
-              <app-icon [name]="t.icon" [size]="24" [stroke]="1.6" />
-              <span>{{ t.title || ('notes.blank' | t) }}</span>
+      <header class="ph goals">
+        <h3>{{ 'notes.goals' | t }}</h3>
+        <span class="gr"></span>
+        @if (n.tasks?.length) {
+          <span class="mut">{{ 'notes.doneOf' | t: { n: done(n), total: n.tasks!.length } }}</span>
+        }
+      </header>
+      @if (n.tasks?.length) {
+        <i class="bar"><i [style.width.%]="pct(n)"></i></i>
+      }
+      <div class="rows z">
+        @for (t of n.tasks ?? []; track t.id) {
+          <div class="tk" [class.done]="t.done">
+            <button class="chk" role="checkbox" [attr.aria-checked]="t.done" (click)="tools.toggleTask(n.id, t.id)">
+              <i>
+                @if (t.done) {
+                  <app-icon name="check" [size]="14" [stroke]="2.8" />
+                }
+              </i>
+              <span>{{ t.text }}</span>
             </button>
-          }
+            <button class="ib" (click)="tools.removeTask(n.id, t.id)" [title]="'tools.remove' | t" [attr.aria-label]="'tools.remove' | t"><app-icon name="trash" [size]="15" /></button>
+          </div>
+        }
+        <div class="tk ad">
+          <button class="ib" (click)="addTask(n)" [title]="'notes.addTask' | t" [attr.aria-label]="'notes.addTask' | t"><app-icon name="plus" [size]="17" /></button>
+          <input type="text" maxlength="120" [placeholder]="'notes.addTask' | t" [attr.aria-label]="'notes.addTask' | t" [ngModel]="taskDraft(n)" (ngModelChange)="setTaskDraft(n, $event)" (keydown.enter)="addTask(n)" />
         </div>
       </div>
-    }
-  </section>
+      <p class="note"><app-icon name="check" [size]="15" [stroke]="2.2" /> {{ 'notes.local' | t }}</p>
+    </section>
+  } @else {
+    <section class="card pn">
+      <header class="ph"><h3>{{ 'notes.start' | t }}</h3></header>
+      <div class="tpl">
+        @for (t of templates(); track t.id) {
+          <button (click)="create(t)"><app-icon [name]="t.icon" [size]="22" /> {{ t.title || ('notes.blank' | t) }}</button>
+        }
+      </div>
+    </section>
+  }
 </div>

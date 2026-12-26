@@ -33,7 +33,8 @@ const collapsedState = signal(savedCollapsed());
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './side-nav.component.html',
   styleUrl: './side-nav.component.scss',
-  host: { '[class.collapsed]': 'collapsed()', '[class.one-line]': 'oneLine() && !collapsed()' },
+  // A static title="key" in the parent template would also land on the host and show the raw key as a browser tooltip.
+  host: { '[class.collapsed]': 'collapsed()', '[class.one-line]': 'oneLine() && !collapsed()', '[attr.title]': 'null' },
 })
 export class SideNavComponent {
   readonly title = input.required<string>();

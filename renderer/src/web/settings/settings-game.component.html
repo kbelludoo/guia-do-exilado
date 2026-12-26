@@ -18,7 +18,7 @@
     <span class="status-dot" [class.ok]="log.status() === 'ok'" [class.bad]="log.status() !== 'ok'">
       {{ (log.status() === 'ok' ? 'set.log.ok' : 'set.log.bad') | t }}
     </span>
-    <button class="icon-btn" [title]="'set.log.reload' | t" (click)="restartLog()"><app-icon name="reset" [size]="17" /></button>
+    <button class="icon-btn renew" [title]="'set.log.reload' | t" [attr.aria-label]="'set.log.reload' | t" (click)="restartLog()"><app-icon name="reset" [size]="17" /></button>
   </div>
 </div>
 

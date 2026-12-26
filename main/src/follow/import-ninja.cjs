@@ -4,6 +4,7 @@ const { buildFromPobText } = require('./import-paste.cjs');
 const { statusError } = require('./import-net.cjs');
 const { fail } = require('./follow-errors.cjs');
 const { gameIcon } = require('./follow-model.cjs');
+const { pobXmlOf, withPobXml } = require('./pob-follow.cjs');
 
 function modelPath(target) {
   const e = encodeURIComponent;
@@ -39,7 +40,7 @@ function withIcons(build, { items, gems }) {
     groups: s.groups.map((g) => ({ ...g, gems: g.gems.map(gem) })),
     items: s.items.map(item),
   }));
-  return { ...build, stages };
+  return withPobXml({ ...build, stages }, pobXmlOf(build));
 }
 
 // model = the JSON of the character model endpoint.

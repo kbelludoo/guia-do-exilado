@@ -11,6 +11,16 @@ export function statusKey(s: LiveSearchInfo): string {
   return s.status === 'paused' ? 'live.reason.' + (s.reason || 'time') : 'live.status.' + s.status;
 }
 
+// Part of the time still left, 0 to 1.
+export function partLeft(from: number, until: number, now: number): number {
+  return until > from ? Math.max(0, Math.min(1, (until - now) / (until - from))) : 0;
+}
+
+// Price with the decimal mark of the interface language.
+export function amountText(n: number, locale: string): string {
+  return n.toLocaleString(locale, { useGrouping: false, maximumFractionDigits: 6 });
+}
+
 let audio: AudioContext | null = null;
 
 // A short two-note chime made here, so no sound file ships with the app.

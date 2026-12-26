@@ -51,7 +51,7 @@
         {
           "t": "code",
           "label": "Tablets with more Waystones",
-          "pattern": "\"es dles f\"",
+          "pattern": "\"es f\"",
           "patternPt": "",
           "note": "Highlights Tablets with the Waystone quantity mod."
         },

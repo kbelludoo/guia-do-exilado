@@ -1,0 +1,135 @@
+<p class="muted note">{{ 'eco2.flip.note.' + view() | t }}</p>
+
+<div class="bar">
+  <app-eco-search-box [(value)]="text" />
+  <span class="seg">
+    @for (v of views; track v.id) {
+      <button [class.on]="view() === v.id" [attr.aria-pressed]="view() === v.id" (click)="view.set(v.id)">{{ v.label | t }}</button>
+    }
+  </span>
+  <!-- The file has no volume for the loops: nothing to filter there. -->
+  @if (view() !== 'loops') {
+    <span class="muted small">{{ 'eco2.volHour' | t }}</span>
+    <span class="seg">
+      @for (v of volumes; track v) {
+        <button [class.on]="minVol() === v" [attr.aria-pressed]="minVol() === v" (click)="minVol.set(v)">{{ v ? v + '+' : ('eco2.any' | t) }}</button>
+      }
+    </span>
+  }
+</div>
+
+<div class="split">
+  <div class="panel">
+    @switch (view()) {
+      @case ('margin') {
+        <table class="t">
+          <thead>
+            <tr>
+              <th>{{ 'eco.item' | t }}</th>
+              <th class="num">{{ 'eco2.flip.buyAt' | t }}</th>
+              <th class="num">{{ 'eco2.flip.sellAt' | t }}</th>
+              <th class="num">{{ 'eco2.flip.gain' | t }}</th>
+              <th class="num">{{ 'eco2.flip.margin' | t }}</th>
+              <th class="num">{{ 'eco2.volume' | t }}</th>
+              <th>{{ 'eco2.confidence' | t }}</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (p of pairs(); track pairKey(p)) {
+              @let src = h.itemIcon(p.cur);
+              @let cur = h.name(p.cur);
+              <tr class="click" tabindex="0" [class.sel]="pair() === p" [attr.aria-current]="pair() === p || null" (click)="pickPair(p)" (keydown.enter)="pickPair(p)" (keydown.space)="$event.preventDefault(); pickPair(p)">
+                <td class="grow"><app-eco-item [src]="h.itemIcon(p.item)" [name]="h.name(p.item)" /></td>
+                <td class="num"><app-eco-amount [text]="eco.fmt(p.buy)" [src]="src" [name]="cur" /></td>
+                <td class="num"><app-eco-amount [text]="eco.fmt(p.sell)" [src]="src" [name]="cur" /></td>
+                <td class="num up"><app-eco-amount [text]="'+' + eco.fmt(p.sell - p.buy)" [src]="src" [name]="cur" /></td>
+                <td class="num up">{{ h.pct(p.m) }}</td>
+                <td class="num">{{ h.num(p.vh) }}</td>
+                <td><app-eco-bars [value]="p.conf" /></td>
+              </tr>
+            } @empty {
+              <tr>
+                <td colspan="7" class="empty">{{ (text().trim() ? 'eco.none' : 'eco2.flip.none') | t }}</td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      }
+      @case ('loops') {
+        <table class="t">
+          <thead>
+            <tr>
+              <th>{{ 'eco2.flip.through' | t }}</th>
+              <th>{{ 'eco2.flip.trades' | t }}</th>
+              <th class="num">{{ 'eco2.flip.gain' | t }}</th>
+              <th>{{ 'eco2.confidence' | t }}</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (l of loops(); track loopKey(l)) {
+              @let id = loopItem(l);
+              <tr class="click" tabindex="0" [class.sel]="loop() === l" [attr.aria-current]="loop() === l || null" (click)="pickLoop(l)" (keydown.enter)="pickLoop(l)" (keydown.space)="$event.preventDefault(); pickLoop(l)">
+                <td class="grow"><app-eco-item [src]="h.itemIcon(id)" [name]="h.name(id)" /></td>
+                <td><app-eco-route [loop]="l" /></td>
+                <td class="num up">{{ h.pct(l.gain) }}</td>
+                <td><app-eco-bars [value]="l.conf" /></td>
+              </tr>
+            } @empty {
+              <tr>
+                <td colspan="4" class="empty">{{ (text().trim() ? 'eco.none' : 'eco2.flip.noLoops') | t }}</td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      }
+      @case ('trend') {
+        <table class="t">
+          <thead>
+            <tr>
+              <th>{{ 'eco.item' | t }}</th>
+              <th class="num">{{ 'eco2.flip.score' | t }}</th>
+              <th>{{ 'eco2.flip.summary' | t }}</th>
+              <th class="num">24h</th>
+              <th class="num">7d</th>
+              <th>{{ 'eco2.confidence' | t }}</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (r of trend(); track r.id) {
+              <tr class="click" tabindex="0" [class.sel]="item() === r" [attr.aria-current]="item() === r || null" (click)="pickItem(r.id)" (keydown.enter)="pickItem(r.id)" (keydown.space)="$event.preventDefault(); pickItem(r.id)">
+                <td class="grow"><app-eco-item [src]="h.icon(r.n, r.img)" [name]="eco.nm(r.n)" /></td>
+                <td class="num"><span class="score" [class.hi]="r.score >= 70" [class.lo]="r.score <= 35">{{ r.score }}</span></td>
+                <td><span [class]="'verdict v-' + r.verdict">{{ 'eco2.verdict.' + r.verdict | t }}</span></td>
+                <td class="num" [class.up]="(r.c24 ?? 0) > 0" [class.down]="(r.c24 ?? 0) < 0">{{ h.pct(r.c24) }}</td>
+                <td class="num" [class.up]="(r.c7 ?? 0) > 0" [class.down]="(r.c7 ?? 0) < 0">{{ h.pct(r.c7) }}</td>
+                <td><app-eco-bars [value]="r.conf" /></td>
+              </tr>
+            } @empty {
+              <tr>
+                <td colspan="6" class="empty">{{ 'eco.none' | t }}</td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      }
+    }
+  </div>
+
+  @switch (view()) {
+    @case ('margin') {
+      @if (pair(); as p) {
+        <app-economy-flip-item class="side" [id]="p.item" [pair]="p" />
+      }
+    }
+    @case ('loops') {
+      @if (loop(); as l) {
+        <app-economy-flip-loop class="side" [loop]="l" />
+      }
+    }
+    @case ('trend') {
+      @if (item(); as i) {
+        <app-economy-flip-item class="side" [id]="i.id" [pair]="itemPair()" />
+      }
+    }
+  }
+</div>

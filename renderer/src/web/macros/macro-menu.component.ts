@@ -2,19 +2,18 @@ import { AfterViewInit, ChangeDetectionStrategy, Component, ElementRef, OnDestro
 import { bridge } from '../background/bridge';
 import { ConfigService } from '../background/config.service';
 import { TPipe } from '../i18n/i18n';
-import { macroIcon } from './macro-icons';
 import { IconComponent } from '../ui/icon.component';
+import { isVisitMacro } from './macro-icons';
 
 @Component({
   selector: 'app-macro-menu',
   imports: [TPipe, IconComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   styleUrls: ['../ui/overlay-menu.scss'],
-  styles: ':host { display: block; padding: 4px; user-select: none; }',
+  styles: ':host { display: block; padding: 3px; user-select: none; }',
   template: `
     <div class="menu">
       <div class="head">
-        <app-icon name="chat" [size]="17" [stroke]="2" />
         <span class="t">{{ 'macros.menuTitle' | t }}</span>
         @if (key()) {
           <kbd>{{ key() }}</kbd>
@@ -24,8 +23,12 @@ import { IconComponent } from '../ui/icon.component';
         @for (m of items(); track $index; let i = $index) {
           <button class="row" [class.on]="sel() === i" (mouseenter)="sel.set(i)" (click)="run(i)">
             <span class="num">{{ i + 1 }}</span>
-            <app-icon [name]="icon(m)" [size]="20" [stroke]="1.8" class="ic" />
-            <span class="name">{{ m.label || m.command }}</span>
+            <span class="name" [class.visit]="isVisit(m.command)">
+              @if (isVisit(m.command)) {
+                <app-icon name="house" [size]="15" />
+              }
+              {{ m.label || m.command }}
+            </span>
             <span class="right">{{ m.command }}</span>
           </button>
         }
@@ -37,8 +40,9 @@ import { IconComponent } from '../ui/icon.component';
 export class MacroMenuComponent implements AfterViewInit, OnDestroy {
   private host = inject(ElementRef<HTMLElement>);
   private cfg = inject(ConfigService);
-  protected readonly items = signal<{ label: string; command: string; icon?: string }[]>([]);
+  protected readonly items = signal<{ label: string; command: string }[]>([]);
   protected readonly sel = signal(0);
+  protected readonly isVisit = isVisitMacro;
   protected readonly key = computed(() => this.cfg.config().hotkeys.macroMenu || '');
   private unsub: (() => void) | null = null;
   private ro: ResizeObserver | null = null;
@@ -55,7 +59,7 @@ export class MacroMenuComponent implements AfterViewInit, OnDestroy {
     const el = this.host.nativeElement as HTMLElement;
     this.ro = new ResizeObserver(() => {
       const menu = el.querySelector('.menu') as HTMLElement | null;
-      if (menu) bridge.macros.size(Math.ceil(menu.getBoundingClientRect().height) + 8);
+      if (menu) bridge.macros.size(Math.ceil(menu.getBoundingClientRect().height) + 6);
     });
     this.ro.observe(el);
   }
@@ -63,10 +67,6 @@ export class MacroMenuComponent implements AfterViewInit, OnDestroy {
   ngOnDestroy(): void {
     this.unsub?.();
     this.ro?.disconnect();
-  }
-
-  protected icon(m: { command: string; icon?: string }): string {
-    return macroIcon(m);
   }
 
   protected run(i: number): void {

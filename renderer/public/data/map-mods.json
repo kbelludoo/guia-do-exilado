@@ -464,7 +464,7 @@
    ],
    "ptPatterns": [
     [
-     "Monstros têm uma chance de envenenar ao atingir"
+     "Monsters have #% chance to Poison on Hit"
     ]
    ]
   },
@@ -884,6 +884,9 @@
    ],
    "ptPatterns": [
     [
+     "Área contém # Abismos adicionais"
+    ],
+    [
      "Mapa contém # Abismos adicionais"
     ]
    ]
@@ -894,9 +897,15 @@
    "patterns": [
     [
      "Abysses spawn # increased Monsters"
+    ],
+    [
+     "Abysses in Map spawn # increased Monsters"
     ]
    ],
    "ptPatterns": [
+    [
+     "Abismos têm a geração de monstros aumentada em #%"
+    ],
     [
      "Abismos no mapa têm a geração de monstros aumentada em #%"
     ]
@@ -915,9 +924,19 @@
      "# additional Rare Monsters are spawned from Abysses",
      "Map is overrun by the Abyssal",
      "Map contains # additional Abysses"
+    ],
+    [
+     "# additional Rare Monsters are spawned from Abysses in Map",
+     "Map is overrun by the Abyssal",
+     "Map contains # additional Abysses"
     ]
    ],
    "ptPatterns": [
+    [
+     "Mais # monstros raros adicionais são gerados dos Abismos",
+     "Área está infestada pelos Abissais",
+     "Área contém # Abismos adicionais"
+    ],
     [
      "Mais # monstros raros adicionais são gerados dos Abismos no mapa",
      "Mapa está infestado pelos abissais",
@@ -948,6 +967,20 @@
     ],
     [
      "Map contains # additional Incubator Queens"
+    ],
+    [
+     "Area contains an additional Incubator Queen"
+    ],
+    [
+     "Map contains an additional Incubator Queen"
+    ]
+   ],
+   "ptPatterns": [
+    [
+     "Área contém # Rainha Incubadora adicional"
+    ],
+    [
+     "Área contém # Rainhas Incubadoras adicionais"
     ]
    ]
   },
@@ -987,9 +1020,15 @@
    "patterns": [
     [
      "Abyssal Monsters have increased Difficulty and Reward for each closed Pit"
+    ],
+    [
+     "Abyssal Monsters in Map have increased Difficulty and Reward for each closed Pit"
     ]
    ],
    "ptPatterns": [
+    [
+     "Monstros abissais têm a dificuldade e a recompensa aumentadas para cada fosso fechado"
+    ],
     [
      "Monstros abissais no mapa têm a dificuldade e a recompensa aumentadas para cada fosso fechado"
     ]
@@ -1005,6 +1044,11 @@
     [
      "Abyss Pits in Map always have Rewards"
     ]
+   ],
+   "ptPatterns": [
+    [
+     "Fossos Abissais na área sempre têm recompensas"
+    ]
    ]
   },
   {
@@ -1016,6 +1060,20 @@
     ],
     [
      "Natural Rare Monsters in Map have # extra Abyssal Modifiers"
+    ],
+    [
+     "Natural Rare Monsters in Area have # extra Abyssal Modifier"
+    ],
+    [
+     "Natural Rare Monsters in Map have # extra Abyssal Modifier"
+    ]
+   ],
+   "ptPatterns": [
+    [
+     "Monstros raros naturais na área têm # modificador abissal adicional"
+    ],
+    [
+     "Monstros raros naturais na área têm # modificadores abissais adicionais"
     ]
    ]
   },
@@ -1046,6 +1104,11 @@
     [
      "Players and their Minions deal no damage for # out of every # seconds"
     ]
+   ],
+   "ptPatterns": [
+    [
+     "Jogadores e seus lacaios não causam dano por # segundos a cada # segundos"
+    ]
    ]
   },
   {
@@ -1055,6 +1118,11 @@
     [
      "Players have # less Movement and Skill Speed for each time they've used a Skill Recently"
     ]
+   ],
+   "ptPatterns": [
+    [
+     "Jogadores têm -#% de velocidade de habilidade e de movimento a cada vez que usaram uma habilidade recentemente"
+    ]
    ]
   },
   {
@@ -1063,6 +1131,17 @@
    "patterns": [
     [
      "Monsters inflict # Grasping Vines on Hit"
+    ],
+    [
+     "Monsters inflict # Grasping Vine on Hit"
+    ]
+   ],
+   "ptPatterns": [
+    [
+     "Monstros infligem # Vinha Constringente ao atingir"
+    ],
+    [
+     "Monstros infligem # Vinhas Constringentes ao atingir"
     ]
    ]
   },
@@ -1070,6 +1149,10 @@
    "id": "316",
    "type": "abyss",
    "patterns": [
+    [
+     "Players are Marked for Death for # seconds",
+     "after killing a Rare or Unique monster"
+    ],
     [
      "Players are Marked for Death for # seconds after killing a Rare or Unique monster"
     ]

@@ -52,10 +52,9 @@ interface Row {
       flex-direction: column;
       gap: var(--space-sm);
       padding: var(--space-sm) var(--space-md);
-      border: 1px solid var(--line-2);
-      border-left: 3px solid var(--warn);
-      border-radius: var(--radius);
-      background: var(--panel-2);
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      background: rgba(0, 0, 0, 0.2);
       color: var(--text-2);
       font-size: var(--fs-sm);
     }

@@ -1,0 +1,187 @@
+<div class="grid run">
+  <section class="card panel board">
+    <div class="bar">
+      <app-temple-goals [value]="run.goal()" (pick)="run.setGoal($event)" />
+      <div class="switches">
+        <app-temple-switch [on]="run.tier4()" [label]="'temple.tier4' | t" [hint]="'temple.tier4.tip' | t" (toggled)="run.toggleTier4()" />
+        @if (run.phase() === 'cards') {
+          <button type="button" class="btn small" (click)="run.startEdit()"><app-icon name="edit" [size]="15" />{{ 'temple.run.adjust' | t }}</button>
+        }
+      </div>
+    </div>
+    <app-temple-board
+      [board]="run.shown()"
+      [brush]="run.phase() === 'edit' ? run.brush() : null"
+      [mask]="run.mask()"
+      [rules]="false"
+      [selected]="run.phase() === 'edit' ? run.selected() : null"
+      [marks]="marks()"
+      [route]="route()"
+      [lost]="run.lost()"
+      (pick)="run.pickCell($event)"
+      (removed)="run.remove($event)"
+    />
+    <div class="foot">
+      <app-temple-checks [board]="run.shown()" [goal]="run.goal()" />
+      <span class="muted">{{ 'temple.run.turn' | t: { n: run.turn() } }}</span>
+    </div>
+  </section>
+
+  <section class="card panel totals">
+    <div class="head">
+      <h3>{{ (run.plan() ? 'temple.bonuses.next' : 'temple.bonuses') | t }}</h3>
+    </div>
+    <app-temple-bonuses [board]="run.shown()" [before]="run.plan() ? run.board() : null" [tier4]="run.tier4()" />
+  </section>
+
+  <div class="side">
+    @switch (run.phase()) {
+      @case ('edit') {
+        <section class="card panel">
+          <div class="head">
+            <h3>{{ 'temple.run.adjust' | t }}</h3>
+            <button type="button" class="link-btn" (click)="run.restart()">{{ 'temple.run.restart' | t }}</button>
+          </div>
+          <p class="hint">{{ 'temple.run.adjustHint' | t }}</p>
+          <app-temple-palette [active]="run.brush()" [mask]="run.mask()" [special]="true" [evolved]="true" [(open)]="run.specialOpen" (pick)="run.pickBrush($event)" />
+        </section>
+        <button type="button" class="btn primary big" (click)="finishEdit()"><app-icon name="check" [size]="18" />{{ 'temple.run.adjustDone' | t }}</button>
+        @if (room(); as id) {
+          <section class="card panel">
+            <app-temple-info
+              [room]="id"
+              [cell]="cell()"
+              [at]="cell() ? run.selected() : null"
+              [mask]="run.mask()"
+              [cap]="run.cap()"
+              [free]="true"
+              (exits)="run.pickExits($event)"
+              (tier)="run.setTier(run.selected()!, $event)"
+              (removed)="run.remove(run.selected()!)"
+            />
+          </section>
+        }
+      }
+      @case ('cards') {
+        <section class="card panel">
+          <div class="head">
+            <h3>{{ 'temple.run.cards' | t }}</h3>
+            <span class="muted">{{ run.hand().length }}</span>
+          </div>
+          <div class="hand">
+            @for (c of run.hand(); track $index) {
+              <button type="button" [attr.aria-label]="'temple.run.take' | t: { a: names.room(c.id) }" [title]="'temple.run.take' | t: { a: names.room(c.id) }" (click)="run.dropCard($index)">
+                <app-temple-room-icon [room]="c.id" [mask]="c.mask" [size]="30" />{{ names.room(c.id) }}<span aria-hidden="true">×</span>
+              </button>
+            } @empty {
+              <p class="muted">{{ 'temple.run.cards.none' | t }}</p>
+            }
+          </div>
+          @if (asking() === 'path') {
+            <div class="ask">
+              <p>{{ 'temple.run.whichPath' | t }}</p>
+              <app-temple-exits [options]="exitOptions" (pick)="addPath($event)" />
+            </div>
+          }
+          @if (run.hand().length >= handMax) {
+            <p class="muted full">{{ 'temple.run.full' | t: { n: handMax } }}</p>
+          } @else {
+            <app-temple-palette [counts]="counts()" [active]="asking() === 'path' ? 'path' : null" (pick)="addCard($event)" />
+          }
+        </section>
+        <section class="card panel">
+          <div class="head">
+            <h3>{{ 'temple.run.medals' | t }}</h3>
+            <span class="muted">{{ 'temple.run.medals.n' | t: { n: run.inventory().length } }}</span>
+          </div>
+          @if (bag().length) {
+            <div class="hand">
+              @for (m of bag(); track $index) {
+                <button type="button" [attr.aria-label]="'temple.run.take' | t: { a: medallions[m.kind].name }" [title]="'temple.run.take' | t: { a: medallions[m.kind].name }" (click)="run.dropMedallion($index)">
+                  <img [src]="medallions[m.kind].art" width="28" height="28" alt="" />{{ m.room ? names.room(m.room) : medallions[m.kind].name }}<span aria-hidden="true">×</span>
+                </button>
+              }
+            </div>
+          }
+          <div class="medals">
+            @for (k of medallionIds; track k) {
+              <button type="button" [class.on]="k === 'add' && asking() === 'add'" [disabled]="run.inventory().length >= medallionMax" [title]="'temple.medal.' + k | t" (click)="addMedallion(k)">
+                <img [src]="medallions[k].art" width="34" height="34" alt="" /><b>{{ medallions[k].name }}</b><small>{{ 'temple.medal.' + k | t }}</small>
+              </button>
+            }
+          </div>
+          @if (asking() === 'add') {
+            <div class="ask">
+              <p>{{ 'temple.medal.which' | t }}</p>
+              <app-temple-palette [rooms]="medallionRooms" (pick)="addRoomMedallion($event)" />
+            </div>
+          }
+        </section>
+        @if (run.needsBoss()) {
+          <p class="rule"><app-icon name="info" [size]="15" />{{ 'temple.run.needBoss' | t }}</p>
+        }
+        <button type="button" class="btn primary big stay" [attr.aria-busy]="run.solving()" [disabled]="run.solving() || (!run.hand().length && !run.inventory().length)" (click)="run.solve()">
+          <app-icon name="spark" [size]="18" />{{ (run.solving() ? 'temple.run.solving' : 'temple.run.solve') | t }}
+        </button>
+      }
+      @case ('plan') {
+        <section class="card panel">
+          <div class="head">
+            <h3>{{ 'temple.run.order' | t }}</h3>
+          </div>
+          <ol>
+            @for (m of moves(); track $index) {
+              <li>
+                <i>{{ $index + 1 }}</i>
+                <app-temple-room-icon [room]="m.card.id" [mask]="m.card.mask" [size]="32" />
+                <b>{{ names.room(m.card.id) }}</b>
+                @if (m.fromMedallion) {
+                  <img [src]="medallions.add.art" width="24" height="24" [alt]="medallions.add.name" [title]="medallions.add.name" />
+                }
+                <kbd>{{ m.at }}</kbd>
+              </li>
+            } @empty {
+              <li>{{ 'temple.run.none' | t }}</li>
+            }
+          </ol>
+          @for (u of uses(); track $index) {
+            <div class="use">
+              <img [src]="medallions[u.kind].art" width="32" height="32" alt="" />
+              <span><b>{{ medallions[u.kind].name }}</b><small>{{ 'temple.run.' + u.kind | t: { a: u.room } }}</small></span>
+              <kbd>{{ u.at }}</kbd>
+            </div>
+          }
+          @if (run.plan()?.reroll) {
+            <div class="use">
+              <img [src]="medallions.reroll.art" width="32" height="32" alt="" />
+              <span><b>{{ medallions.reroll.name }}</b><small>{{ 'temple.run.reroll' | t }}</small></span>
+            </div>
+          }
+          @if (skipped()) {
+            <p class="rule"><app-icon name="info" [size]="15" />{{ 'temple.run.skip' | t: { list: skipped() } }}</p>
+          }
+          @if (hasVault()) {
+            <p class="rule"><app-icon name="chest" [size]="15" />{{ 'temple.run.vault' | t }}</p>
+          }
+        </section>
+        <div class="end">
+          <button type="button" class="btn" (click)="run.backToCards()"><app-icon name="chevronLeft" [size]="16" />{{ 'temple.run.back' | t }}</button>
+          <button type="button" class="btn primary big" (click)="run.placed()"><app-icon name="check" [size]="18" />{{ (run.plan()?.reroll ? 'temple.run.placedReroll' : 'temple.run.placed') | t }}</button>
+        </div>
+      }
+      @case ('after') {
+        <section class="card panel">
+          <div class="head">
+            <h3>{{ 'temple.run.after' | t }}</h3>
+            <span class="muted">{{ 'temple.run.lost' | t: { n: run.lost().size } }}</span>
+          </div>
+          <p class="hint">{{ 'temple.run.afterHint' | t }}</p>
+          @if (hasSpecialLoss()) {
+            <p class="rule"><app-icon name="info" [size]="15" />{{ 'temple.run.afterSpecial' | t }}</p>
+          }
+        </section>
+        <button type="button" class="btn primary big" (click)="run.nextTurn()"><app-icon name="check" [size]="18" />{{ 'temple.run.next' | t }}</button>
+      }
+    }
+  </div>
+</div>

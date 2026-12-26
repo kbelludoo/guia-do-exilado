@@ -61,6 +61,9 @@ Liquid_Despair|Desespero Líquido
 Concentrated_Liquid_Fear|Medo Líquido Concentrado
 Concentrated_Liquid_Suffering|Sofrimento Líquido Concentrado
 Concentrated_Liquid_Isolation|Isolamento Líquido Concentrado
+Potent_Liquid_Melancholy|Melancolia Líquida Potente
+Potent_Liquid_Ferocity|Ferocidade Líquida Potente
+Potent_Liquid_Contempt|Desprezo Líquido Potente
 Ancient_Diluted_Liquid_Ire|Ira Líquida Diluída Antiga
 Ancient_Diluted_Liquid_Guilt|Culpa Líquida Diluída Antiga
 Ancient_Diluted_Liquid_Greed|Ganância Líquida Diluída Antiga

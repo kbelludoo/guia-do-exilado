@@ -1,104 +1,98 @@
-<div class="builds-body">
-  @if (!build()) {
-    <app-page-head [tabs]="classTabs()" [active]="activeTab()" (select)="selectTab($event)">
-      <input class="head-search" type="search" [value]="query()" (input)="query.set($any($event.target).value)" [placeholder]="'builds.search' | t" />
-    </app-page-head>
-
-    <div class="filters">
-      @if (ascendancies().length) {
-        <div class="row">
-          @for (a of ascendancies(); track a) {
-            <button class="chip small" [class.on]="asc() === a" (click)="asc.set(asc() === a ? '' : a)">{{ gn(a) }}</button>
-          }
-        </div>
+@if (!build()) {
+  <div class="page">
+    <div class="fbar">
+      <input type="search" [value]="query()" (input)="query.set($any($event.target).value)" [placeholder]="'builds.search' | t" [attr.aria-label]="'builds.search' | t" />
+      <app-select [compact]="true" [options]="classOptions()" [value]="cls()" [sort]="false" [prefix]="'builds.pick.class' | t" (valueChange)="pickClass($any($event))" />
+      @if (ascOptions().length) {
+        <app-select [compact]="true" [options]="ascOptions()" [value]="asc()" [sort]="false" [prefix]="'builds.pick.asc' | t" (valueChange)="asc.set($any($event))" />
       }
-      <div class="row between">
-        <div class="row">
-          @for (p of purposes; track p) {
-            <button class="chip small" [class.on]="purpose() === p" (click)="purpose.set(purpose() === p ? '' : p)">{{ 'builds.p.' + p | t }}</button>
-          }
-          <span class="sep" aria-hidden="true"></span>
-          @for (l of langs; track l) {
-            <button class="chip small" [class.on]="lang() === l" (click)="lang.set(lang() === l ? '' : l)"><app-icon name="globe" [size]="14" /> {{ 'builds.l.' + l | t }}</button>
-          }
-          @if (hasFilter()) {
-            <button class="chip small clear" (click)="clear()">{{ 'builds.clear' | t }}</button>
-          }
-        </div>
-        <span class="count">{{ (filtered().length === 1 ? 'builds.count.one' : 'builds.count') | t: { n: filtered().length } }}</span>
-      </div>
+      <app-select [compact]="true" [options]="purposeOptions()" [value]="purpose()" [sort]="false" [prefix]="'builds.pick.goal' | t" (valueChange)="purpose.set($any($event))" />
+      <app-select [compact]="true" [options]="langOptions()" [value]="lang()" [sort]="false" [prefix]="'builds.pick.lang' | t" (valueChange)="lang.set($any($event))" />
+      <button type="button" class="tog" [class.on]="onlyFavs()" [attr.aria-pressed]="onlyFavs()" (click)="onlyFavs.set(!onlyFavs())"><app-icon name="star" [size]="15" /> {{ 'builds.favs' | t }} <small>{{ svc.favs().length }}</small></button>
+      @if (hasFilter()) {
+        <button type="button" class="tog clear" (click)="clear()">{{ 'builds.clear' | t }}</button>
+      }
     </div>
 
-    <div class="grid">
-      @for (b of filtered(); track b.id) {
-        @let c = svc.creator(b.creator);
-        <div class="card" role="button" tabindex="0" (click)="open(b)" (keydown.enter)="$event.target === $event.currentTarget && open(b)">
-          <div class="art" aria-hidden="true">
-            @if (b.image) {
-              <img [src]="b.image" alt="" loading="lazy" />
-            } @else {
-              <app-icon [name]="classIcon(b.class)" [size]="72" [stroke]="1" />
+    <div class="scroll">
+      @if (!hasFilter() && following(); as f) {
+        <section class="now">
+          <header>
+            <h2>{{ 'builds.now' | t }}</h2>
+            @if (f.total > 1) {
+              <span>{{ 'builds.now.stage' | t: { n: f.n, total: f.total } }}</span>
             }
+          </header>
+          <div class="in">
+            <div class="pic round" aria-hidden="true">
+              @if (f.image) {
+                <img [src]="f.image" alt="" />
+              } @else {
+                <app-icon name="swords" [size]="34" [stroke]="1" />
+              }
+            </div>
+            <div>
+              <h3>{{ f.name || ('follow.head.noName' | t) }}</h3>
+              @if (f.total > 1) {
+                <p>{{ 'builds.now.at' | t: { a: f.at } }}@if (f.next) { · {{ 'builds.now.next' | t: { a: f.next } }} }</p>
+                <div class="bar"><i [style.width.%]="(f.n / f.total) * 100"></i></div>
+              }
+            </div>
+            <button type="button" class="btn primary" (click)="openFollowed()"><app-icon name="route" [size]="16" /> {{ 'builds.now.open' | t }}</button>
           </div>
-          <div class="info">
-            <div class="meta">
-              <span class="cl">{{ gn(b.class) }}@if (b.ascendancy) { · {{ gn(b.ascendancy) }} }</span>
-              <button class="star" [class.on]="svc.isFav(b.id)" type="button" [title]="(svc.isFav(b.id) ? 'builds.delFav' : 'builds.addFav') | t" (click)="fav(b.id, $event)"><app-icon name="star" [size]="18" /></button>
-            </div>
-            <h2>{{ b.name }}</h2>
-            <p>{{ loc(b.summary) }}</p>
-            <div class="tags">
-              @for (p of b.purposes; track p) {
-                <span class="tag" [class]="'tag ' + p">{{ 'builds.p.' + p | t }}</span>
-              }
-              @for (l of b.languages; track l) {
-                <span class="tag lang"><app-icon name="globe" [size]="12" /> {{ 'builds.l.' + l | t }}</span>
+        </section>
+      }
+
+      <div class="cards">
+        @for (b of filtered(); track b.id) {
+          <article class="cd">
+            <div class="pic round">
+              @if (b.image) {
+                <img [src]="b.image" alt="" loading="lazy" />
+              } @else {
+                <app-icon [name]="classIcon(b.class)" [size]="64" [stroke]="1" aria-hidden="true" />
               }
             </div>
-            <div class="by">
-              <span class="who"><app-icon name="hood" [size]="16" /> {{ c?.name ?? '—' }}</span>
-              <span class="soc">
-                @if (c?.youtube) {
-                  <button type="button" class="yt" title="YouTube" (click)="link(c!.youtube, $event)"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path [attr.d]="youtubePath" /></svg></button>
+            <div class="marks">
+              <button type="button" [class.on]="svc.isFav(b.id)" [attr.aria-pressed]="svc.isFav(b.id)" [title]="(svc.isFav(b.id) ? 'builds.delFav' : 'builds.addFav') | t" [attr.aria-label]="(svc.isFav(b.id) ? 'builds.delFav' : 'builds.addFav') | t" (click)="svc.toggleFav(b.id)"><app-icon name="star" [size]="16" /></button>
+            </div>
+            <div class="bd">
+              <small class="kd">{{ gn(b.class) }}@if (b.ascendancy) { · {{ gn(b.ascendancy) }} }</small>
+              <h3><button type="button" class="open" [title]="'builds.view' | t" (click)="openId.set(b.id)">{{ b.name }}</button></h3>
+              <p>{{ loc(b.summary) }}</p>
+              <div class="ft"><span>{{ svc.creator(b.creator)?.name ?? '—' }} · {{ goals(b) }}</span></div>
+              <div class="ft last">
+                <span>{{ languages(b) }}</span>
+                @if (isFollowed(b)) {
+                  <button type="button" class="btn ghost ok" [title]="'builds.now.open' | t" (click)="openFollowed()"><app-icon name="check" [size]="13" /> {{ 'follow.lib.following' | t }}</button>
+                } @else if (followLink(b)) {
+                  <button type="button" class="btn" [disabled]="importer.busy()" [title]="'follow.lib.followTip' | t" (click)="startFollow(b)"><app-icon name="route" [size]="14" /> {{ 'follow.lib.follow' | t }}</button>
+                } @else {
+                  <button type="button" class="btn" (click)="openId.set(b.id)">{{ 'builds.view' | t }}</button>
                 }
-                @if (c?.twitch) {
-                  <button type="button" class="tw" title="Twitch" (click)="link(c!.twitch, $event)"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path [attr.d]="twitchPath" /></svg></button>
-                }
-              </span>
+              </div>
             </div>
-            <div class="acts">
-              <span class="go">{{ 'builds.view' | t }} →</span>
-              @if (followLink(b)) {
-                <button
-                  type="button"
-                  class="btn small follow"
-                  [class.on]="isFollowed(b)"
-                  [disabled]="importer.busy()"
-                  [title]="(isFollowed(b) ? 'follow.lib.following' : 'follow.lib.followTip') | t"
-                  (click)="startFollow(b, $event)"
-                >
-                  <app-icon [name]="isFollowed(b) ? 'check' : 'route'" [size]="16" /> {{ (isFollowed(b) ? 'follow.lib.following' : 'follow.lib.follow') | t }}
-                </button>
-              }
-            </div>
-          </div>
-        </div>
-      } @empty {
+          </article>
+        }
+      </div>
+      @if (!filtered().length) {
         <p class="empty">{{ (!svc.loaded() ? 'builds.loading' : onlyFavs() && !svc.favs().length ? 'builds.emptyFavs' : 'builds.empty') | t }}</p>
       }
     </div>
-  } @else {
+  </div>
+} @else {
+  <div class="builds-body">
     @let b = build()!;
     @let c = svc.creator(b.creator);
     <div class="rtop">
-      <button class="back" (click)="back()"><app-icon name="arrowLeft" [size]="16" /> {{ 'builds.back' | t }}</button>
+      <button class="back" (click)="openId.set(null)"><app-icon name="arrowLeft" [size]="16" /> {{ 'builds.back' | t }}</button>
       <span class="rtop-acts">
         @if (followLink(b)) {
           <button class="btn primary small" [disabled]="importer.busy()" (click)="startFollow(b)">
             <app-icon [name]="isFollowed(b) ? 'check' : 'route'" [size]="16" /> {{ (isFollowed(b) ? 'follow.lib.following' : 'follow.lib.follow') | t }}
           </button>
         }
-        <button class="fav" [class.on]="svc.isFav(b.id)" (click)="fav(b.id)"><app-icon name="star" [size]="16" /> {{ (svc.isFav(b.id) ? 'builds.delFav' : 'builds.addFav') | t }}</button>
+        <button class="fav" [class.on]="svc.isFav(b.id)" (click)="svc.toggleFav(b.id)"><app-icon name="star" [size]="16" /> {{ (svc.isFav(b.id) ? 'builds.delFav' : 'builds.addFav') | t }}</button>
       </span>
     </div>
 
@@ -111,7 +105,7 @@
         }
       </div>
       <div class="dinfo">
-        <span class="cl">{{ gn(b.class) }}@if (b.ascendancy) { · {{ gn(b.ascendancy) }} }</span>
+        <span class="kd">{{ gn(b.class) }}@if (b.ascendancy) { · {{ gn(b.ascendancy) }} }</span>
         <h1>{{ b.name }}</h1>
         <div class="tags">
           @for (p of b.purposes; track p) {
@@ -198,5 +192,5 @@
         </div>
       </div>
     }
-  }
-</div>
+  </div>
+}

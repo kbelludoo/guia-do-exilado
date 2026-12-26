@@ -34,16 +34,36 @@ export function stageProgress(start: number | null, next: number | null, level: 
   return Math.max(0, Math.min(1, (level - start) / (next - start)));
 }
 
+export interface StageStep {
+  title: string;
+  // The title without its last "(...)", to fit under the dot.
+  label: string;
+  // Share of the way to the next stage already done.
+  fill: number;
+  reached: boolean;
+}
+
+// The line of stages on top of the card: full up to where the player is, partly on to the next.
+export function stageSteps(stages: readonly FollowStage[], starts: readonly (number | null)[], here: number, level: number | null): StageStep[] {
+  return stages.map((s, i) => ({
+    title: s.title,
+    label: s.title.replace(/\s*\([^)]*\)\s*$/, ''),
+    fill: i < here ? 1 : i === here ? (stageProgress(starts[i] ?? null, nextStart(starts, i), level) ?? 0) : 0,
+    reached: i <= here,
+  }));
+}
+
 export interface StageChange {
   added: Set<string>;
   removed: string[];
   addedNodes: number;
 }
 
-export function stageChange(stages: readonly FollowStage[], index: number): StageChange {
+// base = the stage it is compared with, worked out by the main window (-1 = none).
+export function stageChange(stages: readonly FollowStage[], index: number, base: number): StageChange {
   const cur = stages[index];
   if (!cur) return { added: new Set(), removed: [], addedNodes: 0 };
-  const diff = diffStages(index > 0 ? stages[index - 1] : null, cur);
+  const diff = diffStages(stages[base] ?? null, cur);
   return { added: new Set(diff.addedGems), removed: diff.removedGems, addedNodes: diff.addedNodes };
 }
 

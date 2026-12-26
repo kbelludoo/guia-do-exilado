@@ -71,7 +71,9 @@
                   <app-icon [name]="kindIcon[r.kind]" [size]="18" [class]="'kind ' + r.kind" />
                   <b>{{ r.b.title }}</b>
                   @for (it of r.items; track $index) {
-                    <img class="qi" [src]="it.icon" [alt]="it.name" [title]="it.name" />
+                    @if (it.icon) {
+                      <img class="qi" [src]="it.icon" [alt]="it.name" [title]="it.name" />
+                    }
                   }
                 </span>
               </button>

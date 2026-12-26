@@ -43,7 +43,7 @@ export class CampaignRewardsComponent {
   protected readonly actFilters = computed(() => [0, ...[...new Set(this.data.bonuses().map((b) => b.act))].sort((a, b) => a - b)]);
   protected readonly statusFilters: { id: RewardStatus; icon: string }[] = [
     { id: 'all', icon: 'gift' },
-    { id: 'behind', icon: 'reset' },
+    { id: 'behind', icon: 'undo' },
     { id: 'ahead', icon: 'steps' },
   ];
   private rewards = inject(RewardsService);

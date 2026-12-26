@@ -6,7 +6,8 @@
   align-items: flex-start;
   justify-content: center;
   overflow: auto;
-  padding: 40px 16px;
+  // Clears the title bar and the status bar, which stay over the window.
+  padding: 68px 16px 72px;
   background: rgba(10, 9, 8, 0.7);
   animation: svc-fade var(--dur) var(--ease-out);
 }

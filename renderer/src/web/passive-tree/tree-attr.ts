@@ -1,6 +1,5 @@
 // Letter badge for the attribute picked on an attribute point: a letter, so it is not read as a state or weapon set colour.
 export type Attr = 'str' | 'dex' | 'int';
-export const ATTRS: readonly Attr[] = ['str', 'dex', 'int'];
 
 export interface AttrLists {
   str?: readonly number[];

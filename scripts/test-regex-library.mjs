@@ -6,7 +6,7 @@ import { ROOT, collector, installTsHarness, provide, signal } from './fixtures/t
 
 const { ok, same, throwsNot, done } = collector('regex');
 
-const tokens = { ConfigService: class ConfigService {}, I18n: class I18n {}, ModRegexStore: class ModRegexStore {} };
+const tokens = { ConfigService: class ConfigService {}, I18n: class I18n {}, ModRegexStore: class ModRegexStore {}, VendorChoicesStore: class VendorChoicesStore {} };
 const clipboard = { texts: [], failNext: false };
 const fakeBridge = {
   clipboard: {
@@ -22,6 +22,7 @@ const stubs = {
   '../background/bridge': { bridge: fakeBridge },
   '../i18n/i18n': { I18n: tokens.I18n },
   './mod-regex.store': { ModRegexStore: tokens.ModRegexStore },
+  './vendor-choices.store': { VendorChoicesStore: tokens.VendorChoicesStore },
 };
 installTsHarness({ virtual: stubs, only: Object.fromEntries(Object.keys(stubs).map((s) => [s, inState])) });
 
@@ -34,6 +35,9 @@ const { cleanSel } = await import(web + 'stash-search/saved-sel.ts');
 const { modTokens, buildModSearch } = await import(web + 'stash-search/mod-regex.ts');
 const map = await import(web + 'map-check/map-regex.ts');
 const { RegexState } = await import(web + 'stash-search/regex.state.ts');
+const { VendorChoicesStore } = await import(web + 'stash-search/vendor-choices.store.ts');
+const { libCard } = await import(web + 'stash-search/regex-library-cards.ts');
+const { placeBoxes, splitRows } = await import(web + 'stash-search/regex-library-layout.ts');
 
 same(SEARCH_LIMIT, 250, 'limite do jogo');
 same(map.SEARCH_LIMIT, SEARCH_LIMIT, 'mapas usam o mesmo limite');
@@ -88,10 +92,16 @@ for (const lang of ['en', 'pt']) {
   same(bad, 0, 'vendor: over sempre igual a (tamanho > 250) e termos válidos em 3000 sorteios');
 }
 
-// Duplicates: the Portuguese shield classes share one pattern and it is written once.
+// Portuguese shield classes: each 1.0 class finds only its own line ("Tarjas" too); "before 1.0" finds all of them.
 {
-  const r = buildVendorRegex(sel({ lang: 'pt', classes: ['tower', 'crest', 'targes', 'shields'] }));
-  same(r.text, '"m: esc"', 'vendor pt: escudos com o mesmo padrão aparecem uma vez');
+  const r = buildVendorRegex(sel({ lang: 'pt', classes: ['tower', 'crest', 'targes'] }));
+  same(r.text, '"m: escudos t|m: escudos-|m: tarj"', 'vendor pt: os três escudos da 1.0');
+  const ptLine = { tower: 'Classe do Item: Escudos Torreões', crest: 'Classe do Item: Escudos-brasão', targes: 'Classe do Item: Tarjas' };
+  for (const [id, line] of Object.entries(ptLine)) {
+    const one = new RegExp(buildVendorRegex(sel({ lang: 'pt', classes: [id] })).terms[0], 'i');
+    for (const [other, l] of Object.entries(ptLine)) same(one.test(l), other === id, `vendor pt: ${id} ${other === id ? 'acha' : 'não acha'} "${l}"`);
+    ok(new RegExp(buildVendorRegex(sel({ lang: 'pt', classes: ['shields'] })).terms[0], 'i').test(line), `vendor pt: escudos (antes da 1.0) acha "${line}"`);
+  }
   const en = buildVendorRegex(sel({ lang: 'en', classes: ['boots', 'boots'] }));
   same(en.text, '"s: boo"', 'vendor: classe repetida aparece uma vez');
 }
@@ -199,7 +209,7 @@ for (const bad of [null, undefined, 'texto', 5, true]) {
 same(cleanSel({}, undefined), vendorEmpty, 'cleanSel: objeto vazio = escolhas vazias');
 same(cleanSel([], undefined), vendorEmpty, 'cleanSel: lista = escolhas vazias');
 same(cleanSel({ classes: 'boots', options: { a: 1 } }, undefined), vendorEmpty, 'cleanSel: listas com tipo errado ficam vazias');
-same(cleanSel({ classes: [1, 'boots', null, {}, 'x'.repeat(500)] }, undefined).classes, ['boots', 'x'.repeat(120)], 'cleanSel: só textos, cortados em 120');
+same(cleanSel({ classes: [1, 'boots', null, {}, 'x'.repeat(500)] }, undefined).classes, ['boots', 'x'.repeat(200)], 'cleanSel: só textos, cortados em 200');
 same(cleanSel({ classes: Array.from({ length: 5000 }, (_, i) => 'c' + i) }, undefined).classes.length, 200, 'cleanSel: no máximo 200 itens');
 for (const [v, want] of [
   ['fast', 0],
@@ -234,9 +244,20 @@ function makeComponents(saved) {
   provide(tokens.ConfigService, cfg);
   provide(tokens.I18n, { t: (key, p) => (p ? `${key} ${JSON.stringify(p)}` : key) });
   provide(tokens.ModRegexStore, { category: signal('vendor') });
+  provide(tokens.VendorChoicesStore, new VendorChoicesStore());
   const state = new RegexState();
   state.flash = (m) => flashes.push(m);
   return { cfg, state, flashes, list: state };
+}
+{
+  const { state } = makeComponents([]);
+  state.toggleClass('boots');
+  state.toggleOption('defmods', 'life');
+  state.moveSpeed.set(20);
+  const back = new RegexState();
+  same(back.vendorSel(), { ...state.vendorSel(), classes: ['boots'], options: ['defmods:life'], moveSpeed: 20 }, 'as escolhas do Vendedor continuam ao voltar para a tela');
+  back.resetVendor();
+  ok(!state.hasSelection(), 'limpar vale para as duas');
 }
 const importText = async (c, text) => {
   await throwsNot(() => {
@@ -278,6 +299,49 @@ const SAMPLE = [
   const c = makeComponents([]);
   const item = { name: 'X', variants: ['"x"'] };
   same(await importText(c, JSON.stringify({ kind: 'regex-collection', items: [item, item, { ...item, name: 'Outro nome' }] })), 'regex.saved.importedSkip {"n":1,"s":2}', 'importar: repetidas na mesma coleção entram uma vez');
+}
+// ---------- My searches: category, picture, boxes and hand-written text ----------
+{
+  const deps = { lang: 'en', t: (k) => k, data: () => null, selOf: (s) => s.sel };
+  const mod = { cls: 'rings', bases: ['Ruby Ring'], attr: '', rarity: [], mods: {}, mode: 'any', minUses: 0, minItemLevel: 0, allMods: false };
+  const card = (o) => libCard({ id: 'x', name: 'x', category: '', variants: ['"x"'], ...o }, deps);
+  same(card({ category: 'Mapas' }).group, 'map', 'categoria: Mapas das versões antigas vai para Mapas');
+  same(card({ category: 'Mapas', sel: { ...vendorEmpty, classes: ['boots'] } }).group, 'vendor', 'categoria: com escolhas do vendedor fica no vendedor');
+  same([card({ kind: 'map' }).trade, card({ kind: 'map' }).editable], [null, false], 'mapa: sem trade e sem abrir no Criar');
+  same([card({ kind: 'base', sel: mod }).item, card({ kind: 'base', sel: mod }).trade?.kind], ['Ruby Ring', 'base'], 'base: foto da base e trade');
+  ok(card({ kind: 'base', sel: { ...mod, bases: [] } }).item, 'base sem base marcada: foto da classe');
+  same([card({ kind: 'tablet' }).trade, card({ kind: 'tablet' }).editable], [null, false], 'tablet escrita à mão: sem trade');
+
+  const g = (...rows) => rows.map((n, i) => ({ id: 'g' + i, rows: n }));
+  for (const [groups, cols] of [[g(10, 3, 3, 2, 3), 1], [g(10, 3, 3, 2, 3), 2], [g(10, 3, 3, 2, 3), 3], [g(10, 3, 3, 2, 3), 5], [g(70, 3, 3), 3], [g(1, 40), 4], [g(2), 3], [g(1, 1), 5]]) {
+    const out = placeBoxes(groups, cols);
+    const label = `caixas ${groups.map((x) => x.rows)} em ${cols}`;
+    same(out.flatMap((c) => c.ids).sort(), groups.map((x) => x.id).sort(), `${label}: cada uma aparece uma vez`);
+    ok(out.reduce((a, c) => a + c.span, 0) <= cols, `${label}: cabe nas colunas`);
+  }
+  same(placeBoxes([], 3), [], 'caixas: nenhuma');
+  same(placeBoxes(g(70, 3, 3), 3)[0].span, 2, 'caixas: a maior ocupa duas colunas');
+  same(splitRows([1, 2, 3, 4, 5], 3), [[1, 2], [3, 4], [5]], 'linhas: partes iguais, na ordem');
+  same(splitRows([1], 3), [[1], [], []], 'linhas: poucas mantêm as colunas');
+
+  const c = makeComponents(SAMPLE);
+  const saved = () => c.cfg.config().regex.saved;
+  c.state.saveText(null, { name: ' Meu mapa ', group: 'map', variants: ['"y"'] });
+  same([saved()[0].name, saved()[0].kind, saved()[0].category, saved().length], ['Meu mapa', 'map', 'regex.cat.maps', 5], 'escrever: entra no topo, na categoria escolhida');
+  const a = () => saved().find((s) => s.id === 'a');
+  c.state.saveText(a(), { name: 'Novo nome', group: 'vendor', variants: a().variants });
+  ok(a().sel && a().fav && a().name === 'Novo nome', 'texto igual: mantém escolhas e estrela');
+  c.state.saveText(a(), { name: 'Novo nome', group: 'vendor', variants: ['"z"'] });
+  same([a().sel, a().fav, a().category], [undefined, true, 'Vendedor'], 'texto mudado: perde as escolhas, mantém estrela e categoria');
+
+  const own = makeComponents([{ id: 'o', name: 'O', category: 'Moedas', variants: ['"o"'] }]);
+  own.state.saveText(own.cfg.config().regex.saved[0], { name: 'O', group: 'tablet', variants: ['"o"'] });
+  same([own.cfg.config().regex.saved[0].kind, own.cfg.config().regex.saved[0].category], ['tablet', 'Moedas'], 'mudar de lugar: categoria escrita à mão não se perde');
+  same(libCard(own.cfg.config().regex.saved[0], deps).chips.map((x) => x.text), ['Moedas'], 'categoria escrita à mão aparece nos detalhes');
+
+  const back = makeComponents([]);
+  await importText(back, JSON.stringify({ kind: 'regex-collection', items: [{ name: 'M', kind: 'map', variants: ['"m"'], sel: { mods: { a: 1 } } }] }));
+  same(back.cfg.config().regex.saved.map((s) => [s.kind, s.sel]), [['map', undefined]], 'importar: mapa continua em Mapas, sem escolhas');
 }
 for (const [label, text] of [
   ['vazio', ''],
@@ -420,7 +484,7 @@ for (const lang of ['en', 'pt']) {
   }
   same(map.buildMapSearch({ avoid: [], want: [], findMode: 'any', mins: {}, useAvoid: true, useFind: true }, tk).text, '', `mapas ${lang}: nada escolhido = vazio`);
   const unknown = map.buildMapSearch({ avoid: ['zzz', ''], want: ['999x'], findMode: 'any', mins: {}, useAvoid: true, useFind: true }, tk);
-  same([unknown.text, unknown.noToken], ['', ['zzz', '', '999x']], `mapas ${lang}: ids desconhecidos ficam de fora`);
+  same([unknown.text, [...unknown.noToken].sort()], ['', ['', '999x', 'zzz']], `mapas ${lang}: ids desconhecidos ficam de fora`);
   const first = [...tk.keys()][0];
   const dup = map.buildMapSearch({ avoid: [first, first, first], want: [], findMode: 'any', mins: {}, useAvoid: true, useFind: false }, tk);
   ok(dup.text.length <= SEARCH_LIMIT && dup.text.includes(tk.get(first)), `mapas ${lang}: mod repetido não quebra`);

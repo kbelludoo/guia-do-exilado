@@ -1,6 +1,7 @@
 import type { ParsedItem } from '../../../parser/item-parser';
 import { augCategoryOf } from '../filters/item-classes';
-import { normalizeStat, type Augment } from '../trade/price-data.service';
+import type { Augment } from '../trade/price-data.service';
+import { normalizeStat } from '../trade/stat-match';
 
 export interface SocketedAugment {
   name: string;

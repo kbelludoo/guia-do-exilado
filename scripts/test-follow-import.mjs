@@ -68,6 +68,9 @@ const links = {
   'pobb.in/pob/DttTF88yOjkA': ['paste', 'pobbin', 'https://pobb.in/DttTF88yOjkA/raw'],
   'https://www.pobb.in/DttTF88yOjkA/raw': ['paste', 'pobbin', 'https://pobb.in/DttTF88yOjkA/raw'],
   'http://pobb.in/abc': ['paste', 'pobbin', 'https://pobb.in/abc/raw'],
+  'https://pob.codes/b/aB3_x-9': ['paste', 'paste', 'https://api.pob.codes/aB3_x-9/raw'],
+  'https://pob.codes/b/aB3_x-9?ref=pob': ['paste', 'paste', 'https://api.pob.codes/aB3_x-9/raw'],
+  'https://api.pob.codes/aB3_x-9/raw': ['paste', 'paste', 'https://api.pob.codes/aB3_x-9/raw'],
   'https://poe.ninja/poe2/pob/1a2b': ['paste', 'ninja', 'https://poe.ninja/poe2/pob/raw/1a2b'],
   'https://poe.ninja/poe2/pob/raw/1a2b': ['paste', 'ninja', 'https://poe.ninja/poe2/pob/raw/1a2b'],
   'https://maxroll.gg/poe2/api/pob/xyz9': [
@@ -158,6 +161,8 @@ const refused = [
   'https://pobb.in:8443/abc',
   'https://pobb.in/',
   'https://pobb.in/a/b/c',
+  'https://pob.codes/aB3_x-9',
+  'https://pob.codes/b/a/b',
   'https://mobalytics.gg/poe-2/profile/alguem/builds/nome/extra',
   'https://maxroll.gg/d4/planner/abc',
   'https://poe.ninja/poe2/builds/vaal',
@@ -581,6 +586,22 @@ same(newer.stages[0].tree?.nodes, [10, 30, 40, 50, 60], 'Maxroll: árvore em pas
 same([newer.stages[0].tree?.set1, newer.stages[0].tree?.set2], [[50], [60]], 'Maxroll: pontos dos conjuntos de arma 1 e 2');
 const pobSets = pobFollowSets();
 same(pobSets, [21, 21], 'PoB: pontos dos conjuntos de arma 1 e 2 chegam na build seguida e no Alt+T');
+{
+  const xml = fs.readFileSync(path.join(fixtures, 'pob-zahduk.xml'), 'utf8');
+  const mine = require('../main/src/follow/pob-follow.cjs').activeStageFromPobXml(xml);
+  same(
+    [mine.groups.length, mine.items.length, mine.tree?.nodes.length, mine.items[0]?.name, mine.items[0]?.mods.length],
+    [12, 12, 156, "Adonia's Ego", 10],
+    'Meu personagem: conjuntos ativos do PoB viram uma etapa (gemas, itens com afixos, árvore)',
+  );
+  let refused = false;
+  try {
+    require('../main/src/follow/pob-follow.cjs').activeStageFromPobXml('<x/>');
+  } catch {
+    refused = true;
+  }
+  ok(refused, 'Meu personagem: texto que não é PoB é recusado');
+}
 same(
   newer.stages[0].items.map((i) => [i.slot, i.name, i.base, i.mods]),
   [
@@ -590,6 +611,52 @@ same(
   'Maxroll: raro sem nome com afixos, único pelo id; item sem afixo conhecido fica fora',
 );
 same(newer.className, 'Witch', 'Maxroll: classe do formato novo');
+// Ice Shot Amazon (12/2026): one gear set for the whole campaign; the level comes from each skill step.
+{
+  const lv = (minLevel) => ({ buildMetadata: { minLevel } });
+  const gems = { skills: [{ gems: [{ id: 'Metadata/Items/Gems/SkillGemIceShot', level: 1 }] }] };
+  const tree = (name, minLevel) => ({ name, ...lv(minLevel), history: [1, 2, 3] });
+  const ice = maxroll.buildFromMaxrollPlanner({
+    name: 'Ice Shot',
+    data: JSON.stringify({
+      items: {},
+      profiles: [
+        {
+          name: 'Campaign',
+          ascendancy: 'Huntress1',
+          skills: {
+            steps: [
+              ['Level 1-5', 1],
+              ['Level 6-14', 6],
+              ['Level 15-31', 15],
+              ['Ice Shot Swap Level 31', 31],
+              ['Ice Shot Late Campaign', 55],
+            ].map(([name, m]) => ({ name, ...lv(m), ...gems })),
+          },
+          passives: { variants: [tree('Early Campaign', 1), tree('Campaign', 48), tree('Endgame', 65)] },
+          equipment: { variants: [{ name: 'Campaign', ...lv(1), items: {} }] },
+        },
+        {
+          name: 'Mapping',
+          ascendancy: 'Huntress1',
+          skills: { steps: [{ name: 'Mapping', ...lv(67), ...gems }] },
+          passives: { variants: [tree('Endgame', 65)] },
+          equipment: { variants: [{ name: 'Endgame', ...lv(65), items: {} }] },
+        },
+        {
+          name: 'Endgame',
+          ascendancy: 'Huntress1',
+          skills: { steps: [{ name: 'Endgame', ...lv(85), ...gems }] },
+          passives: { variants: [tree('Endgame', 65)] },
+          equipment: { variants: [{ name: 'Endgame', ...lv(65), items: {} }] },
+        },
+      ],
+    }),
+  });
+  same(ice.stages.map((s) => s.level), [1, 6, 15, 31, 55, 67, 85], 'Maxroll: nível do passo de gemas antes do conjunto de equipamento');
+  ok(ice.stages.every((s) => s.tree), 'Maxroll: toda etapa ganha uma árvore mesmo com contagens diferentes');
+  same([ice.className, ice.ascendancy], ['Huntress', 'Amazon'], 'Maxroll: ascendência pelo número da classe');
+}
 const oddItems = (items, map) =>
   maxroll.buildFromMaxrollPlanner({
     name: 'x',
@@ -610,9 +677,21 @@ same(
   'Maxroll: resposta quebrada',
 );
 
+// --- long notes ---
+{
+  const { joinNotes } = require('../main/src/follow/import-common.cjs');
+  const { notesCut } = await import('../renderer/src/web/builds/follow/follow-stage.ts');
+  const kept = (text) => store.cleanBuild({ ...ninja.buildFromNinjaModel(fixture('ninja-character.json'), { id: 'n' }), notes: text }).notes;
+  same([kept(joinNotes(['a'.repeat(9000)])), kept('b'.repeat(9000)), kept(joinNotes(['curta…']))].map(notesCut), [true, true, false], 'notas cortadas no limite são avisadas; curtas não');
+}
+
 // --- poe.ninja ---
 const pathfinder = ninja.buildFromNinjaModel(fixture('ninja-character.json'), { id: 'n' });
 const st = pathfinder.stages[0];
+{
+  const { pobXmlOf } = require('../main/src/follow/pob-follow.cjs');
+  same([/<PathOfBuilding2?\b/.test(pobXmlOf(pathfinder)), pobXmlOf(pathfinder) === pobXmlOf(ninja.buildFromNinjaModel(fixture('ninja-character.json'), { id: 'n2' }))], [true, true], 'poe.ninja: o PoB do personagem vem junto e é igual quando nada mudou');
+}
 same(
   [
     pathfinder.className,
@@ -942,6 +1021,22 @@ same(busy?.code, 'cancelled', 'importação em andamento usa o código "cancelle
   Object.assign(page, keep);
   same(seen, [['fetch', { silent: true }], ['capture', true]], 'conferência ao abrir: janelas dos sites em modo silencioso');
 }
+{
+  // A site that never answers: the wait ends with an error instead of blocking every later import.
+  const { until } = require('../main/src/follow/page-window.cjs');
+  const now = Date.now;
+  let skew = 0;
+  Date.now = () => now() + skew;
+  const forever = new Promise(() => {});
+  const state = { closedByUser: false, failed: false, shown: false, loaded: false, loadedAt: 0, win: { isDestroyed: () => false, webContents: { executeJavaScript: () => forever } } };
+  const realSetTimeout = globalThis.setTimeout;
+  // Every wait passes at once, and the clock with it.
+  globalThis.setTimeout = (fn, ms, ...args) => realSetTimeout(() => ((skew += ms), fn(...args)), 0);
+  const err = await until(state, () => forever).then(() => null, (e) => e);
+  globalThis.setTimeout = realSetTimeout;
+  Date.now = now;
+  same(err?.code, 'network', 'site que nunca responde: erro de rede, a importação não fica presa');
+}
 // --- saved builds ---
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'gde-follow-'));
 try {
@@ -968,7 +1063,35 @@ try {
   const editedInPob = { ...saved, id: store.newId(), pob: { ...pobFile, edited: true } };
   ok(store.saveBuild(editedInPob), 'salva build editada no PoB2');
   same(store.loadBuild(editedInPob.id).pob.edited, true, 'marca de editada no PoB2 fica salva');
-  const { checksOnStart } = require('../main/src/follow/follow-ipc.cjs');
+  const { checksOnStart, keepPlayerChanges, sameAsSaved } = require('../main/src/follow/follow-ipc.cjs');
+  const again = keepPlayerChanges({ ...saved, id: store.newId(), name: 'Nome do site' }, { ...saved, name: 'Meu arco' });
+  same([again.id, again.name], [saved.id, 'Meu arco'], 'importada de novo: fica o nome dado pelo jogador');
+  {
+    const planner = (url) => ({ ...saved, id: store.newId(), source: { kind: saved.source.kind, url } });
+    const [bare, withUid] = [planner('https://www.poe-vault.com/poe2/tools/build-planner'), planner('https://www.poe-vault.com/poe2/tools/build-planner?uid=abcdef123')];
+    ok(store.saveBuild(bare) && store.saveBuild(withUid), 'salva builds do planner');
+    const next = { ...bare, id: store.newId() };
+    same(sameAsSaved(next).id, next.id, 'planner sem código no link: outra build não apaga a salva');
+    same(sameAsSaved({ ...withUid, id: store.newId() }).id, withUid.id, 'planner com código: atualiza a mesma build');
+    for (const b of [bare, withUid]) store.removeBuild(b.id);
+    // Only the last few builds are kept, but the saved builds list keeps them all.
+    const shared = require('../main/src/app/shared.cjs');
+    const { pobXmlOf, withPobXml } = require('../main/src/follow/pob-follow.cjs');
+    const url = 'https://pobb.in/abcDEF123';
+    const profile = (id, xmlPath, over = {}) => ({ id, name: 'Nome do jogador', sourceKind: 'code', sourceRef: url, xmlPath, ...over });
+    const linked = (id, over) => profile(id, path.join(tmp, `follow-${id}.xml`), over);
+    const importAgain = (profiles) => {
+      const kept = shared.config;
+      shared.config = { pob: { profiles } };
+      const res = sameAsSaved(withPobXml({ ...saved, id: 'nova', name: 'Do site', source: { kind: 'pobbin', url } }, '<PathOfBuilding2/>'));
+      shared.config = kept;
+      return [res.id, res.name, pobXmlOf(res)];
+    };
+    same(importAgain([linked('antiga1'), linked('antiga2'), linked('outra', { sourceRef: 'https://pobb.in/outra' })]), ['antiga2', 'Nome do jogador', '<PathOfBuilding2/>'], 'build salva que já saiu das últimas: usa a mesma (a mais nova das repetidas)');
+    fs.writeFileSync(path.join(tmp, 'follow-mudada.xml'), '<PathOfBuilding2>meu</PathOfBuilding2>');
+    same(importAgain([linked('mudada')])[0], 'nova', 'build salva mudada no PoB2: a importada entra como outra');
+    same(importAgain([profile('character', path.join(tmp, 'follow-character.xml')), profile('minha', path.join(tmp, 'minha.xml'))]), ['nova', 'Do site', '<PathOfBuilding2/>'], 'personagem e PoB do jogador com o mesmo link: não são trocados');
+  }
   same(
     [
       checksOnStart({ ...saved, pob: pobFile }),
@@ -979,6 +1102,34 @@ try {
     [true, false, false, true],
     'conferência ao abrir: com link sim; editada no PoB2, sem link: não',
   );
+  {
+    const sent = [];
+    const overlaysPath = require.resolve('../main/src/windowing/overlays.cjs');
+    require.cache[overlaysPath] = { id: overlaysPath, filename: overlaysPath, loaded: true, exports: { send: (_win, channel) => sent.push(channel), broadcastConfig: () => undefined } };
+    const shared = require('../main/src/app/shared.cjs');
+    const { activeBuild, followProfile, stop } = require('../main/src/follow/follow-ipc.cjs');
+    const xmlPath = path.join(tmp, 'minha.xml');
+    fs.copyFileSync(path.join(root, 'scripts/fixtures/follow/pob-zahduk.xml'), xmlPath);
+    const before = [shared.config, shared.configStore];
+    shared.config = { follow: {}, pob: { profiles: [{ id: 'mine', name: 'Minha', xmlPath }] } };
+    shared.configStore = { write: () => undefined };
+    const first = followProfile('mine');
+    same(first.pob.edited, undefined, 'build salva seguida: ainda não editada');
+    same(followProfile('mine').pob.edited, undefined, 'seguida de novo sem mudança no arquivo: igual');
+    const later = new Date(Date.now() + 5000);
+    fs.utimesSync(xmlPath, later, later);
+    same(followProfile('mine').pob.edited, true, 'editada no PoB2 enquanto não era a seguida: marcada, a conferência ao abrir não desfaz');
+    sent.length = 0;
+    activeBuild();
+    same(sent, [], 'Alt+T sem mudança no arquivo: nada a avisar');
+    const again = new Date(Date.now() + 9000);
+    fs.utimesSync(xmlPath, again, again);
+    activeBuild();
+    same(sent, ['follow:changed'], 'Alt+T logo depois de salvar no PoB2: a janela principal também recebe as etapas novas');
+    stop();
+    store.removeBuild(first.id);
+    [shared.config, shared.configStore] = before;
+  }
   same(store.loadBuild('nao-existe'), null, 'arquivo que não existe');
   fs.writeFileSync(path.join(tmp, 'quebrada.json'), '{ isso não é json');
   same(store.loadBuild('quebrada'), null, 'arquivo estragado');

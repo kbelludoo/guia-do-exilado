@@ -1,5 +1,5 @@
-<div class="scrim" (click)="close()">
-  <div class="modal card" role="dialog" aria-modal="true" aria-labelledby="svc-new-title" (click)="$event.stopPropagation()">
+<div class="scrim" (mousedown)="pressedOut = $event.target === $event.currentTarget" (click)="outside()">
+  <div class="modal card" tabindex="-1" role="dialog" aria-modal="true" aria-labelledby="svc-new-title" (click)="$event.stopPropagation()">
     <div class="m-head">
       <h2 id="svc-new-title">{{ 'svc.new' | t }}</h2>
       <span class="grow"></span>
@@ -132,7 +132,7 @@
         }
         <span class="grow"></span>
         <button class="btn" (click)="close()">{{ 'svc.new.cancel' | t }}</button>
-        <button class="btn primary" [disabled]="!!state.busy() || full() || !!problem()" (click)="publish()">{{ 'svc.new.publish' | t }}</button>
+        <button class="btn primary" [disabled]="!!state.busy() || full() || !!problem()" [appBusy]="state.busy()" (click)="publish()">{{ 'svc.new.publish' | t }}</button>
       </div>
     }
   </div>

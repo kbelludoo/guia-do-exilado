@@ -4,12 +4,14 @@
 
 .topbar .lg {
   flex: 1;
-  text-align: center;
+  padding: 0;
+  text-align: left;
   font-family: var(--font-title);
-  font-size: 12px;
-  letter-spacing: 0.14em;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
   text-transform: uppercase;
-  color: var(--muted);
+  color: #ecc797;
 }
 
 .x {
@@ -36,11 +38,9 @@
 .topbar button.lg .auto {
   margin-left: 6px;
   padding: 0 5px;
-  border: 1px solid var(--copper-dim);
-  border-radius: 999px;
-  font-size: 9px;
+  font-size: 11px;
   letter-spacing: 0.08em;
-  color: var(--copper-2);
+  color: #a8937a;
 }
 
 .topbar button.lg .chev {
@@ -51,8 +51,7 @@
 .lg-menu {
   position: absolute;
   top: 100%;
-  left: 50%;
-  transform: translateX(-50%);
+  left: 8px;
   z-index: 20;
   display: flex;
   flex-direction: column;
@@ -109,10 +108,12 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  border-bottom: 1px solid #2f261e;
-  background: rgba(255, 255, 255, 0.02);
+  height: 33px;
+  background:
+    linear-gradient(90deg, #c98a52, rgba(201, 138, 82, 0.45) 60%, rgba(201, 138, 82, 0.12)) bottom / 100% 1px no-repeat,
+    linear-gradient(180deg, rgba(201, 138, 82, 0.3), rgba(201, 138, 82, 0.1));
   position: relative;
-  padding: 2px 4px 2px 10px;
+  padding: 0 7px 0 13px;
   cursor: grab;
 }
 
@@ -139,9 +140,9 @@
   height: 22px;
   margin-right: 2px;
   padding: 0 7px;
-  border: 1px solid var(--copper-dim);
-  border-radius: 999px;
-  background: rgba(194, 122, 67, 0.08);
+  border: 0;
+  border-radius: 5px;
+  background: none;
   color: var(--copper-2);
   font-family: inherit;
   font-size: var(--fs-xs);

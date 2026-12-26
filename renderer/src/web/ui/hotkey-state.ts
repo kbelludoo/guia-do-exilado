@@ -29,8 +29,12 @@ function hotkeyEnabled(c: AppConfig, id: HotkeyId): boolean {
       return c.stash?.enabled !== false;
     case 'runeshape':
       return c.runes?.enabled !== false;
+    case 'rewardsScan':
+      return c.rewardsScan?.enabled === true;
     case 'followBuild':
       return c.follow?.enabled !== false;
+    case 'whiteboard':
+      return c.whiteboard?.enabled !== false;
     case 'omnikey':
       return c.itemInfo.enabled && c.itemInfo.omnikey;
     case 'priceCheck':

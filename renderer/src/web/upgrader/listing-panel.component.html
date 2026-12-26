@@ -1,0 +1,46 @@
+<app-item-card [image]="image()" [label]="'upg.listing' | t" [name]="name()" [base]="base()" [card]="card()" />
+<app-change-rows [rows]="rows()" />
+@for (w of wearWarnings(); track $index) {
+  <p class="spirit">{{ w }}</p>
+}
+@if (item().spirit_short; as s) {
+  <p class="spirit" [class.maybe]="s.unverified">{{ (s.unverified ? 'compare.warn.SPIRIT_SHORTAGE_UNVERIFIED' : 'compare.warn.SPIRIT_SHORTAGE') | t: { n: s.missing } }}</p>
+}
+@if (lineCount()) {
+  <button type="button" class="link-btn all" [attr.aria-expanded]="allOpen()" (click)="allOpen.set(!allOpen())">{{ (allOpen() ? 'pob.cmp.allHide' : 'pob.cmp.all') | t: { n: lineCount() } }}</button>
+  @if (allOpen()) {
+    @for (g of groups(); track g.id) {
+      <div class="grp">
+        <h4>{{ 'pob.up.c.group.' + g.id | t }}</h4>
+        @for (ln of g.lines; track $index) {
+          <div [class]="'t-' + ln.tone"><span>{{ ln.label }}</span><b>{{ ln.pct || ln.value }}</b></div>
+        }
+      </div>
+    }
+  }
+}
+<button type="button" class="btn buy big" (click)="open()">
+  <app-icon name="cart" [size]="17" />
+  {{ 'upg.openTrade' | t }}
+  @if (price(); as p) {
+    · {{ p.amount }}
+    @if (p.img) {
+      <img [src]="p.img" [alt]="p.name" />
+    } @else {
+      {{ p.name }}
+    }
+  }
+</button>
+<div class="acts">
+  @if (canTravel()) {
+    <button type="button" class="btn visit" [disabled]="travelling()" [appBusy]="travelling()" (click)="travel()"><app-icon name="house" [size]="15" /> {{ 'price.travel' | t }}</button>
+  }
+  @if (item().whisper) {
+    <button type="button" class="btn" (click)="copy(item().whisper, 'whisper')"><app-icon name="chat" [size]="15" /> {{ 'pob.up.whisper' | t }}</button>
+  }
+</div>
+<div class="links">
+  <button type="button" class="link-btn" (click)="test.emit()">{{ 'upg.compare' | t }}</button>
+  <button type="button" class="link-btn" (click)="copy(item().item_raw, 'item')">{{ 'pob.up.copyItem' | t }}</button>
+  <span role="status" [class.bad]="notice().bad">{{ notice().text }}</span>
+</div>

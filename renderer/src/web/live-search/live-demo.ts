@@ -34,8 +34,8 @@ export function demoLiveState(): LiveState {
       { id: 's4', name: 'Botas de velocidade', league: 'Standard', searchId: 'demo4', url, status: 'paused', reason: 'saved', expiresAt: 0, found: 0, maxPrice: { amount: 15, currency: 'exalted', text: 'Exalted Orb', image: EXALTED } },
     ],
     found: [
-      { key: 'a', searchId: 's1', searchName: 'Cajado +3', at: now - 20_000, name: 'Rapture Mast', typeLine: 'Roaring Staff', rarity: 'Rare', icon: '', ilvl: 56, price: { amount: 6, currency: 'divine', text: 'Divine Orb', image: DIVINE }, online: false, tokenExp: now + 4 * 60 * 1000, canTravel: true, canWhisper: false, item: DEMO_ITEM },
-      { key: 'b', searchId: 's1', searchName: 'Cajado +3', at: now - 7 * 60_000, name: 'Corpse Mast', typeLine: 'Voltaic Staff', rarity: 'Rare', icon: '', ilvl: 59, price: { amount: 7.5, currency: 'divine', text: 'Divine Orb', image: DIVINE }, online: true, tokenExp: 0, canTravel: false, canWhisper: true },
+      { key: 'a', searchId: 's1', searchName: 'Cajado +3', at: now - 20_000, name: 'Rapture Mast', typeLine: 'Roaring Staff', rarity: 'Rare', icon: 'icons/bases/Staff10.webp', ilvl: 56, price: { amount: 6, currency: 'divine', text: 'Divine Orb', image: DIVINE }, online: false, tokenExp: now + 4 * 60 * 1000, canTravel: true, canWhisper: false, item: DEMO_ITEM },
+      { key: 'b', searchId: 's1', searchName: 'Cajado +3', at: now - 7 * 60_000, name: 'Corpse Mast', typeLine: 'Voltaic Staff', rarity: 'Rare', icon: 'icons/bases/Staff03.webp', ilvl: 59, price: { amount: 7.5, currency: 'divine', text: 'Divine Orb', image: DIVINE }, online: true, tokenExp: 0, canTravel: false, canWhisper: true },
     ],
   };
 }

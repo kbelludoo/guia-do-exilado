@@ -1,0 +1,110 @@
+<div #wrap class="wrap">
+  <svg #svg [attr.viewBox]="viewBox" [class.mini]="mini()" [attr.role]="mini() ? 'img' : 'group'" [attr.aria-label]="i18n.t('temple.board')" [attr.aria-description]="mini() ? null : i18n.t('temple.board.tip')" (keydown)="key($event)">
+    <!-- The same in every board of the page, so the repeated ids are harmless. -->
+    <defs>
+      @for (n of snakeTones; track n) {
+        <radialGradient [attr.id]="'temple-s' + n" [attr.class]="'g s' + n" cy="0.36" r="0.62">
+          <stop offset="0" />
+          <stop offset="1" />
+        </radialGradient>
+      }
+      <radialGradient id="temple-stone" class="g stone" cy="0.36" r="0.62"><stop offset="0" /><stop offset="1" /></radialGradient>
+      <radialGradient id="temple-loose" class="g loose" cy="0.36" r="0.62"><stop offset="0" /><stop offset="1" /></radialGradient>
+      <radialGradient id="temple-gold" class="g gold" cy="0.36" r="0.62"><stop offset="0" /><stop offset="1" /></radialGradient>
+      <radialGradient id="temple-floor" class="g floor"><stop offset="0" /><stop offset="0.62" /><stop offset="1" /></radialGradient>
+      <radialGradient id="temple-glow" class="g glow"><stop offset="0" /><stop offset="1" /></radialGradient>
+    </defs>
+    <ellipse class="still" [attr.cx]="floor.x" [attr.cy]="floor.y" [attr.rx]="floor.rx" [attr.ry]="floor.ry" fill="url(#temple-floor)" />
+    @for (t of tiles(); track t.i) {
+      <g [class.dim]="lit() && t.snake && t.snake !== lit()">
+        @if (t.c && !mini()) {
+          <path class="slab" [attr.d]="t.slab" />
+          @if (marks().has(t.i)) {
+            <path class="halo" [attr.d]="t.halo" />
+          }
+        }
+        @if (mini()) {
+          <path class="cell" [class]="t.c ? t.kind + ' ' + t.tone : ''" [attr.fill]="t.c ? 'url(#temple-' + t.fill + ')' : null" [attr.d]="t.shape" />
+        } @else {
+          <path
+            class="cell"
+            [class]="t.c ? t.kind + ' ' + t.tone : ''"
+            [class.open]="t.open"
+            [class.sel]="selected() === t.i"
+            [class.mark]="marks().has(t.i)"
+            [class.lost]="lost().has(t.i)"
+            [class.route]="route().has(t.i)"
+            [attr.fill]="t.c ? 'url(#temple-' + (lost().has(t.i) ? 'loose' : t.fill) + ')' : null"
+            [attr.d]="t.shape"
+            [attr.data-i]="t.i"
+            role="button"
+            [attr.tabindex]="focused() === t.i ? 0 : -1"
+            [attr.aria-label]="label(t.i)"
+            [attr.aria-pressed]="t.c ? selected() === t.i || lost().has(t.i) : null"
+            (focus)="focused.set(t.i)"
+            (click)="click(t.i)"
+            (contextmenu)="menu($event, t.i)"
+            (pointermove)="over($event, t.i)"
+            (pointerleave)="out()"
+          />
+          @if (t.c) {
+            <path class="shine" [attr.d]="t.shine" />
+          }
+        }
+        @for (a of t.arms; track $index) {
+          <line class="arm" [class]="t.tone" [attr.x1]="t.x" [attr.y1]="t.y" [attr.x2]="a.x" [attr.y2]="a.y" />
+        }
+      </g>
+    }
+    @for (j of joins(); track j.id) {
+      <g class="link" [class.off]="j.off" [class.dim]="lit() && j.snake && j.snake !== lit()">
+        <line [attr.x1]="j.x1" [attr.y1]="j.y1" [attr.x2]="j.x2" [attr.y2]="j.y2" />
+        <circle [attr.cx]="j.x1" [attr.cy]="j.y1" r="3.2" />
+        <circle [attr.cx]="j.x2" [attr.cy]="j.y2" r="3.2" />
+      </g>
+    }
+    @for (t of tiles(); track t.i) {
+      <g [class.dim]="lit() && t.snake && t.snake !== lit()">
+        @if (t.art) {
+          <image class="art" [class.off]="t.off || lost().has(t.i)" [attr.href]="t.art" [attr.x]="t.artX" [attr.y]="t.artY" [attr.width]="art" [attr.height]="art" />
+          @if (t.tier && !mini()) {
+            <text class="tier" [class.t3]="t.tier === 3" [class.t4]="t.tier === 4" [attr.x]="t.x + 24" [attr.y]="t.y + 4.2">{{ roman[t.tier] }}</text>
+          }
+          @if (t.c?.locked) {
+            <image class="art" [attr.href]="lockArt" [attr.x]="t.x - 34" [attr.y]="t.y - 9" width="18" height="18" />
+          }
+        }
+        @if (lost().has(t.i)) {
+          <path class="cross" [attr.d]="'M' + (t.x - 11) + ' ' + (t.y - 11) + 'l22 22m0 -22l-22 22'" />
+        }
+        @if (marks().get(t.i); as n) {
+          <g class="num">
+            <circle [attr.cx]="t.x" [attr.cy]="t.y - 30" r="10" />
+            <text [attr.x]="t.x" [attr.y]="t.y - 26">{{ n }}</text>
+          </g>
+        }
+      </g>
+    }
+    <circle class="still" [attr.cx]="throne.x" [attr.cy]="throne.y" r="62" fill="url(#temple-glow)" />
+    <path class="slab" [attr.d]="throne.slab" />
+    <path class="throne" [attr.d]="throne.shape" fill="url(#temple-gold)" />
+    <image class="art" [attr.href]="atziri" [attr.x]="throne.x - 22" [attr.y]="throne.y - 22" width="44" height="44" />
+    <circle class="still" [attr.cx]="gate.x" [attr.cy]="gate.y" r="40" fill="url(#temple-glow)" />
+    <path class="gate" [attr.d]="gate.shape" />
+    @if (!mini()) {
+      <text class="axis entry-text" [attr.x]="gate.x" [attr.y]="gate.y + 36">{{ i18n.t('temple.entrance') }}</text>
+      @for (a of axes; track a.row) {
+        <text class="axis" [attr.x]="a.a.x" [attr.y]="a.a.y">{{ a.col }}</text>
+        <text class="axis" [attr.x]="a.b.x" [attr.y]="a.b.y">{{ a.row }}</text>
+      }
+    }
+  </svg>
+  @if (tip(); as t) {
+    <div class="tip" [class]="t.tone" [style.left.px]="t.x" [style.top.px]="t.y" aria-hidden="true">
+      <b>{{ t.title }}</b>
+      @if (t.sub) {
+        <small>{{ t.sub }}</small>
+      }
+    </div>
+  }
+</div>

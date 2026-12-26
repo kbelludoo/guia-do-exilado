@@ -35,6 +35,23 @@ for (const raw of text.split(/\r?\n/)) {
   }
 }
 
+// Wordings confirmed on the trade site (Portuguese copies are translated to its English text); not in the source file.
+const EXTRA = {
+  '303': { add: [['Abysses in Map spawn # increased Monsters']] },
+  '304': { add: [['# additional Rare Monsters are spawned from Abysses in Map', 'Map is overrun by the Abyssal', 'Map contains # additional Abysses']] },
+  '306': { add: [['Area contains an additional Incubator Queen'], ['Map contains an additional Incubator Queen']] },
+  '309': { add: [['Abyssal Monsters in Map have increased Difficulty and Reward for each closed Pit']] },
+  '311': { add: [['Natural Rare Monsters in Area have # extra Abyssal Modifier'], ['Natural Rare Monsters in Map have # extra Abyssal Modifier']] },
+  '315': { add: [['Monsters inflict # Grasping Vine on Hit']] },
+  '316': { first: [['Players are Marked for Death for # seconds', 'after killing a Rare or Unique monster']] },
+};
+for (const [id, { add = [], first = [] }] of Object.entries(EXTRA)) {
+  const entry = byId.get(id);
+  if (!entry) continue;
+  const known = (p) => entry.patterns.some((x) => x.join('|') === p.join('|'));
+  entry.patterns = [...first.filter((p) => !known(p)), ...entry.patterns, ...add.filter((p) => !known(p))];
+}
+
 const file = path.resolve('renderer/public/data/map-mods.json');
 // The Portuguese texts come from import-map-mods-pt.mjs: kept by id so running this again does not erase them.
 let prev = null;

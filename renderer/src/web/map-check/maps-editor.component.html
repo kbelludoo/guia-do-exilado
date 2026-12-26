@@ -1,0 +1,66 @@
+<div class="builder">
+  <section class="mid">
+    <div class="mid-h">
+      <button class="btn back" (click)="state.editing.set(false)"><app-icon name="arrowLeft" [size]="15" /> {{ 'mp.back' | t }}</button>
+      <label class="search">
+        <app-icon name="search" [size]="16" />
+        <input type="search" [placeholder]="'regex.search.mods' | t" [value]="query()" (input)="query.set($any($event.target).value)" />
+      </label>
+      <div class="seg2">
+        <button [class.on]="!onlyMarked()" (click)="onlyMarked.set(false)">{{ 'rxb.show.all' | t }}</button>
+        <button [class.on]="onlyMarked()" (click)="onlyMarked.set(true)">{{ 'rxb.show.marked' | t: { n: state.markedCount() } }}</button>
+      </div>
+    </div>
+    <div class="legend" [title]="'rxb.cycle' | t">
+      <span>{{ 'rxb.legend.1' | t }} <b class="w">✓ {{ 'rxb.want' | t }}</b></span>
+      <span>{{ 'rxb.legend.2' | t }} <b class="x">✕ {{ 'rxb.avoid' | t }}</b></span>
+      <span>{{ 'rxb.legend.3' | t }}</span>
+    </div>
+
+    <div class="mods">
+      <div class="cols">
+        @for (g of groups(); track g.id) {
+          <div class="block" [class.long]="g.long">
+            <div class="grp">
+              <app-icon [name]="g.icon" [size]="14" [stroke]="1.7" />
+              <h3 class="nm">{{ (g.id === 'props' ? 'mp.grp.props' : 'map.type.' + g.id) | t }}</h3>
+            </div>
+            @for (r of g.rows; track r.id) {
+              @let off = maps.isHidden(r.id);
+              <div
+                class="mod"
+                [class.want]="r.mark === 'want'"
+                [class.avoid]="r.mark === 'avoid'"
+                [class.other]="r.cardOnly"
+                role="checkbox"
+                tabindex="0"
+                [title]="r.example"
+                [attr.aria-checked]="r.mark === 'want' ? 'true' : r.mark === 'avoid' ? 'mixed' : 'false'"
+                [attr.aria-label]="r.label + (r.mark === 'avoid' ? ' — ' + ('rxb.avoid' | t) : '')"
+                (click)="cycle(r)"
+                (keydown.enter)="cycle(r)"
+                (keydown.space)="$event.preventDefault(); cycle(r)"
+              >
+                <span class="tog">{{ r.mark === 'want' ? '✓' : r.mark === 'avoid' ? '✕' : '' }}</span>
+                <span class="txt">@for (p of r.parts; track $index) {<span [class.num]="p.num">{{ p.t }}</span>}@if (r.cardOnly) {<span class="tag"> · {{ 'mp.cardOnly' | t }}</span>}</span>
+                @if (!r.prop) {
+                  <button class="eye" [class.off]="off" (click)="$event.stopPropagation(); maps.setHidden(r.id, !off)" (keydown)="$event.stopPropagation()" [title]="(off ? 'map.hiddenMod' : 'map.shownMod') | t" [attr.aria-label]="(off ? 'map.hiddenMod' : 'map.shownMod') | t"><app-icon [name]="off ? 'eyeOff' : 'eye'" [size]="14" /></button>
+                }
+                @if (r.prop && r.mark === 'want') {
+                  <label class="min" [title]="'map.minHint' | t" (click)="$event.stopPropagation()" (keydown)="$event.stopPropagation()">
+                    <input type="number" min="0" max="199" [value]="r.min || ''" (input)="maps.setMin(r.prop, $any($event.target).value)" [placeholder]="'regex.mod.min' | t" [attr.aria-label]="('regex.mod.min' | t) + ' ' + r.label" /> %
+                  </label>
+                }
+              </div>
+            }
+          </div>
+        } @empty {
+          <p class="muted pad">{{ 'map.noMatch' | t }}</p>
+        }
+      </div>
+      <label class="old" [title]="'map.legacyHint' | t"><input type="checkbox" class="toggle" [checked]="showLegacy()" (change)="showLegacy.set($any($event.target).checked)" /> {{ 'map.legacy' | t }}</label>
+    </div>
+  </section>
+
+  <app-maps-panel class="right" />
+</div>

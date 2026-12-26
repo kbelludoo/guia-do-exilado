@@ -22,7 +22,7 @@ export function createExchangePlan(item: ParsedItem, data: PriceDataService, bas
 
   const cur = (item.name && data.currency(item.name)) || (item.base && data.currency(item.base)) || undefined;
   const stackable = !!stack || rarity === 'Currency' || /Currency|Fragments|Omens|Essences|Runes|Soul Cores|Uncut|Idols|Abyss|Delirium|Breach|Ritual|Expedition|Verisium|Vaal/i.test(item.itemClass);
-  // Lineage gems are sold on the exchange, not in the regular search.
+  // Lineage gems go to the exchange while the site lists them there; without it, see createGemPlan.
   const lineage = cur?.group === 'LineageSupportGems';
   if (cur && (lineage || (stackable && rarity !== 'Gem' && !/Gems$/.test(item.itemClass)))) {
     return { ...base, mode: 'bulk', title: cur.text, subtitle: stack ? `x${stack}` : '', bulk: { id: cur.id, text: cur.text, image: cur.image, group: cur.group, stack: Number(stack) || 1, minStock: false } };

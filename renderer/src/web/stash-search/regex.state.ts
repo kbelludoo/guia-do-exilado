@@ -4,14 +4,15 @@ import { ConfigService } from '../background/config.service';
 import type { SavedString, SavedVendorSel } from '../background/models';
 import { I18n } from '../i18n/i18n';
 import { SEARCH_LIMIT } from './regex';
+import { GROUP_LABEL, type LibGroup, customCategory, libGroup } from './regex-library-cards';
 import { type LibrarySel, REGEX_LIBRARY } from './regex-library';
-import { type ModKind, ModRegexStore } from './mod-regex.store';
+import { ModRegexStore } from './mod-regex.store';
 import { cleanSel, isModSel } from './saved-sel';
+import { VendorChoicesStore } from './vendor-choices.store';
 import { recoverVendorSel } from './vendor-regex-recover';
 import type { VendorGroup } from './vendor-regex';
 
 export type RegexView = 'create' | 'lib';
-export type LibFilter = 'all' | 'vendor' | ModKind;
 
 const TOAST_MS = 2200;
 const MAX_IMPORT = 300;
@@ -25,21 +26,23 @@ export class RegexState {
   private cfg = inject(ConfigService);
   private i18n = inject(I18n);
   private modStore = inject(ModRegexStore);
+  private vendor = inject(VendorChoicesStore);
 
   readonly limit = SEARCH_LIMIT;
 
   // The saved-searches view or Create; the shell keeps it in step with #/regex?view=.
   readonly view = signal<RegexView>('create');
-  readonly libFilter = signal<LibFilter>('all');
+
+  readonly f6Key = computed(() => this.cfg.config().hotkeys.regexMenu || 'F6');
 
   readonly toast = signal('');
-  readonly classes = signal<Set<string>>(new Set());
-  readonly options = signal<Set<string>>(new Set());
-  readonly modMode = signal<'any' | 'all'>('any');
-  readonly moveSpeed = signal(0);
-  readonly minItemLevel = signal(0);
-  readonly maxReqLevel = signal(0);
-  readonly saveName = signal('');
+  readonly classes = this.vendor.classes;
+  readonly options = this.vendor.options;
+  readonly modMode = this.vendor.modMode;
+  readonly moveSpeed = this.vendor.moveSpeed;
+  readonly minItemLevel = this.vendor.minItemLevel;
+  readonly maxReqLevel = this.vendor.maxReqLevel;
+  readonly saveName = this.vendor.saveName;
 
   readonly done = signal<'' | 'copy' | 'save' | 'star'>('');
 
@@ -78,9 +81,13 @@ export class RegexState {
     () => this.classes().size > 0 || this.options().size > 0 || this.moveSpeed() > 0 || this.minItemLevel() > 0 || this.maxReqLevel() > 0,
   );
 
-  readonly fromSaved = signal<string | null>(null);
-  // Saving again with other choices makes a new search instead of replacing it.
-  justSavedId: string | null = null;
+  readonly fromSaved = this.vendor.fromSaved;
+  get justSavedId(): string | null {
+    return this.vendor.justSavedId;
+  }
+  set justSavedId(id: string | null) {
+    this.vendor.justSavedId = id;
+  }
 
   vendorSel(): SavedVendorSel {
     return {
@@ -144,7 +151,7 @@ export class RegexState {
   customizeSaved(s: SavedString): void {
     const sel = this.selOf(s);
     if (!sel) return;
-    if (s.kind && isModSel(sel)) {
+    if (s.kind && s.kind !== 'map' && isModSel(sel)) {
       this.modStore.openSaved(s.kind, sel, { id: s.id, name: s.name });
       this.view.set('create');
     } else if (!s.kind && !isModSel(sel)) {
@@ -190,16 +197,31 @@ export class RegexState {
   }
 
   // Text changed by hand no longer matches the Create choices, so that search can no longer be opened to edit.
-  saveText(e: SavedString, variants: string[]): string {
-    const same = JSON.stringify(variants) === JSON.stringify(e.variants);
-    const { sel, ...rest } = e;
-    const item: SavedString = { ...rest, ...(same && sel ? { sel } : {}), id: e.id || crypto.randomUUID(), name: e.name.trim().slice(0, MAX_NAME), category: e.category.trim().slice(0, MAX_CATEGORY), variants };
+  saveText(old: SavedString | null, e: { name: string; group: LibGroup; variants: string[] }): void {
+    const keepSel = !!old?.sel && JSON.stringify(e.variants) === JSON.stringify(old.variants);
+    const relabel = !old || (libGroup(old) !== e.group && !customCategory(old, (k) => this.i18n.t(k)));
+    const item: SavedString = {
+      ...old,
+      id: old?.id ?? crypto.randomUUID(),
+      name: e.name.trim().slice(0, MAX_NAME),
+      category: relabel ? this.i18n.t(GROUP_LABEL[e.group]) : (old?.category ?? ''),
+      kind: e.group === 'vendor' ? undefined : e.group,
+      variants: e.variants,
+      sel: keepSel ? old?.sel : undefined,
+    };
     this.cfg.update((c) => {
-      const list = c.regex.saved.some((s) => s.id === item.id) ? c.regex.saved.map((s) => (s.id === item.id ? item : s)) : [item, ...c.regex.saved];
-      return { ...c, regex: { ...c.regex, saved: list } };
+      const saved = old ? c.regex.saved.map((s) => (s.id === old.id ? item : s)) : [item, ...c.regex.saved];
+      return { ...c, regex: { ...c.regex, saved } };
     });
-    return item.id;
   }
+
+  // Same list and order the F6 menu reads (main/src/windowing/regex-menu.cjs).
+  readonly f6List = computed(() => {
+    const r = this.cfg.config().regex;
+    const list = r.saved.filter((s) => s.variants.some(Boolean));
+    const favs = list.filter((s) => s.fav);
+    return r.quick.onlyFavorites !== false && favs.length ? favs : list;
+  });
 
   // Favourites keep their place in the list, which is the F6 order: `from` goes where `to` is.
   moveFav(from: string, to: string): void {
@@ -257,15 +279,18 @@ export class RegexState {
     return false;
   }
 
-  async copy(text: string): Promise<void> {
+  async copy(text: string): Promise<boolean> {
     // Over the game limit the search would be cut in the middle of a term and match the wrong items.
-    if (text.length > this.limit) return this.flash(this.i18n.t('regex.saved.tooLong', { n: this.limit }));
-    try {
-      await bridge.clipboard.write(text);
-      this.flash(this.i18n.t('regex.copied'));
-    } catch {
-      this.flash(this.i18n.t('regex.copyFail'));
+    if (text.length > this.limit) {
+      this.flash(this.i18n.t('regex.saved.tooLong', { n: this.limit }));
+      return false;
     }
+    const ok = await bridge.clipboard.write(text).then(
+      (r) => r !== false,
+      () => false,
+    );
+    this.flash(this.i18n.t(ok ? 'regex.copied' : 'regex.copyFail'));
+    return ok;
   }
 
   private toastTimer: ReturnType<typeof setTimeout> | null = null;
@@ -278,14 +303,14 @@ export class RegexState {
   }
 }
 
-const MOD_KINDS: readonly string[] = ['tablet', 'relic', 'base'];
+const KINDS: readonly string[] = ['tablet', 'relic', 'base', 'map'];
 
 function isSavedLike(i: unknown): i is SavedString {
   return !!i && typeof (i as SavedString).name === 'string' && Array.isArray((i as SavedString).variants);
 }
 
 function importItem(i: SavedString): SavedString {
-  const kind = MOD_KINDS.includes(i.kind ?? '') ? i.kind : undefined;
+  const kind = KINDS.includes(i.kind ?? '') ? i.kind : undefined;
   return {
     id: crypto.randomUUID(),
     name: String(i.name).slice(0, MAX_NAME),
@@ -294,7 +319,7 @@ function importItem(i: SavedString): SavedString {
     fav: !!i.fav,
     kind,
     // The Create choices travel with the search, so it can still be opened to edit after the import.
-    sel: cleanSel(i.sel, kind),
+    sel: kind === 'map' ? undefined : cleanSel(i.sel, kind),
   };
 }
 

@@ -21,11 +21,32 @@ export interface VendorGroup {
 
 const o = (id: string, en: string, pt: string, pattern: string, ptPattern?: string): VendorOption => ({ id, en, pt, pattern, ptPattern });
 
-// Patterns used before the shield split, so saved searches can still be read back.
-export const LEGACY_CLASS_PATTERNS: Record<string, string> = { 's: cr': 's: cro', 's: ta': 's: tal' };
+// Old patterns and what replaced them, so saved searches can still be read back (and fixed).
+export const LEGACY_CLASS_PATTERNS: Record<string, string> = {
+  's: cr': 's: cro',
+  's: ta': 's: tal',
+  // Hit "Item Class: Waystones".
+  's: wa': 's: wan',
+  // Hit "Critical Hit Chance: 5.00%", which every weapon shows.
+  'l hit c': '(d|o) critical hit c',
+  'chance de golpe cr.tico': 'nce de golpe cr.tico( |$)',
+  // Hit "Mutila ao causar golpe crítico" (Portuguese client, 21/12/2026).
+  'golpe cr.tico( |$)': 'nce de golpe cr.tico( |$)',
+  // Portuguese mods start with the word: hit "Armadura e evasão aumentadas" and the rune "Armadura, evasão e escudo de energia".
+  '^armad': '^armadura:',
+  // Hit "Concede Habilidade: Malícia".
+  'de: r': 'ridade: r',
+  'de: m': 'ridade: m',
+  'de: n': 'ridade: n',
+  // Missed Targes ("Tarjas"); the three 1.0 shield classes now have patterns of their own.
+  'm: esc': 'm: (esc|tarj)',
+  // Hit "Critical Spell Damage Bonus" and "taken from Mana before Life".
+  'ell da': '(d|e) spell da',
+  'm mana': 'm mana$',
+};
 
 // Bases de itens keeps one shield file (regex/shields.json, split by attribute), so its class matches every shield class.
-export const ANY_SHIELD: VendorOption = { id: 'shields', en: 'Shields', pt: 'Escudos', pattern: 's: (sh|tow|cre|targ)', ptPattern: 'm: esc' };
+export const ANY_SHIELD: VendorOption = { id: 'shields', en: 'Shields', pt: 'Escudos', pattern: 's: (sh|tow|cre|targ)', ptPattern: 'm: (esc|tarj)' };
 export const SPLIT_SHIELD_IDS = ['tower', 'crest', 'targes'];
 
 export const optPattern = (x: VendorOption, lang: RegexLang): string => (lang === 'pt' ? (x.ptPattern ?? x.pattern) : x.pattern);
@@ -50,11 +71,11 @@ export const VENDOR_CLASSES: VendorGroup[] = [
     en: 'Off-hand',
     pt: 'Mão secundária',
     options: [
-      // 1.0 split Shields into three classes; their Portuguese names are unknown until 11/12, so pt keeps 'm: esc'.
-      o('tower', 'Tower Shields', 'Tower Shields', 's: tow', 'm: esc'),
-      o('crest', 'Crest Shields', 'Crest Shields', 's: cre', 'm: esc'),
-      o('targes', 'Targes', 'Targes', 's: targ', 'm: esc'),
-      o('shields', 'Shields (before 1.0)', 'Escudos (antes da 1.0)', 's: sh', 'm: esc'),
+      // 1.0 split Shields into three classes: "Escudos Torreões", "Escudos-brasão" and "Tarjas" in Portuguese.
+      o('tower', 'Tower Shields', 'Escudos Torreões', 's: tow', 'm: escudos t'),
+      o('crest', 'Crest Shields', 'Escudos-brasão', 's: cre', 'm: escudos-'),
+      o('targes', 'Targes', 'Tarjas', 's: targ', 'm: tarj'),
+      o('shields', 'Shields (before 1.0)', 'Escudos (antes da 1.0)', 's: sh', 'm: (esc|tarj)'),
       o('bucklers', 'Bucklers', 'Broquéis', 's: bu', 'm: br'),
       o('foci', 'Foci', 'Focos', 's: fo', 'm: fo'),
       o('quivers', 'Quivers', 'Aljavas', 's: qui', 'm: al'),
@@ -65,7 +86,7 @@ export const VENDOR_CLASSES: VendorGroup[] = [
     en: 'One-handed weapons',
     pt: 'Armas de uma mão',
     options: [
-      o('wands', 'Wands', 'Varinhas', 's: wa', 'm: va'),
+      o('wands', 'Wands', 'Varinhas', 's: wan', 'm: va'),
       o('sceptres', 'Sceptres', 'Cetros', 's: sc', 'm: ce'),
       o('swords1', 'One Hand Swords', 'Espadas de Uma Mão', 's: one hand sw', 'm: espadas de u'),
       o('axes1', 'One Hand Axes', 'Machados de Uma Mão', 's: one hand ax', 'm: machados de u'),
@@ -107,9 +128,9 @@ export const VENDOR_GROUPS: VendorGroup[] = [
     en: 'Rarity',
     pt: 'Raridade',
     options: [
-      o('rare', 'Rare', 'Raro', 'y: r', 'de: r'),
-      o('magic', 'Magic', 'Mágico', 'y: m', 'de: m'),
-      o('normal', 'Normal', 'Normal', 'y: n', 'de: n'),
+      o('rare', 'Rare', 'Raro', 'y: r', 'ridade: r'),
+      o('magic', 'Magic', 'Mágico', 'y: m', 'ridade: m'),
+      o('normal', 'Normal', 'Normal', 'y: n', 'ridade: n'),
     ],
   },
   {
@@ -117,8 +138,8 @@ export const VENDOR_GROUPS: VendorGroup[] = [
     en: 'Base defence',
     pt: 'Defesa da base',
     options: [
-      o('ar', 'Armour', 'Armadura', '^armo', '^armad'),
-      o('ev', 'Evasion Rating', 'Evasão', '^eva', '^eva'),
+      o('ar', 'Armour', 'Armadura', '^armo', '^armadura:'),
+      o('ev', 'Evasion Rating', 'Evasão', '^eva', '^evas.o:'),
       o('es', 'Energy Shield', 'Escudo de Energia', '^ene', '^escudo de energia:'),
     ],
   },
@@ -149,7 +170,7 @@ export const VENDOR_GROUPS: VendorGroup[] = [
     pt: 'Vida, Mana e Spirit',
     options: [
       o('life', 'Maximum Life', 'Vida máxima', 'm life', 'vida m.xima'),
-      o('mana', 'Maximum Mana', 'Mana máxima', 'm mana', 'mana m.xim'),
+      o('mana', 'Maximum Mana', 'Mana máxima', 'm mana$', 'mana m.xim'),
       o('esmod', 'Maximum Energy Shield', 'Escudo de energia máximo', 'm ene', 'escudo de energia m.xim'),
       o('spirit', '+# to Spirit', '+# de Espírito', 'o spi', '\\+\\d+ de esp.rito$'),
     ],
@@ -171,7 +192,7 @@ export const VENDOR_GROUPS: VendorGroup[] = [
       o('flatcold', 'Adds Cold Damage', 'Dano de gelo adicional', 'adds.*cold', 'adiciona.*frio'),
       o('flatlight', 'Adds Lightning Damage', 'Dano de raio adicional', 'adds.*lig', 'adiciona.*el.tric'),
       o('incphys', 'Increased Physical Damage', 'Dano físico aumentado', 'd phy', 'dano f.sico aumentado'),
-      o('spelldmg', 'Spell Damage', 'Dano de feitiço', 'ell da', 'dano m.gico'),
+      o('spelldmg', 'Spell Damage', 'Dano de feitiço', '(d|e) spell da', 'dano m.gico'),
     ],
   },
   {
@@ -181,7 +202,8 @@ export const VENDOR_GROUPS: VendorGroup[] = [
     options: [
       o('aspd', 'Attack Speed', 'Velocidade de ataque', 'ck sp', 'velocidade de ataque'),
       o('cspd', 'Cast Speed', 'Velocidade de conjuração', 'st sp', 'velocidade.*conjura'),
-      o('crit', 'Critical Hit Chance', 'Chance de acerto crítico', 'l hit c', 'chance de golpe cr.tico'),
+      // Only the modifier lines: every weapon shows "Critical Hit Chance: 5.00%".
+      o('crit', 'Critical Hit Chance', 'Chance de acerto crítico', '(d|o) critical hit c', 'nce de golpe cr.tico( |$)'),
     ],
   },
   {
@@ -199,6 +221,7 @@ export const VENDOR_GROUPS: VendorGroup[] = [
       o('melee', 'Melee skills', 'Habilidades corpo a corpo', '^\\+.*ee sk.*ls$', '\\+\\d+ ao n.vel de todas as habilidades corpo a corpo$'),
       o('proj', 'Projectile skills', 'Habilidades de projétil', '^\\+.*ile sk.*ls$', '\\+\\d+ ao n.vel de todas as habilidades de proj.til$'),
       o('minion', 'Minion skills', 'Habilidades de lacaios', '^\\+.*ion sk.*ls$', '\\+\\d+ ao n.vel de todas as habilidades de lacaio$'),
+      o('trap', 'Trap skills', 'Habilidades de armadilha', '^\\+.*ap sk.*ls$', '\\+\\d+ ao n.vel de todas as habilidades de armadilha$'),
     ],
   },
   {
@@ -234,9 +257,9 @@ const ALLOWED: Record<string, string[]> = {
   'res:chaos': [...ARM, ...SH, 'foci', 'quivers', ...JEW],
   'res:allres': [...ARM, ...SH, 'foci', 'quivers', 'amulets', 'rings'],
   'defmods:life': [...ARM, ...SH, 'foci', ...JEW],
-  'defmods:mana': [...ARM, ...SH, 'foci', ...JEW],
+  'defmods:mana': [...ARM, ...SH, 'foci', ...JEW, ...SPELLW],
   'defmods:esmod': [...ARM, ...SH, 'foci', 'amulets'],
-  'defmods:spirit': ['body', 'amulets', 'sceptres'],
+  'defmods:spirit': ['body', 'amulets', 'sceptres', 'spears'],
   'other:rarity': [...ARM, 'amulets', 'rings'],
   'damage:flatphys': [...ALLW, 'gloves', 'quivers', 'rings'],
   'damage:flatele': [...ALLW, 'gloves', 'quivers', 'rings'],
@@ -247,17 +270,18 @@ const ALLOWED: Record<string, string[]> = {
   'damage:spelldmg': [...SPELLW, 'foci', 'amulets'],
   'speed:aspd': [...ATTACKW, 'gloves', 'quivers'],
   'speed:cspd': [...SPELLW, 'foci', 'rings', 'amulets'],
-  'speed:crit': [...ALLW, 'quivers', 'amulets', 'foci'],
-  'skills:anyskill': [...ALLW, 'foci', 'amulets'],
+  'speed:crit': [...ALLW, 'quivers', 'amulets', 'foci', 'helmets', 'gloves'],
+  'skills:anyskill': [...ALLW, 'foci', 'amulets', 'helmets', 'gloves', 'quivers'],
   'skills:spell': [...SPELLW, 'foci', 'amulets'],
   'skills:fire': [...SPELLW, 'amulets'],
   'skills:cold': [...SPELLW, 'amulets'],
   'skills:light': [...SPELLW, 'amulets'],
   'skills:chaos': [...SPELLW, 'amulets'],
   'skills:phys': [...SPELLW, 'amulets'],
-  'skills:melee': [...MELEEW, 'amulets'],
-  'skills:proj': [...RANGEDW, 'spears', 'amulets'],
-  'skills:minion': ['sceptres', 'staves', 'amulets'],
+  'skills:melee': [...MELEEW, 'amulets', 'gloves'],
+  'skills:proj': [...RANGEDW, 'spears', 'amulets', 'quivers'],
+  'skills:minion': ['sceptres', 'staves', 'amulets', 'helmets'],
+  'skills:trap': ['traps', 'amulets'],
 };
 
 export function optionAllowed(classes: ReadonlySet<string>, group: string, id: string): boolean {

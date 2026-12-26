@@ -113,7 +113,7 @@ export function demoFollowBuild(en: boolean): FollowBuild {
 }
 
 export function demoFollowCardState(en: boolean): FollowCardState {
-  return { build: demoFollowBuild(en), current: 1, level: 17, starts: [1, 11, 33, null] };
+  return { build: demoFollowBuild(en), current: 1, level: 17, starts: [1, 11, 33, null], bases: [-1, 0, 1, 2] };
 }
 
 export function demoFollowNotice(en: boolean): FollowNotice {

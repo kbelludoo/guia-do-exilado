@@ -4,9 +4,11 @@ const { isKeyDown } = require('../app/win32.cjs');
 const shared = require('../app/shared.cjs');
 const { DRAG_MS, PRELOAD } = require('../app/constants.cjs');
 const { dlog } = require('../app/debug-log.cjs');
-const { hudSize, savedHudWidth, applyZoom } = require('./zoom.cjs');
+const { hudSize, savedHudWidth, applyZoom, kindZoom } = require('./zoom.cjs');
 const layoutWindow = require('./layout-window.cjs');
 const overlays = require('./overlays.cjs');
+const { reloadOnCrash } = require('./crash-reload.cjs');
+const { emptyAbove, drawnPart, fitDrawn } = require('./widget-place.cjs');
 
 function defaultHudPosition() {
   const { bounds } = screen.getPrimaryDisplay();
@@ -21,14 +23,52 @@ function clampHudX(x, width, near) {
   return Math.max(area.x, Math.min(x, area.x + area.width - width));
 }
 
+// Design px of the shortest panel and bar.
+const HUD_DRAWN = { panel: 125, bar: 103 };
+
+function shortestEmpty(height) {
+  const drawn = shared.config?.hud?.layout === 'bar' ? HUD_DRAWN.bar : HUD_DRAWN.panel;
+  return Math.max(0, height - Math.round(drawn * kindZoom('hud')));
+}
+
+// The whole screen, taskbar included: the HUD may sit over it. The empty part above what is drawn may leave the screen.
+function clampHudY(y, height, near, empty) {
+  const { bounds } = screen.getDisplayMatching(near);
+  return Math.max(bounds.y - empty, Math.min(y, bounds.y + bounds.height - height));
+}
+
+// Css px, from the page; null until its first report.
+let hudEmpty = null;
+// Top where the player left it, and how far below it the window is now so that a tall step fits the screen.
+let hudHome = 0;
+let hudShift = 0;
+
 function saveHudPosition() {
   if (!shared.hudWin) return;
   const [x, y] = shared.hudWin.getPosition();
-  shared.config.hud = { ...(shared.config.hud || {}), pos: { x, y }, posH: hudSize().height, posW: hudSize().width, posV: 3 };
+  hudHome = y - hudShift;
+  shared.config.hud = { ...(shared.config.hud || {}), pos: { x, y: hudHome }, posH: hudSize().height, posW: hudSize().width, posV: 3 };
   shared.configStore.write(shared.config);
+  fitHud();
 }
 
-function createHudWindow() {
+function fitHud() {
+  const win = shared.hudWin;
+  if (!win || win.isDestroyed() || shared.dragTimer || hudEmpty === null) return;
+  const b = win.getBounds();
+  const size = hudSize();
+  const empty = Math.floor(hudEmpty * kindZoom('hud'));
+  const near = drawnPart(b, empty);
+  const y = fitDrawn(hudHome, size.height, empty, screen.getDisplayMatching(near).bounds);
+  const x = clampHudX(b.x, size.width, near);
+  // Scaled monitors read a position back 1 px off.
+  if (y - hudHome === hudShift && Math.abs(x - b.x) <= 1) return;
+  hudShift = y - hudHome;
+  win.setBounds({ x, y, ...size });
+}
+
+// Where the HUD opens: the saved place, moved for a new size and kept inside the screens there are now.
+function hudStartPosition() {
   let pos = shared.config?.hud?.posV === 3 && shared.config?.hud?.pos ? shared.config.hud.pos : defaultHudPosition();
   if (shared.config?.hud?.posV === 3 && shared.config?.hud?.pos) {
     const savedH = shared.config.hud.posH || 134;
@@ -36,8 +76,28 @@ function createHudWindow() {
     // Keeps the center when the width changed (new bar width).
     const savedW = savedHudWidth(shared.config.hud);
     if (savedW !== hudSize().width) pos = { x: pos.x + Math.round((savedW - hudSize().width) / 2), y: pos.y };
-    pos = { x: clampHudX(pos.x, hudSize().width, { ...pos, ...hudSize() }), y: pos.y };
+    const size = hudSize();
+    const empty = shortestEmpty(size.height);
+    const near = drawnPart({ ...pos, ...size }, empty);
+    pos = { x: clampHudX(pos.x, size.width, near), y: clampHudY(pos.y, size.height, near, empty) };
   }
+  return pos;
+}
+
+// Another resolution or monitor: the saved place stays in the config, so going back to the old screen restores it.
+function refitHud() {
+  if (!shared.hudWin || shared.hudWin.isDestroyed() || shared.dragTimer) return;
+  const pos = hudStartPosition();
+  hudHome = pos.y;
+  hudShift = 0;
+  shared.hudWin.setBounds({ ...pos, ...hudSize() });
+  fitHud();
+}
+
+function createHudWindow() {
+  const pos = hudStartPosition();
+  hudHome = pos.y;
+  hudShift = 0;
   shared.hudWin = new BrowserWindow({
     ...hudSize(),
     x: pos.x,
@@ -68,6 +128,9 @@ function createHudWindow() {
   shared.hudWin.loadURL(overlays.overlayUrl('hud'));
   shared.hudWin.webContents.on('did-finish-load', () => applyZoom(shared.hudWin));
   shared.hudWin.on('closed', () => (shared.hudWin = null));
+  reloadOnCrash(shared.hudWin, 'hud', () => overlays.overlayUrl('hud'));
+  // The buttons of a crashed page would keep holding clicks over the game.
+  shared.hudWin.webContents.on('render-process-gone', () => (hudRects = []));
   shared.hudWin.on('resize', () => {
     const b = shared.hudWin.getBounds();
     if (b.width !== hudSize().width || b.height !== hudSize().height) shared.hudWin.setBounds({ x: b.x, y: b.y, ...hudSize() });
@@ -147,10 +210,13 @@ function registerHudIpc() {
     hudRects = (Array.isArray(rects) ? rects : [])
       .slice(0, 20)
       .map((r) => ({ x: Number(r?.x) || 0, y: Number(r?.y) || 0, w: Number(r?.w) || 0, h: Number(r?.h) || 0 }));
+    hudEmpty = emptyAbove(hudRects) ?? hudEmpty;
+    fitHud();
   });
   ipcMain.on('hud:reset-position', () => {
     if (!shared.hudWin) return;
     const p = defaultHudPosition();
+    hudShift = 0;
     shared.hudWin.setBounds({ ...p, ...hudSize() });
     saveHudPosition();
   });
@@ -168,8 +234,8 @@ function registerHudIpc() {
     const off = { x: cur.x - wx, y: cur.y - wy };
     shared.hudWin.setIgnoreMouseEvents(false);
     hudHit = true;
-    let lx = null;
-    let ly = null;
+    let lx = wx;
+    let ly = wy;
     const t0 = Date.now();
     shared.dragTimer = setInterval(() => {
       if (!shared.hudWin) return endHudDrag();
@@ -181,6 +247,7 @@ function registerHudIpc() {
       if (x === lx && y === ly) return; // idle: nothing to move
       lx = x;
       ly = y;
+      hudShift = 0;
       // setBounds with a fixed size: setPosition on scaled monitors (125%, 150%) makes the window grow.
       shared.hudWin.setBounds({ x, y, ...hudSize() });
     }, DRAG_MS);
@@ -188,4 +255,4 @@ function registerHudIpc() {
   ipcMain.on('hud:drag-end', () => endHudDrag());
 }
 
-Object.assign(exports, { createHudWindow, saveHudPosition, applyHudLock, registerHudIpc, clampHudX });
+Object.assign(exports, { createHudWindow, saveHudPosition, applyHudLock, registerHudIpc, clampHudX, refitHud });

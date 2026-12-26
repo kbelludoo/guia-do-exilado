@@ -1,0 +1,209 @@
+@use '../ui/overlay-panel' as panel;
+
+:host {
+  display: inline-block;
+  position: relative;
+  --row-h: 50px;
+  --acts-h: 36px;
+}
+
+.treq-card {
+  @include panel.panel;
+  width: 404px;
+  padding: 11px 14px 8px;
+  background:
+    radial-gradient(260px 120px at 40px 0, rgba(201, 120, 55, 0.2), transparent),
+    #1a1613;
+}
+
+.hd {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 21px;
+}
+.kicker {
+  @include panel.kicker;
+}
+.count {
+  flex: none;
+  min-width: 21px;
+  height: 21px;
+  padding: 0 6px;
+  border-radius: 11px;
+  background: #7c4822;
+  color: #fff1de;
+  font: 600 13.5px/21px var(--font-body);
+  text-align: center;
+}
+
+// Six requests in view, one of them open; the rest scroll.
+.rows {
+  max-height: calc(var(--row-h) * 6 + var(--acts-h));
+  margin: 7px -8px 0;
+  overflow-y: auto;
+}
+
+.row {
+  position: relative;
+  padding: 0 8px;
+  &:not(:first-child)::before {
+    content: '';
+    position: absolute;
+    inset: 0 8px auto;
+    height: 1px;
+    background: rgba(255, 235, 210, 0.06);
+  }
+  &.open {
+    border-radius: 9px;
+    background: rgba(201, 138, 82, 0.1);
+  }
+  &.open::before,
+  &.open + .row::before {
+    display: none;
+  }
+}
+
+.main {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: var(--row-h);
+}
+
+.pic {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 8px;
+  background: #120e0b;
+  box-shadow:
+    0 0 0 1px #5e432c,
+    0 0 0 2px #000;
+  color: #8a6a4c;
+  img {
+    max-width: 32px;
+    max-height: 32px;
+    object-fit: contain;
+    filter: brightness(1.35);
+  }
+}
+
+.tx {
+  flex: 1;
+  min-width: 0;
+}
+.top {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.nm,
+.sub {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.nm {
+  font-weight: 600;
+  line-height: 19px;
+  &.rare {
+    color: #ffde64;
+  }
+  &.unique {
+    color: #e08a48;
+  }
+  &.cur {
+    color: #d8c7a4;
+  }
+}
+.sub {
+  display: block;
+  color: #a99c8a;
+  font-size: 14px;
+  line-height: 17px;
+}
+.say {
+  color: #f0dcc2;
+}
+.warn {
+  flex: none;
+  color: #ffb469;
+  font-weight: 700;
+}
+
+.pr {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 120px;
+  color: #fff1de;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  img {
+    width: 22px;
+    height: 22px;
+    object-fit: contain;
+  }
+  small {
+    overflow: hidden;
+    color: #a99c8a;
+    font-size: 14px;
+    font-weight: 400;
+    text-overflow: ellipsis;
+  }
+}
+
+.acts {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  height: var(--acts-h);
+  padding-left: 46px;
+  button {
+    @include panel.button;
+    justify-content: center;
+    width: 29px;
+    height: 28px;
+    padding: 0;
+    &:disabled {
+      opacity: 0.5;
+      cursor: default;
+    }
+  }
+  .pri {
+    border-color: #a06a3c;
+    background: #7c4822;
+    color: #fff1de;
+    &:hover {
+      background: #915428;
+      color: #fff1de;
+    }
+  }
+}
+.hint {
+  flex: 1;
+  color: #a99c8a;
+  font-size: 14px;
+  line-height: 28px;
+  text-align: right;
+}
+
+.note {
+  margin: 0;
+  padding: 0 0 7px 46px;
+  color: #ffb469;
+  font-size: 14px;
+  line-height: 18px;
+}
+
+// Browser preview only; in the app the box opens in its own window beside the card.
+.demo-tip {
+  position: absolute;
+  left: calc(100% + 8px);
+  width: 340px;
+}

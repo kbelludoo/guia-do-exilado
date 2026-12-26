@@ -23,6 +23,9 @@
       } @else {
         <p class="meta">{{ 'castles.loading' | t }}</p>
       }
+      @if (svc.waitS(); as n) {
+        <p class="meta" role="status">{{ (svc.state()?.status === 'error' ? 'castles.retry.wait' : 'castles.refresh.wait') | t: { n } }}</p>
+      }
       @if (svc.failed()) {
         <p class="stale"><app-icon name="info" [size]="14" /> {{ 'castles.actionFailed' | t }}</p>
       }
@@ -37,14 +40,14 @@
     @if (leagues().length > 1) {
       <div class="seg" role="group" [attr.aria-label]="'castles.league' | t">
         @for (l of leagues(); track l.name) {
-          <button type="button" [class.on]="l.on" [attr.aria-pressed]="l.on" [title]="l.name" [disabled]="svc.busy()" (click)="pick(l.name)">{{ l.label }}</button>
+          <button type="button" [class.on]="l.on" [attr.aria-pressed]="l.on" [title]="l.name" [disabled]="svc.busy()" [appBusy]="svc.busy()" (click)="pick(l.name)">{{ l.label }}</button>
         }
       </div>
     }
     <button type="button" class="btn small" (click)="guide.emit()" [title]="'castles.howItWorks.d' | t">
       <app-icon name="help" [size]="14" /> {{ 'castles.howItWorks' | t }}
     </button>
-    <button type="button" class="btn small" [disabled]="svc.busy()" (click)="svc.refresh()" [title]="'castles.refresh.d' | t">
+    <button type="button" class="btn small renew" [disabled]="svc.busy()" [appBusy]="svc.busy()" (click)="svc.refresh()" [title]="'castles.refresh.d' | t">
       <app-icon name="reset" [size]="14" /> {{ 'castles.refresh' | t }}
     </button>
   </div>

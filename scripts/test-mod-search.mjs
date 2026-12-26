@@ -143,7 +143,109 @@ test('ao trocar o tipo, escolhas que não rolam nele são removidas (desejadas e
   assert.equal(pruneSelection(p, keys), p, 'sem mudança devolve o mesmo objeto');
 });
 
+test('altares e caixas-forte adicionais: mínimo 2 só vale no Supervisor', () => {
+  for (const key of ['Map contains # additional Shrines', 'Map contains # additional Strongboxes', 'Map contains # additional Essences']) {
+    const max = (bases) => possibleLines(tablet, sel({ bases })).find((l) => l.key === key).max;
+    assert.deepEqual([max([]), max(['Overseer Tablet']), max(['Ritual Tablet']), max(['Ritual Tablet', 'Overseer Tablet'])], [2, 2, 1, 2], key);
+    const text = (bases, min) => search(sel({ bases, mods: { [key]: min } })).text;
+    assert.equal(text(['Ritual Tablet'], 2), text(['Ritual Tablet'], 0));
+    assert.notEqual(text(['Overseer Tablet'], 2), text(['Overseer Tablet'], 0));
+  }
+});
+
+// Real items copied from the game (debug-itens.log), as the stash search sees them.
+const ABYSS_1_USE = 'Item Class: Tablet\nRarity: Unique\nUnforeseen Consequences\nAbyss Tablet\nItem Level: 80\nAdds Abysses to a Map\n1 use remaining\nMap contains 15 additional Abysses\nMap is overrun by the Abyssal';
+const RITUAL_10_USES = 'Item Class: Tablet\nRarity: Rare\nCelestial Challenge\nRitual Tablet\nItem Level: 81\nAdds Ritual Altars to a Map\n10 uses remaining\n5% increased Pack Size in Map\nMonsters have 10% increased Effectiveness\nRerolling Favours at Ritual Altars in Map costs 25% reduced Tribute\nDeferring Favours at Ritual Altars in Map costs 21% reduced Tribute';
+const WAYSTONE = 'Item Class: Waystones\nRarity: Rare\nStained Charge\nWaystone (Tier 15)\nMonster Level: 79\nRevives Available: 2 (augmented)\nItem Rarity: +16% (augmented)\nPack Size: +8% (augmented)\nMonster Rarity: +19% (augmented)\nMonster Effectiveness: +13% (augmented)\nWaystone Drop Chance: +60% (augmented)\nItem Level: 81\nMonster Damage Penetrates 14% Elemental Resistances\nMonsters Break Armour equal to 26% of Physical Damage dealt\nMonsters have 18% chance to inflict Bleeding on Hit\nPlayers are periodically Cursed with Temporal Chains\nCan be used in a Map Device, allowing you to enter a Map. Waystones can only be used once.';
+const PT_1_USE = 'Classe do Item: Tábua\nRaridade: Único\nTábua do Abismo\nAdiciona Abismos a um mapa\nResta 1 utilização';
+const PT_8_USES = 'Classe do Item: Tábua\nRaridade: Raro\nTábua Irradiada\nAdiciona Irradiação a um mapa\nRestam 8 utilizações';
+
+test('usos: mínimo 1 não corta a tábua de 1 uso (singular no jogo); mínimo 2 corta, nos dois idiomas', () => {
+  assert.ok(stashMatches(search(sel({ minUses: 1 })).text, ABYSS_1_USE), search(sel({ minUses: 1 })).text);
+  assert.ok(stashMatches(search(sel({ minUses: 1 }), 'pt').text, PT_1_USE));
+  assert.equal(stashMatches(search(sel({ minUses: 2 })).text, ABYSS_1_USE), false);
+  assert.ok(stashMatches(search(sel({ minUses: 2 })).text, RITUAL_10_USES));
+  assert.equal(stashMatches(search(sel({ minUses: 11 })).text, RITUAL_10_USES), false);
+  assert.equal(stashMatches(search(sel({ minUses: 2 }), 'pt').text, PT_1_USE), false);
+  assert.ok(stashMatches(search(sel({ minUses: 8 }), 'pt').text, PT_8_USES));
+  assert.equal(stashMatches(search(sel({ minUses: 9 }), 'pt').text, PT_8_USES), false);
+});
+
+test('sem tipo marcado, a busca só pega tábuas (não a pedra-guia rara com os mesmos dizeres)', () => {
+  const tokens = modTokens(tablet, 'en');
+  for (const p of [{ rarity: ['rare'] }, { mods: { [EFF]: 0 } }, { mods: { [EFF]: 10 } }, { mods: { [XP]: 0 }, mode: 'any' }, { minUses: 1 }]) {
+    const r = search(sel(p));
+    assert.equal(stashMatches(r.text, WAYSTONE), false, r.text);
+  }
+  for (const l of lines.filter((x) => !x.subs.length || x.subs.length > 6)) {
+    const r = search(sel({ mods: { [l.key]: 0 } }));
+    if (tokens.term(l.key)) assert.equal(stashMatches(r.text, WAYSTONE), false, r.text);
+  }
+  assert.ok(stashMatches(search(sel({ rarity: ['rare'], mods: { [EFF]: 10 } })).text, RITUAL_10_USES));
+  assert.ok(stashMatches(search(sel({ rarity: ['rare'] }), 'pt').text, PT_8_USES));
+  assert.equal(stashMatches(search(sel({ rarity: ['rare'] }), 'pt').text, 'Classe do Item: Pedras-guia\nRaridade: Raro'), false);
+});
+
 // Real tablet copied from the game (docs/EXEMPLOS_ITENS.md), as the stash search sees it: no headers, no ranges.
+// A search saved with a modifier that left the game (or had another text) still opens and keeps its other picks.
+const jewels = load('jewels');
+const jewelSearch = (s, lang = 'en') => selectionSearch({ kind: 'base', sel: s, data: jewels, tokens: modTokens(jewels, lang), lang });
+test('modificador que saiu do jogo: fora da lista, mas a busca salva com ele continua igual', () => {
+  const gone = statLines(jewels).filter((l) => l.old);
+  assert.equal(gone.length, 20);
+  const old = '#% chance to Poison on Hit';
+  assert.ok(gone.some((l) => l.key === old));
+  assert.ok(possibleLines(jewels, sel({ cls: 'jewels' })).every((l) => !l.old));
+  const saved = selectionFromSaved(cleanSel({ cls: 'jewels', mods: { [old]: 0, '#% increased Damage with Daggers': 9 }, avoid: [gone[0].key] }, 'base'));
+  assert.deepEqual(possibleLines(jewels, saved).filter((l) => l.old).map((l) => l.key).sort(), [old, gone[0].key].sort());
+  const r = jewelSearch(saved);
+  assert.deepEqual([r.over, r.cut], [false, []]);
+  assert.ok(stashMatches(r.text, 'Item Class: Jewels\nSapphire\n9% increased Damage with Daggers\n12% chance to Poison on Hit'), r.text);
+});
+test('tipo de joia: cada uma mostra só os seus, e o Diamante aceita os das três cores', () => {
+  const keys = (...bases) => new Set(possibleLines(jewels, sel({ cls: 'jewels', bases })).map((l) => l.key));
+  for (const pre of ['', 'Time-Lost ']) {
+    const own = ['Ruby', 'Emerald', 'Sapphire'].map((b) => keys(pre + b));
+    const all = new Set(own.flatMap((s) => [...s]));
+    const diamond = keys(pre + 'Diamond');
+    assert.deepEqual([...all].filter((k) => !diamond.has(k)), [], pre + 'Diamond sem mod de alguma cor');
+    assert.ok(own.every((s) => s.size > 40 && s.size < diamond.size));
+    assert.deepEqual(keys(pre + 'Ruby', pre + 'Emerald'), new Set([...own[0], ...own[1]]));
+  }
+  assert.equal(keys().size, statLines(jewels).filter((l) => !l.old).length);
+  for (const b of jewels.bases) {
+    const craft = JSON.parse(fs.readFileSync(new URL(`../renderer/public/data/craft/${b.en.replace(/ /g, '_')}.json`, import.meta.url), 'utf8'));
+    const list = keys(b.en);
+    assert.ok(list.size >= craft.mods.filter((m) => m.en).length - 1, b.en);
+  }
+  assert.ok(jewels.mods.every((m) => (m.old ? !m.subs.length : m.subs.length)));
+});
+test('trocar o tipo de joia tira o mod que ela não aceita; no Diamante ele fica', () => {
+  const keysOf = (b) => possibleLines(jewels, sel({ cls: 'jewels', bases: [b] })).map((l) => l.key);
+  const ruby = new Set(keysOf('Ruby'));
+  const green = keysOf('Emerald').find((k) => !ruby.has(k));
+  const s = sel({ cls: 'jewels', bases: ['Emerald'], mods: { [green]: 5 } });
+  assert.deepEqual(pruneSelection(s, keysOf('Ruby')).mods, {});
+  assert.deepEqual(pruneSelection(s, keysOf('Diamond')).mods, { [green]: 5 });
+});
+test('"increased Charges" salvo antes abre com o texto do jogo', () => {
+  const s = selectionFromSaved(cleanSel({ cls: 'charms', mods: { '#% increased Charges': 28 }, avoid: [] }, 'base'));
+  assert.deepEqual(s.mods, { '#% increased maximum Charges': 28 });
+  const charms = load('charms');
+  const text = selectionSearch({ kind: 'base', sel: s, data: charms, tokens: modTokens(charms, 'pt'), lang: 'pt' }).text;
+  assert.ok(stashMatches(text, 'Classe do Item: Patuás\nCargas máximas aumentadas em 28%'), text);
+});
+test('modificador que só mudou de letra maiúscula não sai da busca salva', () => {
+  const s = selectionFromSaved(cleanSel({ cls: 'jewels', mods: { '#% increased Crossbow Reload Speed': 0 }, avoid: [] }, 'base'));
+  const list = JSON.parse(fs.readFileSync(new URL('../renderer/public/data/regex/jewels.json', import.meta.url), 'utf8')).mods.flatMap((m) => m.en);
+  for (const key of Object.keys(s.mods)) assert.ok(list.includes(key), key);
+});
+test('modificador de nome longo não é cortado ao salvar', () => {
+  const long = statLines(jewels).map((l) => l.key).sort((a, b) => b.length - a.length)[0];
+  assert.ok(Object.hasOwn(cleanSel({ cls: 'jewels', mods: { [long]: 0 } }, 'base').mods, long), long);
+  assert.deepEqual(cleanSel({ cls: 'jewels', mods: {}, avoid: [long] }, 'base').avoid, [long]);
+});
+
 const examples = path.join(root, 'docs', 'EXEMPLOS_ITENS.md');
 const block = (heading) => {
   const md = fs.readFileSync(examples, 'utf8').replace(/\r\n/g, '\n');

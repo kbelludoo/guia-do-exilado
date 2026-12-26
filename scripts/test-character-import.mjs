@@ -1,5 +1,5 @@
 // Usage: npm run test:character-import
-// Meu personagem (main process): which pastes are accepted, the saved file, the comparator choice and the follow guards.
+// Meu personagem (main process): which pastes are accepted, the saved file, the only build the comparator uses and the follow guards.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -18,7 +18,7 @@ const characterIpc = requireMain('character/character-ipc.cjs', {
   real: ['character/character-profile.cjs', 'pob/pob-build-data.cjs', 'follow/import-input.cjs', 'follow/import-paste.cjs', 'follow/follow-errors.cjs'],
 });
 const { FollowError } = require('../main/src/follow/follow-errors.cjs');
-const { comparatorProfile, characterProfile, CHARACTER_PROFILE_ID, CHARACTER_FILE } = require('../main/src/character/character-profile.cjs');
+const { characterProfile, CHARACTER_PROFILE_ID, CHARACTER_FILE } = require('../main/src/character/character-profile.cjs');
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'exilado-character-'));
 const fetched = [];
@@ -80,17 +80,27 @@ same(await characterIpc.importCharacter('https://pobb.in/AbCdEf12', deps('', new
 same(await characterIpc.importCharacter('https://pobb.in/AbCdEf12', deps('', new Error('boom'))), { ok: false, code: 'fetch' }, 'erro qualquer da rede');
 ok(fs.readFileSync(path.join(dir, CHARACTER_FILE), 'utf8').startsWith('<?xml'), 'falhas não estragam o personagem salvo');
 
-// --- comparator: the character first, else the followed build ---
+// --- opened from a PoB2 file ---
+const fileDir = fs.mkdtempSync(path.join(os.tmpdir(), 'exilado-character-file-'));
+const own = path.join(fileDir, 'meu.xml');
+fs.writeFileSync(own, xml);
+same(await characterIpc.importCharacterFile(own, dir), fromCode, 'arquivo do PoB2');
+fs.writeFileSync(own, '<html></html>');
+same(await characterIpc.importCharacterFile(own, dir), { ok: false, code: 'file' }, 'arquivo que não é do PoB2');
+same(await characterIpc.importCharacterFile(path.join(fileDir, 'sumiu.xml'), dir), { ok: false, code: 'file' }, 'arquivo que não existe');
+same(await characterIpc.importCharacterFile(fileDir, dir), { ok: false, code: 'file' }, 'pasta no lugar do arquivo');
+fs.rmSync(fileDir, { recursive: true, force: true });
+ok(fs.readFileSync(path.join(dir, CHARACTER_FILE), 'utf8').startsWith('<?xml'), 'arquivo ruim não estraga o personagem salvo');
+
+// --- Upgrader and comparator: only the character, never the followed build ---
 const followed = { id: 'b1', name: 'Seguida', xmlPath: 'C:/x/follow-b1.xml' };
 const mine = { id: CHARACTER_PROFILE_ID, name: 'x', xmlPath: path.join(dir, CHARACTER_FILE) };
 const cfg = (character, profiles = [followed, mine]) => ({ pob: { activeProfileId: 'b1', profiles }, character });
 const charCfg = { profileId: CHARACTER_PROFILE_ID, pastedAt: 1, level: 100, className: 'Sorceress', ascendancy: 'Stormweaver', sourceUrl: '' };
-same(comparatorProfile(cfg(charCfg), () => true), { profile: mine, isCharacter: true }, 'comparador usa o personagem');
-same(comparatorProfile(cfg(undefined), () => true), { profile: followed, isCharacter: false }, 'sem personagem: build seguida');
-same(comparatorProfile(cfg(charCfg, [followed]), () => true), { profile: followed, isCharacter: false }, 'perfil do personagem sumiu: build seguida');
-same(comparatorProfile(cfg(charCfg, [followed, { ...mine, xmlPath: '' }]), () => true), { profile: followed, isCharacter: false }, 'personagem sem arquivo: build seguida');
-same(comparatorProfile(cfg(charCfg), (f) => f !== mine.xmlPath), { profile: followed, isCharacter: false }, 'arquivo do personagem apagado: build seguida');
-same(comparatorProfile({ pob: { activeProfileId: 'b1', profiles: [] } }), { profile: null, isCharacter: false }, 'nada escolhido');
+same(characterProfile(cfg(charCfg)), mine, 'comparador usa o personagem');
+same(characterProfile(cfg(undefined)), null, 'sem personagem: nunca a build seguida');
+same(characterProfile(cfg(charCfg, [followed])), null, 'perfil do personagem sumiu: nunca a build seguida');
+same(characterProfile(cfg(charCfg, [followed, { ...mine, xmlPath: '' }])), null, 'personagem sem arquivo: nunca a build seguida');
 same(characterProfile(null), null, 'config vazia');
 
 // --- follow: the character is never followed, and stop keeps it ---

@@ -57,6 +57,17 @@ same(zl.turnCss({ r: 0, f: false }), '', 'sem giro');
 same(zl.turnCss({ r: 'x', f: true }), 'rotate(0deg) scaleX(-1)', 'giro inválido na config vira sem giro');
 same(zl.turnCss({ r: -1, f: false }), 'rotate(270deg)', 'giro negativo volta para 0–3');
 same(zl.turnCss('lixo'), '', 'valor que não é giro');
+// Where a corner of the drawing ends up on screen: turnCss mirrors first, then turns clockwise.
+const onScreen = ({ r, f }, [x, y]) => {
+  let p = [f ? -x : x, y];
+  for (let i = 0; i < r; i++) p = [-p[1], p[0]];
+  return p.map((n) => n + 0);
+};
+for (const f of [false, true])
+  for (let r = 0; r < 4; r++) {
+    const [x, y] = onScreen({ r, f }, [1, 2]);
+    same(onScreen(zl.flipped({ r, f }), [1, 2]), [-x, y], `espelhar troca esquerda e direita na tela (giro ${r}, espelhado ${f})`);
+  }
 same(zl.asTurn({ r: 2.5, f: 1 }), { r: 0, f: false }, 'só inteiro e true contam');
 
 const indexFile = path.join(root, 'renderer', 'public', 'data', 'zone-layouts.json');

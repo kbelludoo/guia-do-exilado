@@ -10,7 +10,6 @@ const MAP_PROPS: { label: RegExp; key: string; text: string; on: boolean }[] = [
   { label: /^Monster Rarity$/, key: 'map_rare_monsters', text: 'Monster Rarity', on: false },
   { label: /^Monster Effectiveness$/, key: 'map_magic_monsters', text: 'Monster Effectiveness', on: false },
   { label: /^Waystone Drop Chance$/, key: 'map_bonus', text: 'Waystone Drop Chance', on: false },
-  { label: /^(Increased )?Gold Found$/, key: 'map_gold', text: 'Gold Found', on: false },
   { label: /^Revives Available$/, key: 'map_revives', text: 'Revives Available', on: false },
 ];
 

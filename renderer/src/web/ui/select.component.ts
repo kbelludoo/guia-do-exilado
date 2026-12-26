@@ -1,12 +1,15 @@
 import { TPipe } from '../i18n/i18n';
 import { IconComponent } from './icon.component';
-import { ChangeDetectionStrategy, Component, ElementRef, HostListener, computed, inject, input, output, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, ElementRef, HostListener, Injector, afterNextRender, computed, inject, input, output, signal } from '@angular/core';
 
 export interface SelectOption {
   value: string | number;
   label: string;
   image?: string;
 }
+
+// Gap kept from the window edge.
+const EDGE = 8;
 
 const collator = new Intl.Collator('pt-BR', { sensitivity: 'base', numeric: true });
 
@@ -17,14 +20,17 @@ const collator = new Intl.Collator('pt-BR', { sensitivity: 'base', numeric: true
   host: { '[class.is-open]': 'open()' },
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <button type="button" class="sel" [class.compact]="compact()" [class.open]="open()" [disabled]="disabled()" (click)="toggle()" (keydown)="onKey($event)" [attr.aria-expanded]="open()" [attr.aria-label]="label() || null" aria-haspopup="listbox" [attr.aria-controls]="open() ? uid + '-list' : null" [attr.aria-activedescendant]="open() && shown().length ? uid + '-' + active() : null">
+    <button type="button" class="sel" [class.compact]="compact()" [class.open]="open()" [disabled]="disabled()" (click)="toggle()" (keydown)="onKey($event)" [attr.aria-expanded]="open()" [attr.aria-label]="named()" aria-haspopup="listbox" [attr.aria-controls]="open() ? uid + '-list' : null" [attr.aria-activedescendant]="open() && shown().length ? uid + '-' + active() : null">
       @if (icon()) {
         <app-icon class="lead" [name]="icon()" [size]="15" />
+      }
+      @if (prefix()) {
+        <span class="pre">{{ prefix() }}</span>
       }
       @if (current()?.image; as img) {
         <img class="img" [src]="img" alt="" />
       }
-      <span class="lbl">{{ current()?.label ?? placeholder() }}</span>
+      <span #lbl class="lbl" [title]="cut() ? (current()?.label ?? placeholder()) : ''" (mouseenter)="cut.set(lbl.scrollWidth > lbl.clientWidth)">{{ current()?.label ?? placeholder() }}</span>
       <svg class="chev" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
     </button>
     @if (open()) {
@@ -66,12 +72,12 @@ const collator = new Intl.Collator('pt-BR', { sensitivity: 'base', numeric: true
       justify-content: space-between;
       gap: 12px;
       width: 100%;
-      min-width: 160px;
+      min-width: var(--select-min, 160px);
       height: 2.5rem;
       padding: 0 14px 0 16px;
-      font-size: var(--fs-md);
+      font-size: var(--select-fs, var(--fs-md));
       border: 1px solid var(--line);
-      border-radius: 999px;
+      border-radius: var(--select-r, 999px);
       background: var(--bg-2);
       color: var(--text);
       font-family: inherit;
@@ -96,7 +102,7 @@ const collator = new Intl.Collator('pt-BR', { sensitivity: 'base', numeric: true
     }
     .sel.compact {
       min-width: 0;
-      height: 2rem;
+      height: var(--select-h, 2rem);
       gap: 8px;
       padding: 0 10px 0 12px;
       font-size: var(--fs-sm);
@@ -104,6 +110,21 @@ const collator = new Intl.Collator('pt-BR', { sensitivity: 'base', numeric: true
       border-radius: 8px;
       background: rgba(255, 255, 255, 0.02);
       color: var(--text-2);
+      &:focus-visible,
+      &.open {
+        border-color: var(--copper);
+        background: var(--panel-2);
+      }
+    }
+    .pre {
+      flex: none;
+      color: var(--text-2);
+      + .lbl,
+      + .img + .lbl {
+        max-width: 11rem;
+        color: var(--title);
+        font-weight: 600;
+      }
     }
     .lead {
       flex: none;
@@ -126,7 +147,8 @@ const collator = new Intl.Collator('pt-BR', { sensitivity: 'base', numeric: true
       min-width: 0;
       overflow: hidden;
       text-overflow: ellipsis;
-      white-space: nowrap;
+      white-space: var(--select-wrap, nowrap);
+      line-height: var(--select-lh, inherit);
     }
     .chev {
       flex: none;
@@ -140,6 +162,8 @@ const collator = new Intl.Collator('pt-BR', { sensitivity: 'base', numeric: true
     .panel {
       position: fixed;
       z-index: 10000;
+      box-sizing: border-box;
+      max-width: calc(100vw - 16px);
       display: flex;
       flex-direction: column;
       overflow: hidden;
@@ -233,6 +257,7 @@ const collator = new Intl.Collator('pt-BR', { sensitivity: 'base', numeric: true
 })
 export class SelectComponent {
   private host = inject(ElementRef<HTMLElement>);
+  private injector = inject(Injector);
 
   readonly options = input<SelectOption[]>([]);
   readonly value = input<string | number | null>(null);
@@ -242,9 +267,12 @@ export class SelectComponent {
   readonly compact = input(false);
   readonly icon = input('');
   readonly label = input('');
+  // Name of the filter inside the button ("Classe Todas").
+  readonly prefix = input('');
   readonly valueChange = output<string | number>();
 
   protected readonly open = signal(false);
+  protected readonly cut = signal(false);
   // Ids tie the highlighted option to the button for screen readers.
   private static seq = 0;
   protected readonly uid = `app-select-${++SelectComponent.seq}`;
@@ -262,6 +290,8 @@ export class SelectComponent {
     return q ? this.sorted().filter((o) => o.label.toLowerCase().includes(q)) : this.sorted();
   });
   protected readonly current = computed(() => this.options().find((o) => o.value === this.value()) ?? null);
+  // A filter button is read with its choice.
+  protected readonly named = computed(() => (this.prefix() ? `${this.prefix()}: ${this.current()?.label ?? this.placeholder()}` : this.label() || null));
 
   protected toggle(): void {
     if (this.open()) this.close();
@@ -287,8 +317,18 @@ export class SelectComponent {
     const idx = this.sorted().findIndex((o) => o.value === this.value());
     this.active.set(Math.max(0, idx));
     this.open.set(true);
+    // The list can be wider than its button: its real width is known only after it shows.
+    afterNextRender(() => this.keepInside(), { injector: this.injector });
     if (this.searchable()) setTimeout(() => (this.host.nativeElement as HTMLElement).querySelector<HTMLInputElement>('.srch input')?.focus());
     setTimeout(() => (this.host.nativeElement as HTMLElement).querySelector('li.hl')?.scrollIntoView({ block: 'nearest' }));
+  }
+
+  private keepInside(): void {
+    const w = (this.host.nativeElement as HTMLElement).querySelector<HTMLElement>('.panel')?.offsetWidth ?? 0;
+    const p = this.pos();
+    if (p.left + w <= window.innerWidth - EDGE) return;
+    const right = Math.min(p.left + p.width, window.innerWidth - EDGE);
+    this.pos.set({ ...p, left: Math.max(EDGE, right - w) });
   }
 
   private close(): void {
@@ -344,6 +384,11 @@ export class SelectComponent {
       }
     } else if (ev.key === 'Tab') {
       this.close();
+      // The search box goes away with the list, and the focus would go with it.
+      if (this.searchable()) {
+        ev.preventDefault();
+        this.focusButton();
+      }
     }
   }
 

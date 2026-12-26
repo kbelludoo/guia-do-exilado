@@ -4,11 +4,12 @@ import { IconComponent } from '../../ui/icon.component';
 import { ModalComponent } from '../../ui/modal.component';
 import { FollowImportComponent } from './follow-import.component';
 import { FollowService } from './follow.service';
+import { SavedBuildsComponent } from './saved-builds.component';
 
 // Closed by the page when the build changes (an import went through).
 @Component({
   selector: 'app-follow-swap-dialog',
-  imports: [TPipe, IconComponent, ModalComponent, FollowImportComponent],
+  imports: [TPipe, IconComponent, ModalComponent, FollowImportComponent, SavedBuildsComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <app-modal [heading]="'follow.head.change' | t" initialFocus="#follow-import-field" [returnFocus]="returnFocus()" (closed)="closed.emit()">
@@ -35,6 +36,7 @@ import { FollowService } from './follow.service';
           <app-follow-import />
         </section>
       </div>
+      <app-saved-builds />
     </app-modal>
   `,
   styles: `
@@ -59,6 +61,9 @@ import { FollowService } from './follow.service';
     }
     .grow {
       flex: 1;
+    }
+    app-saved-builds {
+      margin-top: var(--space-md);
     }
     .stop {
       border: 0;

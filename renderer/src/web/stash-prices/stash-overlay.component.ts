@@ -2,10 +2,19 @@ import { ChangeDetectionStrategy, Component, ElementRef, OnDestroy, computed, ef
 import { bridge, type StashShow } from '../background/bridge';
 import { ConfigService } from '../background/config.service';
 import { I18n, TPipe } from '../i18n/i18n';
-import { bestIds, formatPrice, layoutTab, passesMin, tabIds, validTab, type CoreCurrency, type StashTabsData } from './stash-layout';
+import { TAB_ICON, UNIT_ICON } from './stash-art';
+import { bestIds, formatPrice, layoutTab, passesMin, tabIds, validTab, type CoreCurrency, type PriceText, type StashTabsData } from './stash-layout';
 
-// Overlay zoom of a 1080p screen at 100% (BASE_SCALE in main/src/windowing/zoom.cjs).
-const DEMO_ZOOM = 0.69696;
+// Overlay zoom of a 1080p screen at 100% (BASE_SCALE x PRICE_FONT_BOOST in main/src/windowing/zoom.cjs).
+const DEMO_ZOOM = 0.906;
+
+// Fractions of the game height: the tab list goes right beside the stash window.
+const SIDE_LEFT = 680 / 1080;
+const SIDE_TOP = 122 / 1080;
+// Fraction of a stash box where the middle of its tag goes: the stack number on top stays free.
+const TAG_MIDDLE = 0.926;
+// More characters than this get a smaller font, or the tag would reach the next box.
+const TAG_CHARS = 4;
 
 type Status = 'idle' | 'loading' | 'ready' | 'offline';
 
@@ -15,8 +24,9 @@ interface Tag {
   top: number;
   width: number;
   n: string;
-  unit: string;
+  unit: PriceText['unit'];
   best: boolean;
+  long: boolean;
 }
 
 const DEMO_RATES = { exalted: 400, chaos: 30 };
@@ -51,9 +61,13 @@ export class StashOverlayComponent implements OnDestroy {
   protected readonly fit = signal(1);
 
   private readonly stash = computed(() => this.cfg.config().stash);
+  protected readonly unitIcon = UNIT_ICON;
   protected readonly tab = computed(() => validTab(this.data(), this.stash().tab));
-  protected readonly tabs = computed(() => tabIds(this.data()).map((id) => ({ id, label: 'stashov.tab.' + id })));
+  protected readonly tabs = computed(() => tabIds(this.data()).map((id) => ({ id, label: 'stashov.tab.' + id, icon: TAB_ICON[id] ?? '' })));
   private readonly core = computed<CoreCurrency>(() => (this.cfg.config().price.coreCurrency === 'chaos' ? 'chaos' : 'exalted'));
+
+  // On an ultrawide screen the stash window starts after the empty side band.
+  private readonly band = computed(() => Number(this.frame()?.bandX) || 0);
 
   private readonly placed = computed(() => {
     const d = this.data();
@@ -61,7 +75,13 @@ export class StashOverlayComponent implements OnDestroy {
     const tab = d?.tabs[this.tab()];
     if (!tab || !f) return null;
     const s = this.stash();
-    return layoutTab(tab, f.clientH, { inFolder: !!s.folders?.[this.tab()], offsetX: s.offsetX, offsetY: s.offsetY });
+    return layoutTab(tab, f.clientH, { inFolder: !!s.folders?.[this.tab()], offsetX: (Number(s.offsetX) || 0) + this.band(), offsetY: s.offsetY });
+  });
+
+  protected readonly side = computed(() => {
+    const h = this.frame()?.clientH ?? 0;
+    const k = this.scale();
+    return { left: (h * SIDE_LEFT + this.band()) * k, top: h * SIDE_TOP * k };
   });
 
   protected readonly box = computed(() => {
@@ -83,8 +103,16 @@ export class StashOverlayComponent implements OnDestroy {
     const best = bestIds(shown.map((s) => ({ id: s.ninjaId, div: prices.get(s.ninjaId) ?? 0 })));
     return shown.map((s) => {
       const text = formatPrice(prices.get(s.ninjaId) ?? 0, rates, core, locale);
-      // Anchored at the box's bottom right: a longer price grows to the left.
-      return { key: s.name, left: (s.x + s.size) * k, top: (s.y + s.size) * k, width: s.size * k, n: text.n, unit: text.unit, best: best.has(s.ninjaId) };
+      return {
+        key: s.name,
+        left: (s.x + s.size / 2) * k,
+        top: (s.y + s.size * TAG_MIDDLE) * k,
+        width: s.size * k,
+        n: text.n,
+        unit: text.unit,
+        best: best.has(s.ninjaId),
+        long: text.n.length > TAG_CHARS,
+      };
     });
   });
 
@@ -167,7 +195,7 @@ export class StashOverlayComponent implements OnDestroy {
     }
     if (!types.length) return this.status.set('offline');
     // Prices already shown stay while the new ones arrive.
-    if (!this.prices().size) this.status.set('loading');
+    if (!this.prices().size || this.status() === 'offline') this.status.set('loading');
     try {
       const league = await this.currentLeague();
       const replies = await Promise.all(types.map((t) => bridge.price.ninja(league, t)));

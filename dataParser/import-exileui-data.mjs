@@ -32,6 +32,10 @@ const NAME_OVERRIDES = {
   g4_11_1b: 'Ngakanu',
 };
 
+// The source shortens some names to fit its panel ("Halani..."): an area the app already has keeps its name.
+const oldFile = path.join(outDir, 'areas.json');
+const oldNames = new Map(fs.existsSync(oldFile) ? JSON.parse(fs.readFileSync(oldFile, 'utf8')).areas.map((a) => [a.id, a.name]) : []);
+
 const SMALL = new Set(['of', 'the', 'and', 'to', 'in']);
 function titleCase(s) {
   return s
@@ -41,19 +45,26 @@ function titleCase(s) {
     .replace(/'S\b/g, "'s");
 }
 
-// Interludes left the game (null). Check this order when the source adds acts 5 and 6.
-const ACT_IDS = [1, 2, 3, 4, null, null, null, 8];
+// One list per act, then the endgame town.
+const ACT_IDS = [1, 2, 3, 4, 5, 6, 8];
+if (areasRaw.length !== ACT_IDS.length) throw new Error(`a fonte tem ${areasRaw.length} listas, esperava ${ACT_IDS.length}: conferir ACT_IDS`);
+
+// The source recommends nothing for acts 5 and 6: same distance from the monsters as at the end of act 4.
+const BELOW_MONSTERS = 5;
+// Monster level seen in the game log, where the source has another one.
+const MONSTER_LEVEL = { g6_3: 62, g6_4: 63 };
 const areas = [];
 areasRaw.forEach((list, i) => {
   if (!ACT_IDS[i]) return;
   for (const a of list) {
     const id = a.id.toLowerCase();
     if (id.startsWith('expeditionsubarea')) continue;
-    const rec = a.recommendation ? a.recommendation.split('|').map((x) => parseFloat(x)) : null;
+    const monsters = ACT_IDS[i] >= 5 && a.lvl ? (MONSTER_LEVEL[id] ?? a.lvl) - BELOW_MONSTERS : null;
+    const rec = a.recommendation ? a.recommendation.split('|').map((x) => parseFloat(x)) : monsters ? [monsters, monsters] : null;
     areas.push({
       id,
       act: ACT_IDS[i],
-      name: NAME_OVERRIDES[id] || titleCase(a.name.replace(/ \((blocked|hostile)\)$/, '')),
+      name: oldNames.get(id) || NAME_OVERRIDES[id] || titleCase(a.name.replace(/ \((blocked|hostile)\)$/, '')),
       town: /_town$/.test(id) || undefined,
       levelMin: rec ? rec[0] : undefined,
       levelMax: rec ? rec[1] : undefined,

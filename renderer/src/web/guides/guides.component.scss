@@ -1,33 +1,10 @@
 :host {
   display: block;
+  height: 100%;
 }
 
 .guides-body {
   padding: var(--space-lg) var(--page-x) var(--space-xl);
-}
-
-.lib {
-  display: grid;
-  // A wider window adds columns instead of stretching the cards.
-  grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr));
-  gap: var(--space-md);
-  margin-top: var(--space-md);
-  align-items: stretch;
-}
-
-.empty {
-  grid-column: 1 / -1;
-  margin: 24px 0;
-  text-align: center;
-  color: var(--muted);
-}
-
-.lib-note {
-  margin: var(--space-lg) 0 0;
-  padding-top: var(--space-md);
-  border-top: 1px solid var(--line);
-  color: var(--muted);
-  font-size: var(--fs-sm);
 }
 
 .rtop {

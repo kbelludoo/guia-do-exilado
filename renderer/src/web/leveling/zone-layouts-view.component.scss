@@ -1,20 +1,201 @@
-.tiles.big {
-  grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr));
-  gap: var(--space-md);
-  .draw {
-    width: 100%;
-    height: auto;
-    aspect-ratio: 1;
+// The host is .big in the main window's dialog; without it, the overlay.
+.msg,
+.hint {
+  margin: 0;
+  padding: 0 2px 2px;
+}
+.hint {
+  color: var(--muted);
+}
+:host(.big) {
+  .msg,
+  .hint {
+    padding: var(--space-sm) var(--space-md);
+    font-size: var(--fs-md);
   }
-  .num {
+  .msg {
+    color: var(--text-2);
+  }
+  .hint {
+    padding-bottom: 0;
     font-size: var(--fs-sm);
   }
 }
-.tiles.big.single {
-  grid-template-columns: minmax(0, min(100%, 62vh));
+
+.tiles {
+  --tile: 166px;
+  display: flex;
+  flex-wrap: wrap;
   justify-content: center;
+  gap: 8px;
+  width: calc(var(--cols) * var(--tile) + (var(--cols) - 1) * 8px);
+  &.single {
+    --tile: 340px;
+  }
 }
-.tiles.big .mini {
-  width: 28px;
-  height: 28px;
+:host(.big) .tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr));
+  justify-content: normal;
+  gap: var(--space-md);
+  width: auto;
+  padding: var(--space-sm);
+  &.single {
+    grid-template-columns: minmax(0, min(100%, 62vh));
+    justify-content: center;
+  }
+}
+
+.tile {
+  position: relative;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+// Text sits on top, sized by the tile width (cqw).
+.draw {
+  position: relative;
+  width: var(--tile);
+  height: var(--tile);
+  padding: 0;
+  border: 1px solid #3a2c20;
+  border-radius: 9px;
+  overflow: hidden;
+  background: #120e0b;
+  container-type: inline-size;
+  cursor: pointer;
+  &:hover {
+    border-color: #a06a3c;
+    background: #1f1610;
+  }
+  &.static {
+    cursor: default;
+    &:hover {
+      border-color: #3a2c20;
+      background: #120e0b;
+    }
+  }
+}
+:host(.big) .draw {
+  width: 100%;
+  height: auto;
+  aspect-ratio: 1;
+  border-color: #3b3026;
+  border-radius: 8px;
+  background: radial-gradient(circle at 50% 40%, #1f1b17 0%, #120f0d 100%);
+  &:hover:not(.static) {
+    border-color: #a9784a;
+  }
+}
+
+.img {
+  position: absolute;
+  inset: 0;
+  display: block;
+  transition: transform 0.15s ease-out;
+  img {
+    width: 100%;
+    height: 100%;
+    display: block;
+    pointer-events: none;
+  }
+}
+
+.lbl {
+  position: absolute;
+  transform: translateY(-50%);
+  white-space: pre;
+  font-weight: 600;
+  line-height: 1;
+  pointer-events: none;
+  &.c {
+    transform: translate(-50%, -50%);
+  }
+}
+.t-white {
+  color: #e4ded3;
+}
+.t-grey {
+  color: #a89f90;
+}
+.t-cyan {
+  color: #9cc0f0;
+}
+.t-green {
+  color: #7fd18b;
+}
+.t-yellow {
+  color: #e8d36a;
+}
+
+// Over the drawing; the buttons only show under the mouse, so they do not hide part of it.
+figcaption {
+  position: absolute;
+  inset: 5px 5px auto 9px;
+  display: flex;
+  align-items: flex-start;
+  gap: 5px;
+  pointer-events: none;
+  &.low {
+    inset: auto 5px 5px 9px;
+  }
+}
+.num {
+  flex: 1;
+  color: #c99a68;
+  font-size: 16px;
+  font-weight: 600;
+}
+:host(:not(.big)) .tile:hover .num {
+  color: #ffcf9a;
+}
+.mini {
+  display: grid;
+  place-items: center;
+  width: 25px;
+  height: 25px;
+  padding: 0;
+  border: 1px solid #50392a;
+  border-radius: 6px;
+  background: #17110d;
+  color: #d3a271;
+  opacity: 0;
+  pointer-events: auto;
+  cursor: pointer;
+  &:hover {
+    border-color: #a06a3c;
+    color: #ffd9b0;
+  }
+  .tile:hover &,
+  .single &,
+  &:focus-visible {
+    opacity: 1;
+  }
+}
+:host(.big) {
+  figcaption {
+    position: static;
+    align-items: center;
+    gap: 4px;
+  }
+  .num {
+    color: #b4a899;
+    font-size: var(--fs-sm);
+    font-weight: inherit;
+  }
+  .mini {
+    width: 28px;
+    height: 28px;
+    border-color: #3b3026;
+    border-radius: 5px;
+    background: rgba(255, 255, 255, 0.03);
+    color: #9a8a76;
+    opacity: 1;
+    &:hover {
+      border-color: #a9784a;
+      color: #fff;
+    }
+  }
 }

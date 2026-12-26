@@ -1,26 +1,7 @@
-import { ChangeDetectionStrategy, Component, computed, inject, output, signal } from '@angular/core';
-import { bridge } from '../background/bridge';
-import { ConfigService } from '../background/config.service';
-import { LogWatcherService } from '../background/log-watcher.service';
+import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
 import { TPipe } from '../i18n/i18n';
 import { ClickOutsideDirective } from '../ui/click-outside.directive';
-
-type Tone = 'ok' | 'bad' | 'wait';
-
-export interface StatusFix {
-  flow?: string;
-  route?: string;
-  // Scroll to the first key Windows refused.
-  conflict?: true;
-}
-
-interface StatusItem {
-  id: string;
-  tone: Tone;
-  text: string;
-  params?: Record<string, string>;
-  fix?: StatusFix;
-}
+import { HelpStatusService, type StatusItem } from './help-status.service';
 
 // One badge at the top of Help: green when all is well, red and pulsing with the first problem otherwise.
 @Component({
@@ -162,55 +143,13 @@ interface StatusItem {
   `,
 })
 export class HelpStatusComponent {
-  private cfg = inject(ConfigService);
-  private log = inject(LogWatcherService);
-
-  readonly fix = output<StatusFix>();
+  private status = inject(HelpStatusService);
   protected readonly open = signal(false);
-  private readonly tradeLoggedIn = signal<boolean | null>(null);
+  protected readonly items = this.status.items;
+  protected readonly summary = this.status.summary;
 
-  protected readonly items = computed<StatusItem[]>(() => {
-    const env = this.log.env();
-    const out: StatusItem[] = [];
-    if (env.gameElevated) out.push({ id: 'game', tone: 'bad', text: 'help.st.admin', fix: { flow: 'keys' } });
-    else if (env.gameMissing) out.push({ id: 'game', tone: 'bad', text: 'help.st.noGame' });
-    else out.push({ id: 'game', tone: 'ok', text: 'help.st.game' });
-
-    const ls = this.log.status();
-    if (ls === 'ok') out.push({ id: 'log', tone: 'ok', text: 'help.st.log' });
-    else if (ls === 'waiting') out.push({ id: 'log', tone: 'wait', text: 'help.st.logWait' });
-    else out.push({ id: 'log', tone: 'bad', text: 'help.st.noLog', fix: { route: '/configuracoes?s=game' } });
-
-    const refused = env.hotkeyConflicts ?? [];
-    if (refused.length) out.push({ id: 'keys', tone: 'bad', text: 'help.st.conflict', params: { k: refused.join(', ') }, fix: { conflict: true } });
-    else out.push({ id: 'keys', tone: 'ok', text: 'help.st.keys' });
-
-    if (this.cfg.config().price.enabled) {
-      const t = this.tradeLoggedIn();
-      if (t === null) out.push({ id: 'trade', tone: 'wait', text: 'help.st.tradeWait' });
-      else if (t) out.push({ id: 'trade', tone: 'ok', text: 'help.st.trade' });
-      else out.push({ id: 'trade', tone: 'bad', text: 'help.st.noTrade', fix: { route: '/configuracoes?s=price' } });
-    }
-    return out;
-  });
-
-  protected readonly summary = computed<{ tone: Tone; text: string; params?: Record<string, string> }>(() => {
-    const list = this.items();
-    const bad = list.find((s) => s.tone === 'bad');
-    if (bad) return { tone: 'bad', text: bad.text, params: bad.params };
-    if (list.some((s) => s.tone === 'wait')) return { tone: 'wait', text: 'help.st.checking' };
-    return { tone: 'ok', text: 'help.st.allOk' };
-  });
-
-  constructor() {
-    void bridge.price
-      .authStatus()
-      .then((r) => this.tradeLoggedIn.set(r.ok ? r.data.loggedIn : false))
-      .catch(() => this.tradeLoggedIn.set(false));
-  }
-
-  protected resolve(f: StatusFix): void {
+  protected resolve(f: NonNullable<StatusItem['fix']>): void {
     this.open.set(false);
-    this.fix.emit(f);
+    this.status.resolve(f);
   }
 }

@@ -24,6 +24,25 @@ export const CATALYSTS: CatalystType[] = [
   { id: 'minion', tags: ['Minion'], normal: 'necrotic-catalyst', refined: 'refined-necrotic-catalyst' },
 ];
 
+// Game terms of the tags, to show them in the game language.
+export const TAG_TERMS: Record<string, string> = {
+  Life: 'def.life',
+  Mana: 'def.mana',
+  Armour: 'def.armour',
+  Evasion: 'def.evasion',
+  'Energy Shield': 'def.es',
+  Physical: 'tag.physical',
+  Fire: 'elem.fire',
+  Cold: 'tag.cold',
+  Lightning: 'tag.lightning',
+  Chaos: 'elem.chaos',
+  Attack: 'tag.attack',
+  Caster: 'tag.caster',
+  Speed: 'tag.speed',
+  Attribute: 'tag.attribute',
+  Minion: 'tag.minion',
+};
+
 // Jewels only 0 or 20.
 export function catalystAmounts(itemClass: string): number[] {
   return itemClass === 'Jewels' ? [0, 20] : [0, 20, 30, 40, 50];

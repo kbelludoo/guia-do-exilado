@@ -21,8 +21,9 @@ const DISCORD_ID_RE = /^\d{1,25}$/;
 const TOKEN_RE = /^[A-Za-z0-9_-]{20,128}$/;
 const STATE_RE = /^[A-Za-z0-9_-]{8,128}$/;
 // Same list as cloudflare/servicos/worker.js.
+// "T15.Me passa" is two sentences: an everyday word with a capital after the dot is not an address.
 const LINK_RE =
-  /https?:|www\.|discord\s*\.\s*(?:gg|com|io)|bit\s*\.\s*ly|@(?:everyone|here)\b|\p{L}[\p{L}\p{N}_-]*\.(?:com|net|org|gg|io|ly|me|br|xyz|co|app|shop|store|site|link|tv|info|ru|cn|top|live|online|club|dev|us|uk|to|cc|biz|gl|ws|sh|pw|click|icu|vip|fun)(?![\p{L}\p{N}])/iu;
+  /https?:|www\.|discord\s*\.\s*(?:gg|com|io)|bit\s*\.\s*ly|(?<![\p{L}\p{N}'’])t\s*\.\s*me(?![\p{L}\p{N}])|@(?:everyone|here)\b|\p{L}[\p{L}\p{N}_-]*\.(?!(?-i:Me|To|Us|De|Top|Live|Online|Link|Shop|Store|Click|Fun|Pro|Ai)(?![\p{L}\p{N}/?#]|:\d))(?:com|net|org|gg|io|ly|me|br|xyz|co|app|shop|store|site|link|tv|info|ru|cn|top|live|online|club|dev|us|uk|to|cc|biz|gl|ws|sh|pw|click|icu|vip|fun|pro|ai|de)(?![\p{L}\p{N}])/iu;
 // C0, DEL and C1 controls, plus line/paragraph separators (a chat line must stay one line).
 const CONTROL_RE = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g;
 const QUOTES_RE = /["'`\u2018\u2019\u201c\u201d\u00ab\u00bb]/g;
@@ -33,7 +34,7 @@ const MAX_SERVICES = 100;
 const MAX_LINKS = 10;
 const MAX_REQUESTS = 200;
 
-const ERROR_CODES = ['bad_input', 'login', 'banned', 'not_found', 'taken', 'limit', 'full_service', 'full_sell', 'too_soon', 'young', 'not_verified', 'self', 'already', 'server', 'offline', 'focus', 'busy', 'failed', 'cancelled'];
+const ERROR_CODES = ['bad_input', 'login', 'banned', 'not_found', 'taken', 'limit', 'full_service', 'full_sell', 'too_soon', 'young', 'not_verified', 'self', 'already', 'server', 'offline', 'logout', 'focus', 'busy', 'failed', 'cancelled'];
 
 class ServiceError extends Error {
   constructor(code) {
@@ -393,6 +394,11 @@ function errorText(code) {
       return tr('Isso já foi feito.', 'That was already done.');
     case 'offline':
       return tr('Os serviços estão fora do ar agora. Tente de novo daqui a pouco.', 'Services are offline right now. Try again soon.');
+    case 'logout':
+      return tr(
+        'O servidor não respondeu e seus anúncios podem continuar no ar. Tente de novo, ou clique em Sair outra vez para sair só neste computador.',
+        'The server did not answer and your listings may still be up. Try again, or click Sign out once more to sign out on this computer only.',
+      );
     case 'focus':
       return tr('Abra o jogo para sussurrar.', 'Open the game to whisper.');
     case 'busy':

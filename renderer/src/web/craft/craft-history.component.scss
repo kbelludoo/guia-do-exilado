@@ -9,13 +9,15 @@
   justify-content: space-between;
   font-family: var(--font-title);
   font-size: var(--fs-md);
-  color: var(--title);
+  letter-spacing: 0.04em;
+  color: var(--copper-2);
   font-weight: 600;
 }
 
 .hist-panel .n {
   color: var(--muted);
-  font-family: inherit;
+  font-family: var(--font-body);
+  letter-spacing: 0;
   font-size: var(--fs-xs);
   font-weight: 400;
 }
@@ -29,10 +31,10 @@
   display: flex;
   gap: 8px;
   width: 100%;
-  padding: 4px 6px;
+  padding: 5px 8px;
   background: transparent;
   border: 0;
-  border-bottom: 1px solid var(--line);
+  border-radius: 7px;
   color: var(--text-2);
   font: inherit;
   font-size: var(--fs-sm);
@@ -40,8 +42,12 @@
   cursor: pointer;
 }
 
+.hist-panel .hrow:nth-child(odd) {
+  background: var(--zebra);
+}
+
 .hist-panel .hrow:hover {
-  background: rgba(255, 255, 255, 0.03);
+  background: rgba(201, 138, 82, 0.1);
   color: var(--copper-2);
 }
 

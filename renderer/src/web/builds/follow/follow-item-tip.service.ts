@@ -4,6 +4,7 @@ import { DataService } from '../../background/data.service';
 import { I18n } from '../../i18n/i18n';
 import type { TipItem, TipKind, TipLine } from '../../price-check/trade/price-tip';
 import { FollowArtService } from './follow-art.service';
+import { itemLabel } from './follow-doll-layout';
 
 const RARITIES = ['normal', 'magic', 'rare', 'unique'] as const;
 type Rarity = (typeof RARITIES)[number];
@@ -22,8 +23,7 @@ export class FollowItemTips {
 
   // Uniques by their name, others by their own name, else the base, else "Rare item" and the like; game language.
   name(it: FollowItem): string {
-    if (it.rarity === 'unique' && it.name) return this.data.gameName(it.name, 'uniques');
-    return it.name || (it.base ? this.data.gameName(it.base, 'bases') : '') || this.i18n.t(`follow.items.unnamed.${followRarity(it)}`);
+    return itemLabel(it, (en, kind) => this.data.gameName(en, kind)) || this.i18n.t(`follow.items.unnamed.${followRarity(it)}`);
   }
 
   tip(it: FollowItem): TipItem {

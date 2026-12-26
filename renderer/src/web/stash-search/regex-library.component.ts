@@ -1,3 +1,4 @@
+import { NgTemplateOutlet } from '@angular/common';
 import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, HostListener, Injector, afterNextRender, computed, inject, signal, viewChild } from '@angular/core';
 import { ConfigService } from '../background/config.service';
 import type { SavedString } from '../background/models';
@@ -5,28 +6,22 @@ import { COPY_NOTE_MS } from '../background/trade-regex-copy';
 import { I18n, TPipe } from '../i18n/i18n';
 import { ClickOutsideDirective } from '../ui/click-outside.directive';
 import { IconComponent } from '../ui/icon.component';
+import { type MenuPos, NO_MENU_POS, menuLeft, menuPosFor } from '../ui/menu-pos';
 import type { ModLang } from './mod-regex';
 import { ModRegexStore, selectionFromSaved } from './mod-regex.store';
 import { ModTradeService } from './mod-trade.service';
-import { CLASS_ICON } from './regex';
-import { type LibCard, libCard, shortLine } from './regex-library-cards';
-import { LibFilter, RegexState } from './regex.state';
-import { isModSel } from './saved-sel';
+import { CLASS_ICON, CLASS_ITEM } from './regex';
+import { RegexItemPicComponent } from './regex-item-pic.component';
+import { GROUP_LABEL, LIB_GROUPS, LIB_GROUP_ICON, type LibCard, type LibChip, libCard, shortLine } from './regex-library-cards';
+import { type LibDialog, RegexLibraryDialogComponent } from './regex-library-dialog.component';
+import { placeBoxes, splitRows } from './regex-library-layout';
+import { RegexState } from './regex.state';
 
-const F6_SLOTS = 9;
-const MENU_GAP = 6;
-const EDGE = 8;
-// Four rows of the card menu, used before it is measured.
-const MENU_H_GUESS = 160;
-const FILTERS: readonly LibFilter[] = ['all', 'vendor', 'tablet', 'relic', 'base'];
-
-interface MenuPos {
-  top: number | null;
-  bottom: number | null;
-  left: number;
-  // Room left on the chosen side, so a short window scrolls the menu instead of cutting it.
-  maxH: number;
-}
+const COPIED_MS = 1500;
+// Narrowest column (rem) where a common name still fits beside the buttons, and the gap between columns (px).
+const COL_REM = 20.5;
+const COL_GAP = 12;
+const TOOLS_MENU = 'tools';
 
 interface TradeNote {
   id: string;
@@ -34,9 +29,27 @@ interface TradeNote {
   lines: string[];
 }
 
+type ReadyEntry = ReturnType<RegexState['libAll']>[number];
+
+// One line of the screen: a saved search (card) or a ready-made one (ready).
+interface LibRow {
+  id: string;
+  name: string;
+  item: string;
+  icon: string;
+  variants: string[];
+  chips: LibChip[];
+  desc: string;
+  card: LibCard | null;
+  ready: ReadyEntry | null;
+}
+
+const remPx = (): number => parseFloat(getComputedStyle(document.documentElement).fontSize || '16');
+const colsFor = (width: number): number => Math.max(1, Math.floor((width + COL_GAP) / (COL_REM * remPx() + COL_GAP)));
+
 @Component({
   selector: 'app-regex-library',
-  imports: [TPipe, IconComponent, ClickOutsideDirective],
+  imports: [NgTemplateOutlet, TPipe, IconComponent, ClickOutsideDirective, RegexItemPicComponent, RegexLibraryDialogComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './regex-library.component.html',
   styleUrls: ['./regex-common.scss', './regex-library.component.scss'],
@@ -49,92 +62,106 @@ export class RegexLibraryComponent {
   protected readonly state = inject(RegexState);
   private readonly injector = inject(Injector);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
-  private readonly dialog = viewChild<ElementRef<HTMLElement>>('dialog');
+  private readonly board = viewChild.required<ElementRef<HTMLElement>>('board');
   private readonly renameInput = viewChild<ElementRef<HTMLInputElement>>('renameInput');
   // Where focus goes back when the dialog closes.
   private opener: HTMLElement | null = null;
+  private noteTimer: ReturnType<typeof setTimeout> | undefined;
+  private copiedTimer: ReturnType<typeof setTimeout> | undefined;
 
   constructor() {
+    const watch = new ResizeObserver(([e]) => this.cols.set(colsFor(e.contentRect.width)));
+    afterNextRender(() => watch.observe(this.board().nativeElement));
     inject(DestroyRef).onDestroy(() => {
-      if (this.noteTimer) clearTimeout(this.noteTimer);
+      watch.disconnect();
+      clearTimeout(this.noteTimer);
+      clearTimeout(this.copiedTimer);
     });
   }
 
-  protected readonly filters = FILTERS;
+  protected readonly toolsMenu = TOOLS_MENU;
   protected readonly query = signal('');
+  protected readonly openId = signal<string | null>(null);
+  protected readonly copied = signal<string | null>(null);
   protected readonly menuFor = signal<string | null>(null);
-  protected readonly menuPos = signal<MenuPos>({ top: 0, bottom: null, left: 0, maxH: 0 });
+  protected readonly menuPos = signal<MenuPos>(NO_MENU_POS);
   protected readonly renaming = signal<string | null>(null);
-  protected readonly editing = signal<SavedString | null>(null);
-  protected readonly editVariants = signal('');
-  protected readonly importing = signal<string | null>(null);
-  protected readonly dragId = signal<string | null>(null);
+  protected readonly dialog = signal<LibDialog | null>(null);
   protected readonly tradeBusy = signal<string | null>(null);
   protected readonly tradeNote = signal<TradeNote | null>(null);
-  private noteTimer: ReturnType<typeof setTimeout> | null = null;
+  private readonly cols = signal(colsFor(window.innerWidth * 0.9));
 
-  protected readonly f6Key = computed(() => this.cfg.config().hotkeys.regexMenu || 'F6');
-  // Same list and order the F6 menu reads (main/src/windowing/regex-menu.cjs).
-  private readonly favs = computed(() => {
-    const r = this.cfg.config().regex;
-    const list = r.saved.filter((s) => s.variants.some(Boolean));
-    const favs = list.filter((s) => s.fav);
-    return r.quick.onlyFavorites !== false && favs.length ? favs : list;
-  });
-  protected readonly f6Slots = computed(() => this.favs().slice(0, F6_SLOTS));
-  protected readonly f6Extra = computed(() => Math.max(0, this.favs().length - F6_SLOTS));
-
+  protected readonly hasAny = computed(() => this.cfg.config().regex.saved.length > 0);
   private readonly lang = computed<ModLang>(() => (this.cfg.config().ui?.gameNames === 'pt' ? 'pt' : 'en'));
   private readonly q = computed(() => this.query().trim().toLowerCase());
 
-  protected readonly cards = computed<LibCard[]>(() => {
-    const f = this.state.libFilter();
+  private readonly rows = computed<LibRow[]>(() => {
     const q = this.q();
     const deps = { lang: this.lang(), t: (k: string, p?: Record<string, string | number>) => this.i18n.t(k, p), data: (id: string) => this.store.data(id), selOf: (s: SavedString) => this.state.selOf(s) };
     return this.cfg
       .config()
-      .regex.saved.filter((s) => f === 'all' || (f === 'vendor' ? !s.kind : s.kind === f))
-      .filter((s) => !q || s.name.toLowerCase().includes(q) || s.category.toLowerCase().includes(q) || s.variants.some((v) => v.toLowerCase().includes(q)))
-      .map((s) => libCard(s, deps));
+      .regex.saved.filter((s) => !q || s.name.toLowerCase().includes(q) || s.category.toLowerCase().includes(q) || s.variants.some((v) => v.toLowerCase().includes(q)))
+      .map((s) => {
+        const card = libCard(s, deps);
+        return { id: s.id, name: s.name, item: card.item, icon: card.icon, variants: s.variants.filter(Boolean), chips: card.chips, desc: '', card, ready: null };
+      });
   });
 
-  // Ready-made vendor searches, shown under the player's own ones.
+  // The player's searches, one box per category; an empty category does not show.
+  protected readonly boxes = computed(() => {
+    const all = this.rows();
+    const byId = new Map(LIB_GROUPS.map((id) => [id as string, { id, label: GROUP_LABEL[id], icon: LIB_GROUP_ICON[id], rows: all.filter((r) => r.card?.group === id) }]));
+    const sizes = [...byId.values()].filter((g) => g.rows.length).map((g) => ({ id: g.id, rows: g.rows.length }));
+    return placeBoxes(sizes, this.cols()).map((c) => ({
+      span: c.span,
+      groups: c.ids.flatMap((id) => {
+        const g = byId.get(id);
+        return g ? [{ ...g, parts: splitRows(g.rows, c.span) }] : [];
+      }),
+    }));
+  });
+
+  // Ready-made vendor searches, under the player's own ones.
   protected readonly ready = computed(() => {
-    const f = this.state.libFilter();
-    if (f !== 'all' && f !== 'vendor') return [];
     const q = this.q();
-    const saved = this.cfg.config().regex.saved;
-    return this.state
+    const rows = this.state
       .libAll()
       .filter((e) => !q || e.name.toLowerCase().includes(q) || e.desc.toLowerCase().includes(q) || e.text.toLowerCase().includes(q))
-      .map((e) => ({
-        ...e,
-        icon: (e.section === 'class' && CLASS_ICON[e.sel.classes?.[0] ?? '']) || e.icon,
-        saved: saved.some((s) => s.variants.includes(e.text) || s.variants.includes(e.other)),
-      }));
+      .map((e): LibRow => {
+        const cls = e.sel.classes?.[0] ?? '';
+        return { id: e.id, name: e.name, item: CLASS_ITEM[cls] ?? '', icon: CLASS_ICON[cls] || e.icon, variants: [e.text], chips: [], desc: e.desc, card: null, ready: e };
+      });
+    return { count: rows.length, parts: splitRows(rows, this.cols()) };
   });
 
-  protected readonly hasAny = computed(() => this.cfg.config().regex.saved.length > 0);
-
-  protected filterLabel(f: LibFilter): string {
-    return f === 'all' ? 'rxl.f.all' : 'regex.cat.' + f;
+  protected toggleDetails(id: string): void {
+    this.openId.update((cur) => (cur === id ? null : id));
   }
 
-  protected copy(c: LibCard): void {
-    void this.state.copy(c.rx);
+  protected async copy(r: LibRow, text = r.variants[0]): Promise<void> {
+    if (!text || !(await this.state.copy(text))) return;
+    this.copied.set(r.id);
+    clearTimeout(this.copiedTimer);
+    this.copiedTimer = setTimeout(() => this.copied.set(null), COPIED_MS);
   }
 
-  protected edit(c: LibCard): void {
-    this.state.customizeSaved(c.s);
+  protected edit(r: LibRow): void {
+    if (r.ready) this.state.customize(r.ready.sel);
+    else if (r.card?.editable) this.state.customizeSaved(r.card.s);
+    else if (r.card) this.openDialog({ mode: 'text', item: r.card.s });
+  }
+
+  protected saveReady(e: ReadyEntry): void {
+    this.menuFor.set(null);
+    this.state.saveLibrary(e);
   }
 
   protected async trade(c: LibCard): Promise<void> {
-    const sel = c.s.sel;
-    if (!c.tradeable || !c.s.kind || !sel || !isModSel(sel) || this.tradeBusy()) return;
+    if (!c.trade || this.tradeBusy()) return;
     this.tradeBusy.set(c.s.id);
     let note: TradeNote;
     try {
-      const r = await this.tradeSvc.open(c.s.kind, selectionFromSaved(sel));
+      const r = await this.tradeSvc.open(c.trade.kind, selectionFromSaved(c.trade.sel));
       const lines = [r.ok ? this.i18n.t('mp.t.opened', { league: r.league ?? '' }) : this.tradeSvc.errorText(r.error)];
       if (r.copy) lines.push(this.i18n.t(r.copy.key));
       if (r.skipped.length) lines.push(this.i18n.t('tt.skipped', { names: r.skipped.map(shortLine).join(', ') }));
@@ -144,30 +171,21 @@ export class RegexLibraryComponent {
     } finally {
       this.tradeBusy.set(null);
     }
-    this.showNote(note);
-  }
-
-  private showNote(note: TradeNote): void {
     this.tradeNote.set(note);
-    if (this.noteTimer) clearTimeout(this.noteTimer);
+    clearTimeout(this.noteTimer);
     this.noteTimer = setTimeout(() => this.tradeNote.set(null), COPY_NOTE_MS);
   }
 
-  // Fixed to the window like app-select: inside the scrolling column it was cut off by the edge and the fade mask.
   protected toggleMenu(id: string, ev: MouseEvent): void {
     if (this.menuFor() === id) return this.menuFor.set(null);
     const r = (ev.currentTarget as HTMLElement).getBoundingClientRect();
-    const above = r.top - MENU_GAP - EDGE;
-    const below = window.innerHeight - r.bottom - MENU_GAP - EDGE;
-    const up = above >= MENU_H_GUESS || above > below;
-    const minW = 12 * parseFloat(getComputedStyle(document.documentElement).fontSize || '16');
-    this.menuPos.set({ top: up ? null : r.bottom + MENU_GAP, bottom: up ? window.innerHeight - r.top + MENU_GAP : null, left: this.clampLeft(r.right - minW, minW), maxH: Math.max(0, up ? above : below) });
+    this.menuPos.set(menuPosFor(r));
     this.menuFor.set(id);
     // The real width is known only after it shows: keep it inside the window.
     afterNextRender(
       () => {
         const menu = this.host.nativeElement.querySelector<HTMLElement>('.menu');
-        if (menu) this.menuPos.update((p) => ({ ...p, left: this.clampLeft(r.right - menu.offsetWidth, menu.offsetWidth) }));
+        if (menu) this.menuPos.update((p) => ({ ...p, left: menuLeft(r, menu.offsetWidth) }));
       },
       { injector: this.injector },
     );
@@ -177,11 +195,7 @@ export class RegexLibraryComponent {
   protected closeMenuByKey(wrap: HTMLElement): void {
     if (!this.menuFor()) return;
     this.menuFor.set(null);
-    wrap.querySelector<HTMLElement>('.btn.more')?.focus();
-  }
-
-  private clampLeft(left: number, width: number): number {
-    return Math.max(EDGE, Math.min(left, window.innerWidth - width - EDGE));
+    wrap.querySelector<HTMLElement>('button.more')?.focus();
   }
 
   @HostListener('window:resize')
@@ -219,86 +233,24 @@ export class RegexLibraryComponent {
     this.state.deleteSaved(id);
   }
 
-  protected editText(s: SavedString | null): void {
-    this.rememberOpener();
+  protected exportAll(): void {
     this.menuFor.set(null);
-    this.importing.set(null);
-    this.editing.set(s ? { ...s } : { id: '', name: '', category: '', variants: [] });
-    this.editVariants.set(s ? s.variants.join('\n') : '');
-    this.focusDialog();
+    void this.state.exportCollection();
   }
 
-  protected patchEditing(field: 'name' | 'category', value: string): void {
-    this.editing.update((e) => (e ? { ...e, [field]: value } : e));
-  }
-
-  protected readonly editedVariants = computed(() =>
-    this.editVariants()
-      .split(/\r?\n/)
-      .map((v) => v.trim())
-      .filter(Boolean),
-  );
-
-  // None over the game limit (the game would cut the rest).
-  protected readonly canSave = computed(() => {
-    const v = this.editedVariants();
-    return !!this.editing()?.name.trim() && v.length > 0 && v.every((x) => x.length <= this.state.limit);
-  });
-
-  protected saveEditing(): void {
-    const e = this.editing();
-    if (!e || !this.canSave()) return;
-    this.state.saveText(e, this.editedVariants());
-    this.closePanel();
-  }
-
-  protected openImport(): void {
-    this.rememberOpener();
-    this.editing.set(null);
-    this.importing.set('');
-    this.focusDialog();
-  }
-
-  protected doImport(): void {
-    if (this.state.importCollection(this.importing() ?? '')) this.closePanel();
-  }
-
-  protected closePanel(): void {
-    this.editing.set(null);
-    this.importing.set(null);
-    const back = this.opener;
-    this.opener = null;
-    if (back?.isConnected) back.focus();
-  }
-
-  // A stray click outside must not throw away pasted text.
-  protected backdropClose(): void {
-    if (!this.importing()?.trim()) this.closePanel();
-  }
-
-  // An item of the card menu goes away with the menu, so its "more" button gets the focus back.
-  private rememberOpener(): void {
+  protected openDialog(d: LibDialog): void {
+    // An item of the menu goes away with the menu, so its button gets the focus back.
     const active = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     this.opener = active?.closest('.more-wrap')?.querySelector<HTMLElement>('button.more') ?? active;
+    this.menuFor.set(null);
+    this.dialog.set(d);
   }
 
-  private focusDialog(): void {
-    afterNextRender(() => this.dialog()?.nativeElement.querySelector<HTMLElement>('input, textarea')?.focus(), { injector: this.injector });
-  }
-
-  // Keyboard and the small arrows: the slot swaps with its neighbour in the F6 order.
-  protected moveSlot(id: string, dir: -1 | 1, ev?: Event): void {
-    const list = this.f6Slots();
-    const target = list[list.findIndex((s) => s.id === id) + dir];
-    if (!target) return;
-    ev?.preventDefault();
-    this.state.moveFav(id, target.id);
-    afterNextRender(() => this.host.nativeElement.querySelector<HTMLElement>(`[data-slot="${CSS.escape(id)}"]`)?.focus(), { injector: this.injector });
-  }
-
-  protected dropOn(targetId: string): void {
-    const from = this.dragId();
-    this.dragId.set(null);
-    if (from) this.state.moveFav(from, targetId);
+  protected closeDialog(): void {
+    this.dialog.set(null);
+    const back = this.opener;
+    this.opener = null;
+    // The page is inert until the dialog leaves the screen, and an inert button takes no focus.
+    afterNextRender(() => back?.isConnected && back.focus(), { injector: this.injector });
   }
 }

@@ -7,55 +7,46 @@ import { IconComponent } from '../ui/icon.component';
   imports: [TPipe, IconComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <section class="help">
-      <h2><app-icon name="help" [size]="22" /> {{ 'lf.howTo' | t }}</h2>
-      <p>{{ 'lf.help.what' | t }}</p>
-
-      <h3>{{ 'lf.help.stepsTitle' | t }}</h3>
+    <section class="card">
+      <h2>{{ 'lf.help.stepsTitle' | t }}</h2>
       <ol>
         @for (n of steps; track n) {
           <li>{{ 'lf.help.step' + n | t }}</li>
         }
       </ol>
       <p>{{ 'lf.help.undo' | t }}</p>
-
-      <h3>{{ 'lf.help.syncTitle' | t }}</h3>
+    </section>
+    <section class="card">
+      <h2>{{ 'lf.help.syncTitle' | t }}</h2>
       @for (n of sync; track n) {
         <p>{{ 'lf.help.sync' + n | t }}</p>
       }
-
       <p class="note"><app-icon name="info" [size]="18" /><span>{{ 'lf.help.important' | t }}</span></p>
     </section>
   `,
   styles: `
-    .help {
+    :host {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      align-items: start;
+      gap: var(--space-md);
+    }
+    .card {
       display: flex;
       flex-direction: column;
-      gap: var(--space-sm);
-      padding: var(--space-lg) var(--space-xl);
-      border: 1px solid var(--line);
-      border-radius: var(--radius);
-      background: var(--panel);
+      gap: var(--space-md);
+      margin: 0;
+      padding: var(--space-md) var(--space-lg) var(--space-lg);
       color: var(--text-2);
       font-size: var(--fs-md);
-      line-height: 1.6;
+      line-height: 1.5;
     }
     h2 {
-      display: flex;
-      align-items: center;
-      gap: var(--space-sm);
       margin: 0;
-      font-family: var(--font-title);
-      font-size: var(--fs-xl);
-      font-weight: 400;
-      color: var(--title);
-    }
-    h3 {
-      margin: var(--space-md) 0 0;
+      color: var(--copper-2);
       font-family: var(--font-title);
       font-size: var(--fs-lg);
-      font-weight: 400;
-      color: var(--copper-2);
+      font-weight: 600;
     }
     p,
     ol {
@@ -64,17 +55,33 @@ import { IconComponent } from '../ui/icon.component';
     ol {
       display: flex;
       flex-direction: column;
-      gap: var(--space-xs);
-      padding-left: 1.4rem;
+      gap: var(--space-md);
+      padding: 0;
+      list-style: none;
+      counter-reset: step;
+    }
+    li {
+      display: flex;
+      gap: 12px;
+      counter-increment: step;
+      &::before {
+        content: counter(step);
+        flex: none;
+        display: grid;
+        place-items: center;
+        width: 26px;
+        height: 26px;
+        border: 1px solid var(--copper-dim);
+        border-radius: 50%;
+        color: var(--copper-2);
+        font-weight: 600;
+      }
     }
     .note {
       display: flex;
       align-items: center;
       gap: var(--space-sm);
-      padding: var(--space-sm) var(--space-md);
-      border-left: 3px solid var(--copper);
-      background: var(--panel-2);
-      color: var(--text);
+      color: var(--copper-2);
     }
   `,
 })

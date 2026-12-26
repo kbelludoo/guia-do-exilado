@@ -1,42 +1,28 @@
-@let c = state.creator(g.creator);
-<div class="g-card" role="button" tabindex="0" (click)="open(g)" (keydown.enter)="$event.target === $event.currentTarget && open(g)">
-  <div class="g-art">
-    @if (g.cover) {
-      <img [src]="g.cover" alt="" aria-hidden="true" />
+@let guide = g();
+<article class="cd">
+  <div class="pic">
+    @if (guide.cover) {
+      <img [src]="guide.cover" alt="" loading="lazy" />
     } @else {
-      <app-icon name="hammer" [size]="64" [stroke]="1.1" aria-hidden="true" />
+      <app-icon name="hammer" [size]="56" [stroke]="1.1" aria-hidden="true" />
     }
-    <span class="g-actions">
-      <button type="button" [class.on]="state.isLater(g.id)" [title]="(state.isLater(g.id) ? 'guides.delLater' : 'guides.addLater') | t" [attr.aria-label]="(state.isLater(g.id) ? 'guides.delLater' : 'guides.addLater') | t" (click)="state.toggle('later', g.id, $event)"><app-icon name="bookmark" [size]="17" /></button>
-      <button type="button" [class.on]="state.isFav(g.id)" [title]="(state.isFav(g.id) ? 'guides.delFav' : 'guides.addFav') | t" [attr.aria-label]="(state.isFav(g.id) ? 'guides.delFav' : 'guides.addFav') | t" (click)="state.toggle('fav', g.id, $event)"><app-icon name="star" [size]="17" /></button>
-    </span>
   </div>
-  <div class="g-info">
-    <span class="g-cat">{{ 'guides.cat.' + g.category | t }} · <b [class]="'lvl ' + g.level">{{ 'guides.lvl.' + g.level | t }}</b></span>
-    <h2>{{ state.loc(g.title) }}</h2>
-    <p>{{ state.loc(g.desc) }}</p>
-    <div class="g-by">
-      <span class="who"><app-icon name="hood" [size]="16" /> {{ c?.name ?? '—' }}</span>
-      <span class="soc">
-        @if (c?.youtube) {
-          <button type="button" class="yt" title="YouTube" [attr.aria-label]="'YouTube · ' + c!.name" (click)="state.link(c!.youtube, $event)"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path [attr.d]="youtubePath" /></svg></button>
-        }
-        @if (c?.twitch) {
-          <button type="button" class="tw" title="Twitch" [attr.aria-label]="'Twitch · ' + c!.name" (click)="state.link(c!.twitch, $event)"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path [attr.d]="twitchPath" /></svg></button>
-        }
-      </span>
-    </div>
-    <div class="g-foot">
-      <span class="min"><app-icon name="timer" [size]="15" /> {{ g.readMin }} min</span>
-      <span class="read">
-        @if (isDone(g.id)) {
-          {{ 'guides.done' | t }} ✓
-        } @else if (started(g.id)) {
-          {{ 'guides.continue' | t }} →
-        } @else {
-          {{ 'guides.read' | t }} →
-        }
-      </span>
-    </div>
+  <div class="marks">
+    <button type="button" [class.on]="state.isLater(guide.id)" [attr.aria-pressed]="state.isLater(guide.id)" [title]="(state.isLater(guide.id) ? 'guides.delLater' : 'guides.addLater') | t" [attr.aria-label]="'guides.addLater' | t" (click)="state.toggle('later', guide.id)"><app-icon name="bookmark" [size]="15" /></button>
+    <button type="button" [class.on]="state.isFav(guide.id)" [attr.aria-pressed]="state.isFav(guide.id)" [title]="(state.isFav(guide.id) ? 'guides.delFav' : 'guides.addFav') | t" [attr.aria-label]="'guides.addFav' | t" (click)="state.toggle('fav', guide.id)"><app-icon name="star" [size]="16" /></button>
   </div>
-</div>
+  <div class="bd">
+    <small class="kd">{{ 'guides.cat.' + guide.category | t }} · <b [class]="'lvl ' + guide.level" [title]="'guides.lvl.' + guide.level + '.d' | t">{{ 'guides.lvl.' + guide.level | t }}</b></small>
+    <h3><button type="button" class="open" (click)="state.open(guide)">{{ state.loc(guide.title) }}</button></h3>
+    <p>{{ state.loc(guide.desc) }}</p>
+    <div class="ft last">
+      <span>{{ state.creator(guide.creator)?.name ?? '—' }} · {{ guide.readMin }} min</span>
+      @if (state.isDone(guide.id)) {
+        <span class="ok"><app-icon name="check" [size]="13" /> {{ 'guides.done' | t }}</span>
+      } @else {
+        <button type="button" class="btn" (click)="state.open(guide)">{{ (stopped() > 0 ? 'guides.continue' : 'guides.read') | t }}</button>
+      }
+    </div>
+    <div class="bar" [class.none]="stopped() < 1"><i [style.width.%]="((stopped() + 1) / guide.chapters.length) * 100"></i></div>
+  </div>
+</article>

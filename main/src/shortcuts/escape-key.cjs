@@ -4,6 +4,7 @@ const { BrowserWindow, globalShortcut } = require('electron');
 const shared = require('../app/shared.cjs');
 const { dlog } = require('../app/debug-log.cjs');
 const { guideHoldKey, hasModifier } = require('./guide-keys.cjs');
+const compareWindow = require('../windowing/compare-window.cjs');
 const itemWindow = require('../windowing/item-window.cjs');
 const macroMenu = require('../windowing/macro-menu.cjs');
 const mainWindow = require('../windowing/main-window.cjs');
@@ -30,12 +31,16 @@ const noticeWindow = require('../windowing/notice-window.cjs');
 // --- slot: live ---
 const liveWindow = require('../windowing/live-window.cjs');
 
+// --- slot: whiteboard ---
+const whiteboardWindow = require('../windowing/whiteboard-window.cjs');
+
 // Hold key (ESC by default) held 250 ms: opens the Guide (the game gets no key). Quick tap: closes ours first, else forwards ONE tap.
 let escWatch = null;
 
 // Our small overlays would sit on top of the Guide.
 function openGuideOverGame() {
   itemWindow.hideItem();
+  compareWindow.hideCompare();
   priceWindow.hidePrice();
   if (macroMenu.isMacroOpen()) macroMenu.closeMacroMenu();
   if (regexMenu.isRegexOpen()) regexMenu.closeRegexMenu();
@@ -58,6 +63,9 @@ function openGuideOverGame() {
 
   // --- slot: live ---
   liveWindow.closeLive();
+
+  // --- slot: whiteboard --- (hidden like the game is away; the drawing stays)
+  whiteboardWindow.setWhiteboardGameFocus(false);
 
   mainWindow.showMainOverGame();
 }
@@ -99,6 +107,9 @@ function onEscHotkey() {
       } else if (priceWindow.isPriceVisible()) {
         priceWindow.hidePrice();
         dlog('esc: fechou', { janelas: 'preço' });
+      } else if (compareWindow.isCompareVisible() && !compareWindow.isComparePinned()) {
+        compareWindow.hideCompare();
+        dlog('esc: fechou', { janelas: 'comparador' });
       } else passEscToGame();
     }
   }, 20);

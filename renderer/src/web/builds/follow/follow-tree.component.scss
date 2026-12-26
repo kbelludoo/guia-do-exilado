@@ -1,6 +1,7 @@
 .canvas {
   position: relative;
-  height: clamp(16rem, 52vh, 24.5rem);
+  // Follows the window height: about 720px on a maximized 1080p window.
+  height: clamp(min(480px, 60vh), 68vh, 900px);
   border-radius: 10px;
   border: 1px solid var(--glass-line);
   background: radial-gradient(circle at 50% 50%, #1b1916, #0f0e0c);

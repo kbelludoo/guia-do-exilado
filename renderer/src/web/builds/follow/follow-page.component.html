@@ -2,61 +2,64 @@
   <p class="loading">{{ 'follow.loading' | t }}</p>
 } @else if (build(); as b) {
   <div class="page">
-    <aside class="acts">
-      <div class="who">
-        @if (classLine()) {
-          <small>{{ classLine() }}</small>
-        }
-        <h2 [title]="b.name">{{ b.name || ('follow.head.noName' | t) }}</h2>
-        <div class="lvl">
-          @if (follow.character()) {
-            <b>{{ follow.character() }}</b> ·
+    <aside class="left">
+      <section class="box side">
+        <div class="who">
+          @if (portrait(); as p) {
+            <img [src]="p.src" [style.object-position]="'50% ' + p.faceY + '%'" alt="" />
           }
-          @if (follow.level() != null) {
-            {{ 'follow.head.level' | t }} <b>{{ follow.level() }}</b> ·
-          }
-          {{ imported() }}
+          <div>
+            <h2 [title]="b.name">{{ b.name || ('follow.head.noName' | t) }}</h2>
+            @if (classLine()) {
+              <small>{{ classLine() }}</small>
+            }
+            @if (follow.character() || follow.level() != null) {
+              <small>@if (follow.character()) {<b>{{ follow.character() }}</b>@if (follow.level() != null) { · }}@if (follow.level() != null) {{{ 'follow.head.level' | t }} <b>{{ follow.level() }}</b>}</small>
+            }
+          </div>
         </div>
-        @if (follow.nextLevel() != null) {
-          <div class="lvl">{{ 'follow.head.next' | t }} <b>{{ follow.nextLevel() }}</b></div>
+
+        @if (b.stages.length > 1) {
+          <p class="cap"><span>{{ 'follow.stages' | t }}</span><span>{{ b.stages.length }}</span></p>
+          <app-follow-stages
+            class="tabs"
+            [stages]="b.stages"
+            [starts]="follow.starts()"
+            [bases]="follow.bases()"
+            [current]="follow.current()"
+            [selected]="selected()"
+            [level]="follow.level()"
+            (pick)="pick($event)"
+            (setLevel)="setLevel($event)"
+            (setSkip)="setSkip($event)"
+          />
+        } @else {
+          <span class="grow"></span>
         }
-      </div>
 
-      @if (b.stages.length > 1) {
-        <app-follow-stages
-          class="stages"
-          [stages]="b.stages"
-          [starts]="follow.starts()"
-          [current]="follow.current()"
-          [selected]="selected()"
-          [level]="follow.level()"
-          (pick)="pick($event)"
-          (setLevel)="setLevel($event)"
-          (setSkip)="setSkip($event)"
-        />
-      } @else {
-        <span class="grow"></span>
-      }
-
-      <div class="btns">
-        <button type="button" class="btn small" aria-haspopup="dialog" (click)="open('how', $event)">
-          <app-icon name="info" [size]="15" /> {{ 'follow.side.how' | t }}
-        </button>
-        <button #changeBtn type="button" class="btn small" aria-haspopup="dialog" (click)="open('change', $event)">
-          <app-icon name="swap" [size]="15" /> {{ 'follow.head.change' | t }}
-        </button>
+        <p class="tip">{{ imported() }}</p>
         @if (canRefresh()) {
-          <button type="button" class="btn small" [disabled]="store.busy() || store.cooling()" [title]="'follow.head.refreshHint' | t" (click)="store.refresh()">
-            <app-icon name="reset" [size]="15" /> {{ 'follow.head.refresh' | t }}
-          </button>
+          <div class="go">
+            <button type="button" class="btn renew" [disabled]="store.busy() || store.cooling()" [attr.aria-busy]="store.refreshing() || null" [title]="(store.cooling() ? 'follow.err.wait' : 'follow.head.refreshHint') | t" (click)="store.refresh()">
+              <app-icon name="reset" [size]="15" /> {{ (store.cooling() && !store.busy() ? 'follow.head.wait' : 'follow.head.refresh') | t }}
+            </button>
+          </div>
         }
-        <button type="button" class="btn ghost small danger" [class.confirm]="confirmStop()" (click)="stop()" (blur)="confirmStop.set(false)">
+        <div class="pair">
+          <button #changeBtn type="button" class="btn" aria-haspopup="dialog" (click)="open('change', $event)">
+            <app-icon name="swap" [size]="14" /> {{ 'follow.head.change' | t }}
+          </button>
+          <button type="button" class="btn" aria-haspopup="dialog" (click)="open('how', $event)">
+            <app-icon name="info" [size]="14" /> {{ 'follow.side.how' | t }}
+          </button>
+        </div>
+        <button type="button" class="btn ghost danger quit" [class.confirm]="confirmStop()" (click)="stop()" (blur)="confirmStop.set(false)">
           {{ (confirmStop() ? 'follow.head.stopSure' : 'follow.head.stop') | t }}
         </button>
-      </div>
+      </section>
     </aside>
 
-    <div class="flow">
+    <div class="right">
       @if (store.busy()) {
         <p class="banner" role="status"><app-icon name="hourglass" [size]="16" /> {{ (store.refreshing() ? 'follow.refresh.wait' : 'follow.import.wait') | t }}</p>
       } @else if (store.refreshed(); as res) {
@@ -82,7 +85,7 @@
             <app-follow-gems [stage]="s" [prev]="prev()" />
           }
           @if (hasTree()) {
-            <app-follow-tree [tree]="s.tree!" [prevTree]="prev()?.tree ?? null" />
+            <app-follow-tree [tree]="s.tree!" [prevTree]="prev()?.tree ?? null" [className]="b.className" [ascName]="b.ascendancy" />
           }
           @if (s.notes.trim()) {
             <app-follow-notes [text]="s.notes" [heading]="'follow.notes.stage' | t" />
@@ -106,8 +109,8 @@
     <app-follow-swap-dialog [buildName]="b.name" [returnFocus]="opener" (closed)="popup.set(null)" (library)="library()" />
   }
 } @else {
-  <div class="layout empty">
-    <section class="hero">
+  <div class="layout">
+    <section class="start">
       <span class="eyebrow">{{ 'follow.empty.eyebrow' | t }}</span>
       <h2>{{ 'follow.empty.title' | t }}</h2>
       <p>{{ 'follow.empty.text' | t }}</p>
@@ -116,8 +119,9 @@
         <span>{{ 'follow.empty.or' | t }}</span>
         <button type="button" class="btn small" (click)="openLibrary.emit()"><app-icon name="library" [size]="16" /> {{ 'follow.empty.library' | t }}</button>
       </div>
+      <app-saved-builds />
     </section>
-    <aside class="side">
+    <aside class="guide">
       <app-follow-howto />
     </aside>
   </div>

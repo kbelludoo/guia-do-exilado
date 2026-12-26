@@ -6,14 +6,17 @@ import { BuildsService, type BuildEntry, type BuildPurpose, type ContentLang } f
 import { DataService } from '../background/data.service';
 import { I18n, TPipe } from '../i18n/i18n';
 import { IconComponent } from '../ui/icon.component';
-import { PageHeadComponent, PageHeadTab } from '../ui/page-head.component';
+import { SelectComponent, type SelectOption } from '../ui/select.component';
+import { classArt } from '../ui/class-art';
 import { plainText } from '../background/plain-text';
 import { FollowImportStore } from './follow/follow-import.store';
 import { FollowService } from './follow/follow.service';
 
-
 // Links the app can read into stages (videos cannot).
 const FOLLOWABLE = new Set(['mobalytics', 'maxroll', 'pob']);
+
+const PURPOSES: readonly BuildPurpose[] = ['league-start', 'endgame'];
+const LANGS: readonly ContentLang[] = ['pt-BR', 'en'];
 
 const CLASS_ICON: Record<string, string> = {
   Ranger: 'target',
@@ -30,10 +33,10 @@ const CLASS_ICON: Record<string, string> = {
 
 @Component({
   selector: 'app-builds',
-  imports: [TPipe, IconComponent, PageHeadComponent],
+  imports: [TPipe, IconComponent, SelectComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './builds.component.html',
-  styleUrl: './builds.component.scss',
+  styleUrls: ['../ui/library.scss', './builds.component.scss'],
 })
 export class BuildsComponent {
   private readonly i18n = inject(I18n);
@@ -58,19 +61,28 @@ export class BuildsComponent {
   protected readonly asc = signal('');
   protected readonly purpose = signal<BuildPurpose | ''>('');
   protected readonly lang = signal<ContentLang | ''>('');
-  protected readonly onlyFavs = signal(this.svc.favs().length > 0);
+  protected readonly onlyFavs = signal(false);
   protected readonly openId = signal<string | null>(null);
 
-  protected readonly purposes: BuildPurpose[] = ['league-start', 'endgame'];
-  protected readonly langs: ContentLang[] = ['pt-BR', 'en'];
-
-  protected readonly classes = computed(() => [...new Set(this.svc.builds().map((b) => b.class))].sort());
-  protected readonly ascendancies = computed(() => {
+  protected readonly classOptions = computed<SelectOption[]>(() => [
+    { value: '', label: this.i18n.t('builds.allClasses') },
+    ...[...new Set(this.svc.builds().map((b) => b.class))].sort().map((c) => ({ value: c, label: this.gn(c), image: classArt(c, '')?.src })),
+  ]);
+  // Only for a class with builds of more than one ascendancy.
+  protected readonly ascOptions = computed<SelectOption[]>(() => {
     const c = this.cls();
-    if (!c) return [];
-    const list = [...new Set(this.svc.builds().filter((b) => b.class === c).map((b) => b.ascendancy).filter(Boolean))].sort();
-    return list.length > 1 ? list : [];
+    const list = [...new Set(this.svc.builds().filter((b) => c && b.class === c).map((b) => b.ascendancy).filter(Boolean))].sort();
+    if (list.length < 2) return [];
+    return [{ value: '', label: this.i18n.t('builds.allClasses') }, ...list.map((a) => ({ value: a, label: this.gn(a) }))];
   });
+  protected readonly purposeOptions = computed<SelectOption[]>(() => [
+    { value: '', label: this.i18n.t('builds.allOf') },
+    ...PURPOSES.map((p) => ({ value: p, label: this.i18n.t('builds.p.' + p) })),
+  ]);
+  protected readonly langOptions = computed<SelectOption[]>(() => [
+    { value: '', label: this.i18n.t('builds.allOf') },
+    ...LANGS.map((l) => ({ value: l, label: this.i18n.t('builds.l.' + l) })),
+  ]);
 
   protected readonly filtered = computed<BuildEntry[]>(() => {
     const words = plainText(this.query().trim()).split(/\s+/).filter(Boolean);
@@ -89,21 +101,37 @@ export class BuildsComponent {
   protected readonly hasFilter = computed(() => !!(this.query().trim() || this.cls() || this.asc() || this.purpose() || this.lang() || this.onlyFavs()));
   protected readonly build = computed(() => this.svc.builds().find((b) => b.id === this.openId()) ?? null);
 
+  // The followed build, from this list or from any link, without the stages the player skips.
+  protected readonly following = computed(() => {
+    const b = this.follow.build();
+    if (!b) return null;
+    const kept = b.stages.map((s, i) => ({ i, title: s.title || this.i18n.t('follow.stage.n', { n: i + 1 }) })).filter(({ i }) => !b.stages[i].skipped);
+    const at = Math.max(0, kept.findIndex(({ i }) => i === this.follow.current()));
+    const entry = this.svc.builds().find((e) => this.isFollowed(e));
+    return {
+      name: b.name || entry?.name || '',
+      image: entry?.image || classArt(b.className, b.ascendancy)?.src || '',
+      at: kept[at]?.title ?? '',
+      next: kept[at + 1]?.title ?? '',
+      n: at + 1,
+      total: kept.length,
+    };
+  });
+
   protected classIcon(c: string): string {
     return CLASS_ICON[c] ?? 'swords';
   }
 
-  protected readonly classTabs = computed<PageHeadTab[]>(() => [
-    { id: 'fav', label: 'builds.favs', text: `${this.i18n.t('builds.favs')} (${this.svc.favs().length})` },
-    { id: 'all', label: 'builds.allClasses' },
-    ...this.classes().map((c) => ({ id: c, label: '', text: this.gn(c) })),
-  ]);
+  protected goals(b: BuildEntry): string {
+    return b.purposes.map((p) => this.i18n.t('builds.p.' + p)).join(', ');
+  }
 
-  protected readonly activeTab = computed(() => (this.onlyFavs() ? 'fav' : this.cls() || 'all'));
+  protected languages(b: BuildEntry): string {
+    return b.languages.map((l) => this.i18n.t('builds.l.' + l)).join(', ');
+  }
 
-  protected selectTab(id: string): void {
-    this.onlyFavs.set(id === 'fav');
-    this.cls.set(id === 'fav' || id === 'all' ? '' : id);
+  protected pickClass(c: string): void {
+    this.cls.set(c);
     this.asc.set('');
   }
 
@@ -116,17 +144,7 @@ export class BuildsComponent {
     this.onlyFavs.set(false);
   }
 
-  protected open(b: BuildEntry): void {
-    this.openId.set(b.id);
-    document.querySelector('.builds-body')?.closest('.content')?.scrollTo({ top: 0 });
-  }
-
-  protected back(): void {
-    this.openId.set(null);
-  }
-
-  protected link(u: string, ev?: Event): void {
-    ev?.stopPropagation();
+  protected link(u: string): void {
     if (u) void bridge.files.openExternal(u);
   }
 
@@ -139,16 +157,14 @@ export class BuildsComponent {
     return !!url && b.links.some((l) => l.url === url);
   }
 
-  protected startFollow(b: BuildEntry, ev?: Event): void {
-    ev?.stopPropagation();
+  protected startFollow(b: BuildEntry): void {
     const url = this.followLink(b);
     if (!url) return;
     if (!this.isFollowed(b)) void this.importer.run(url);
-    void this.router.navigateByUrl('/minha-build');
+    this.openFollowed();
   }
 
-  protected fav(id: string, ev?: Event): void {
-    ev?.stopPropagation();
-    this.svc.toggleFav(id);
+  protected openFollowed(): void {
+    void this.router.navigateByUrl('/minha-build');
   }
 }

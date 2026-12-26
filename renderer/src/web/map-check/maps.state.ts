@@ -1,138 +1,153 @@
 import { Injectable, computed, inject, signal } from '@angular/core';
 import { ConfigService } from '../background/config.service';
 import { DataService } from '../background/data.service';
+import { COPY_NOTE_MS } from '../background/trade-regex-copy';
 import { I18n } from '../i18n/i18n';
-import { SelectOption } from '../ui/select.component';
-import { MapInfoService, rankOfSkulls, skullsOf } from './map-info.service';
-import { MapModType } from './map-mods-pt';
+import { libGroup } from '../stash-search/regex-library-cards';
+import { RegexState } from '../stash-search/regex.state';
+import type { MapModType } from './map-mods-pt';
+import { MapInfoService } from './map-info.service';
+import { type MapMark, inSearch } from './map-verdict';
 
-export type View = 'criteria' | 'search' | 'trade' | 'atlas';
+export type MarkKind = Exclude<MapMark, ''>;
 
-export interface SearchOpts {
-  avoid: boolean;
-  avoidSkulls: number;
-  find: boolean;
-  minStars: number;
-  all: boolean;
-  round: boolean;
+export interface TextPart {
+  t: string;
+  num: boolean;
 }
 
-export const SEARCH_KEY = 'gde.mapsearch.v2';
+export interface MapRow {
+  id: string;
+  type: MapModType;
+  // Property key, only on the waystone properties.
+  prop: string;
+  label: string;
+  parts: TextPart[];
+  // The game text, only when it adds something to the name.
+  example: string;
+  mark: MapMark;
+  min: number;
+  // Rated only on the Waystone card, never in the search.
+  cardOnly: boolean;
+  legacy: boolean;
+}
 
-const DEFAULT_OPTS: SearchOpts = { avoid: true, avoidSkulls: 3, find: true, minStars: 1, all: false, round: false };
+export const DEFAULT_AVOID_PROFILE = 'Padrão';
+export const DEFAULT_WANT_PROFILE = 'Currency';
+
+const MAX_NAME = 80;
 
 @Injectable()
 export class MapsState {
-  private data = inject(DataService);
-  private maps = inject(MapInfoService);
-  private cfg = inject(ConfigService);
-  private i18n = inject(I18n);
+  private readonly data = inject(DataService);
+  private readonly maps = inject(MapInfoService);
+  private readonly cfg = inject(ConfigService);
+  private readonly i18n = inject(I18n);
+  private readonly regex = inject(RegexState);
 
-  readonly view = signal<View>((/[?&]tab=(search|trade|atlas)/.exec(location.hash)?.[1] as View) ?? 'criteria');
-  readonly levels = [1, 2, 3];
-  readonly toast = signal('');
-
-  readonly form = signal<{ kind: 'build' | 'farm'; action: 'new' | 'import'; text: string; preset: string } | null>(null);
-
-  readonly buildOptions = computed<SelectOption[]>(() => this.maps.profileNames().map((n) => ({ value: n, label: this.profileLabel(n) })));
-  readonly farmOptions = computed<SelectOption[]>(() => this.maps.farmNames().map((n) => ({ value: n, label: n })));
-
-  readonly all = computed(() => {
-    this.cfg.config(); // recomputes when skulls and stars change
-    return this.data
-      .mapMods()
-      .filter((m) => this.showLegacy() || !m.legacy)
-      .map((m) => ({
-        ...m,
-        label: this.maps.label(m.id),
-        // The game text under the name only when it adds something (not the same words again).
-        example: exampleOf(m.patterns[0]?.join(' / ') ?? '', this.maps.label(m.id)),
-        skulls: skullsOf(this.maps.rank(m.id)),
-        interest: this.maps.interest(m.id),
-      }));
-  });
-
-  readonly adding = signal<'danger' | 'want' | null>(null);
-
-  readonly pickQuery = signal('');
-
-  readonly pickList = computed(() => {
-    const kind = this.adding();
-    if (!kind) return [];
-    const q = this.pickQuery().trim().toLowerCase();
-    return this.all()
-      .filter((m) => (kind === 'danger' ? !m.prop && m.skulls === 0 : m.interest === 0))
-      .filter((m) => !q || m.label.toLowerCase().includes(q) || m.example.toLowerCase().includes(q))
-      .sort((a, b) => a.label.localeCompare(b.label, this.i18n.locale()))
-      .slice(0, 80);
-  });
-
-  readonly catalogOpen = signal(true);
-  readonly filter = signal('');
-  readonly tab = signal<MapModType | 'all'>('all');
-  readonly showLegacy = signal(false);
-
-  typeLabel(t: string): string {
-    return this.i18n.t('map.type.' + t);
-  }
-
-  setSkulls(id: string, current: number, n: number): void {
-    this.maps.setRank(id, rankOfSkulls(current === n ? 0 : n));
-  }
-
-  setStars(id: string, current: number, n: number): void {
-    this.maps.setInterest(id, current === n ? 0 : n);
-  }
-
-  openPicker(kind: 'danger' | 'want'): void {
-    this.pickQuery.set('');
-    this.adding.set(this.adding() === kind ? null : kind);
-  }
-
-  addMod(id: string): void {
-    if (this.adding() === 'danger') this.maps.setRank(id, rankOfSkulls(1));
-    else this.maps.setInterest(id, 1);
-    this.pickQuery.set('');
-  }
-
-  // Giving a minimum already sets the first star.
-  setMin(id: string, key: string, ev: Event): void {
-    const v = Number((ev.target as HTMLInputElement).value) || 0;
-    this.maps.setMin(key, v);
-    if (v > 0 && !this.maps.interest(id)) this.maps.setInterest(id, 1);
-  }
-
-  readonly sOpt = signal<SearchOpts>(this.loadOpts());
-
-  readonly search = computed(() => {
-    this.cfg.config();
-    return this.maps.searchBy(this.sOpt());
-  });
-
+  readonly editing = signal(false);
+  readonly moreOpen = signal(false);
+  // The regex text on the entry screen, hidden until the magnifier is used.
   readonly regexOpen = signal(false);
 
-  private loadOpts(): SearchOpts {
-    try {
-      return { ...DEFAULT_OPTS, ...(JSON.parse(localStorage.getItem(SEARCH_KEY) ?? '{}') as Partial<SearchOpts>) };
-    } catch {
-      return DEFAULT_OPTS;
-    }
+  readonly rows = computed<MapRow[]>(() => {
+    const mins = this.cfg.config().mapInfo.mins ?? {};
+    return this.data.mapMods().map((m) => {
+      const label = this.maps.label(m.id);
+      return {
+        id: m.id,
+        type: m.type as MapModType,
+        prop: m.prop ?? '',
+        label,
+        parts: labelParts(label),
+        example: exampleOf(m.patterns[0]?.join(' / ') ?? '', label),
+        mark: this.maps.markOf(m.id),
+        min: m.prop ? (mins[m.prop] ?? 0) : 0,
+        cardOnly: !inSearch(m),
+        legacy: !!m.legacy,
+      };
+    });
+  });
+
+  private readonly searchRows = computed(() => this.rows().filter((r) => !r.cardOnly));
+  readonly avoided = computed(() => this.searchRows().filter((r) => r.mark === 'avoid'));
+  readonly wanted = computed(() => this.searchRows().filter((r) => r.mark === 'want'));
+  readonly markedCount = computed(() => this.avoided().length + this.wanted().length);
+
+  marked(kind: MarkKind): MapRow[] {
+    return kind === 'avoid' ? this.avoided() : this.wanted();
   }
 
-  readonly renaming = signal<{ kind: 'build' | 'farm'; from: string } | null>(null);
+  readonly search = computed(() => this.maps.searchBy(this.maps.searchPrefs()));
 
-  // 'Padrão' is the storage key; on screen it shows in the interface language.
-  profileLabel(n: string): string {
-    return n === 'Padrão' ? this.i18n.t('map.profile.default') : n;
+  activeProfile(kind: MarkKind): string {
+    const mi = this.cfg.config().mapInfo;
+    return kind === 'avoid' ? mi.profile || DEFAULT_AVOID_PROFILE : mi.farmProfile || DEFAULT_WANT_PROFILE;
   }
 
-  private toastTimer: ReturnType<typeof setTimeout> | undefined;
+  profileNames(kind: MarkKind): string[] {
+    return kind === 'avoid' ? this.maps.profileNames() : this.maps.farmNames();
+  }
+
+  chooseProfile(kind: MarkKind, name: string): void {
+    if (kind === 'avoid') this.maps.switchProfile(name);
+    else this.maps.switchFarm(name);
+  }
+
+  // The default avoid profile is stored in Portuguese; on screen it shows in the interface language.
+  profileLabel(name: string): string {
+    return name === DEFAULT_AVOID_PROFILE ? this.i18n.t('map.profile.default') : name;
+  }
+
+  readonly saveName = signal('');
+
+  readonly suggestedName = computed(() => {
+    const parts = [
+      this.avoided().length ? this.profileLabel(this.activeProfile('avoid')) : '',
+      this.wanted().length ? this.activeProfile('want') : '',
+    ];
+    return parts.filter(Boolean).join(' · ').slice(0, MAX_NAME);
+  });
+
+  // The same text is never saved twice: saving it again renames it or gives it the star.
+  saveSearch(fav: boolean): boolean {
+    const text = this.search().text;
+    if (!text) return false;
+    const typed = this.saveName().trim().slice(0, MAX_NAME);
+    this.cfg.update((c) => {
+      const old = c.regex.saved.find((s) => libGroup(s) === 'map' && s.variants[0] === text);
+      const saved = old
+        ? c.regex.saved.map((s) => (s === old ? { ...s, kind: 'map' as const, name: typed || s.name, fav: fav || !!s.fav } : s))
+        : [{ id: crypto.randomUUID(), kind: 'map' as const, name: typed || this.suggestedName(), category: this.i18n.t('regex.cat.maps'), variants: [text], fav }, ...c.regex.saved];
+      return { ...c, regex: { ...c.regex, saved } };
+    });
+    this.saveName.set('');
+    return true;
+  }
+
+  readonly tradeNote = signal('');
+  private noteTimer: ReturnType<typeof setTimeout> | undefined;
+
+  note(text: string): void {
+    this.tradeNote.set(text);
+    clearTimeout(this.noteTimer);
+    this.noteTimer = setTimeout(() => this.tradeNote.set(''), COPY_NOTE_MS);
+  }
 
   flash(msg: string): void {
-    this.toast.set(msg);
-    clearTimeout(this.toastTimer);
-    this.toastTimer = setTimeout(() => this.toast.set(''), 3000);
+    this.regex.flash(msg);
   }
+}
+
+// The mod list writes every number as "#": these are plain counts, the others are percentages.
+const PLAIN_NUMBER = /#(?!%| (?:seconds|out|additional|extra|Grasping)\b)/g;
+
+function labelParts(label: string): TextPart[] {
+  return label
+    .replace(PLAIN_NUMBER, '#%')
+    .split(/([+-]?#%?)/)
+    .filter(Boolean)
+    .map((t) => ({ t, num: /#/.test(t) }));
 }
 
 function exampleOf(example: string, label: string): string {

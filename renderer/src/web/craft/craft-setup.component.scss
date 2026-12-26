@@ -24,9 +24,9 @@
 .pk input {
   height: 2.5rem;
   padding: 0 10px;
-  background: var(--panel);
-  border: 1px solid var(--line-2);
-  border-radius: 9px;
+  background: var(--bg-2);
+  border: 1px solid var(--line);
+  border-radius: 10px;
   color: var(--text);
   font: inherit;
   font-size: var(--fs-md);
@@ -78,7 +78,6 @@
 
 .cfg .pk input {
   height: 2.5rem;
-  border-radius: 999px;
   padding: 0 14px;
   font-size: var(--fs-md);
 }

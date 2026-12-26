@@ -10,9 +10,12 @@
       </button>
     }
   </div>
-  <div class="tbl bulk" [class.seller]="showSeller()">
+  <div class="tbl bulk" [class.seller]="showSeller()" [style.--cols]="cols()">
     <div class="th">
-      <span>{{ 'price.cx.price' | t }}</span>
+      <span [title]="'price.cx.price' | t">{{ 'price.th.price' | t }}</span>
+      @if (showDiv()) {
+        <span [title]="'price.cx.divHint' | t">{{ 'price.rate.div' | t }}</span>
+      }
       <span [title]="'price.cx.lotHint' | t">{{ 'price.cx.lot' | t }}</span>
       <span>{{ 'price.stock' | t }}</span>
       <span [title]="'price.cx.fulfilHint' | t">{{ 'price.cx.fulfil' | t }}</span>
@@ -27,20 +30,21 @@
           <span class="dot" [class]="r.status" [title]="statusTitle(r.status)"></span>
           <b>{{ rate(r.rate) }}</b>
           @if (r.image) {
-            <img [src]="r.image" alt="" class="ico s" />
-          }
-          <small>{{ r.haveText | game }}</small>
-          @if (r.have !== 'divine' && r.div !== null) {
-            <small class="norm">(≈ {{ svc.format(r.div) }})</small>
+            <img [src]="r.image" [alt]="r.haveText | game" [title]="r.haveText | game" class="ico s" />
+          } @else {
+            <small [title]="r.haveText | game">{{ r.haveText | game }}</small>
           }
         </span>
+        @if (showDiv()) {
+          <span class="c-m div" [title]="'price.cx.divHint' | t">{{ inDiv(r) }}</span>
+        }
         <span class="c-m" [title]="'price.cx.lotHint' | t">{{ rate(r.lotPay) }} / {{ rate(r.lot) }}</span>
         <span class="c-m">{{ rate(r.stock) }}</span>
         <span class="c-m" [title]="'price.cx.fulfilHint' | t">
           @if (r.stock < r.lot) {
             <span class="short" [title]="'price.cx.shortHint' | t">⚠</span>
           }
-          {{ fulfil(r) }}
+          {{ rate(fulfil(r)) }}
         </span>
         <span class="c-m" [title]="r.agoFull">
           {{ r.ago }}

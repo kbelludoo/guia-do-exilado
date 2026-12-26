@@ -1,0 +1,17 @@
+Item Class: Bows
+Rarity: Magic
+Cremating Warmonger Bow of the Proficient
+--------
+Physical Damage: 56-84
+Fire Damage: 76-104 (fire)
+Critical Hit Chance: 5.00%
+Attacks per Second: 1.20
+--------
+Requires: Level 77, 105 (augmented) Dex
+--------
+Item Level: 79
+--------
+{ Prefix Modifier "Cremating" (Tier: 2) — Damage, Elemental, Fire, Attack }
+Adds 76(62-85) to 104(101-129) Fire Damage
+{ Suffix Modifier "of the Proficient" (Tier: 1) }
+35% reduced Attribute Requirements

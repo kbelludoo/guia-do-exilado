@@ -1,0 +1,168 @@
+// Under the bar on top, over any screen of the main window but under its dialogs (50 and up).
+:host {
+  position: fixed;
+  top: 64px;
+  right: 24px;
+  z-index: 45;
+  display: flex;
+  flex-direction: column;
+  width: min(350px, calc(100vw - 48px));
+  max-height: calc(100vh - 130px);
+  overflow: auto;
+  scrollbar-width: thin;
+  scrollbar-color: #4a3f33 transparent;
+}
+
+.note,
+.card {
+  flex: none;
+  margin: 0 0 10px;
+  border: 1px solid rgba(241, 196, 83, 0.38);
+  border-radius: 12px;
+  background: #221d19;
+  box-shadow: 0 12px 34px rgba(0, 0, 0, 0.55);
+}
+
+.note {
+  padding: 11px 16px;
+  color: var(--title);
+  font-size: var(--fs-sm);
+  &.bad {
+    border-color: rgba(224, 68, 52, 0.6);
+  }
+}
+
+.card {
+  padding: 13px 14px 12px 16px;
+  animation: card-in 0.18s ease-out;
+}
+@keyframes card-in {
+  from {
+    opacity: 0;
+    transform: translateY(-8px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .card {
+    animation: none;
+  }
+}
+
+.head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: var(--buy);
+  // Same width as the pictures, so every title starts at the same place.
+  app-icon {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 34px;
+  }
+  img {
+    flex: none;
+    object-fit: contain;
+    &.round {
+      border-radius: 50%;
+      object-fit: cover;
+    }
+  }
+}
+
+.who {
+  flex: 1;
+  min-width: 0;
+  h3 {
+    margin: 0;
+    color: var(--title);
+    font: 600 var(--fs-md) var(--font-body);
+    letter-spacing: 0;
+    overflow-wrap: anywhere;
+  }
+  small {
+    display: block;
+    color: var(--muted);
+    font-size: var(--fs-sm);
+  }
+}
+
+.x,
+.never,
+.stars button {
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+
+.x {
+  align-self: flex-start;
+  min-width: 24px;
+  min-height: 24px;
+  padding: 0;
+  color: var(--muted);
+  font-size: var(--fs-lg);
+  line-height: 1;
+}
+
+.never {
+  padding: 4px 0;
+  color: var(--text-2);
+  font-family: var(--font-body);
+  font-size: var(--fs-sm);
+}
+
+.x:hover,
+.never:hover {
+  color: var(--title);
+}
+
+.line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 9px;
+}
+
+.stars {
+  display: flex;
+  button {
+    padding: 0 4px 0 0;
+    color: #51483e;
+    font-size: 27px;
+    line-height: 1;
+    &.on {
+      color: var(--buy);
+    }
+  }
+}
+
+.more {
+  display: flex;
+  gap: 8px;
+  margin-top: 11px;
+  input {
+    flex: 1;
+    min-width: 0;
+    padding: 6px 10px;
+    border: 1px solid var(--line-2);
+    border-radius: 10px;
+    background: #110e0b;
+    color: var(--text);
+    font-family: var(--font-body);
+    font-size: var(--fs-sm);
+    &:focus {
+      outline: none;
+      border-color: var(--copper-dim);
+    }
+  }
+  .btn {
+    white-space: nowrap;
+  }
+}
+
+.err {
+  margin: 9px 0 0;
+  color: #ff8a7c;
+  font-size: var(--fs-sm);
+}

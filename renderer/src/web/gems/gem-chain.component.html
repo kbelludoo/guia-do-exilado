@@ -1,0 +1,65 @@
+@if (!group().head) {
+  <div class="g-title">{{ title() }}</div>
+}
+<div class="chain">
+  @if (group().head; as h) {
+    <div class="lead" [class.linked]="rows().length">
+      <button class="cell" [class]="h.color" [class.hit]="h.hit" [class.off]="h.enabled === false" [title]="gemTip()" (click)="gem.emit(h)">
+        <span class="pic sq" [class.new]="h.isNew">
+          @if (h.icon) {
+            <img [src]="h.icon" alt="" draggable="false" />
+          } @else {
+            <app-icon name="gem" [size]="20" />
+          }
+        </span>
+        <span class="nm">{{ h.name }}</span>
+        @if (h.level && !h.support) {
+          <span class="lvl">{{ 'gemsov.level' | t: { n: h.level } }}</span>
+        }
+      </button>
+      @if (!group().split && group().searches.length) {
+        <button class="find" [title]="groupTip()" [attr.aria-label]="groupTip()" (click)="find.emit(0)"><app-icon name="search" [size]="11" [stroke]="2.4" /></button>
+      }
+    </div>
+  }
+  @if (rows().length) {
+    <div class="rest">
+      @for (row of rows(); track $index; let first = $first) {
+        <div class="row" [class.loose]="!first || !group().head">
+          @for (c of row; track c.gem.key) {
+            @let x = c.gem;
+            <button class="cell" [class]="x.color" [class.hit]="x.hit" [class.off]="x.enabled === false" [title]="gemTip()" (click)="gem.emit(x)">
+              <span class="pic" [class.new]="x.isNew">
+                @if (x.icon) {
+                  <img [src]="x.icon" alt="" draggable="false" />
+                } @else {
+                  <app-icon name="gem" [size]="16" />
+                }
+              </span>
+              <span class="nm">{{ c.name }}</span>
+              @if (x.level && !x.support) {
+                <span class="lvl">{{ 'gemsov.level' | t: { n: x.level } }}</span>
+              }
+            </button>
+          }
+        </div>
+      }
+    </div>
+  }
+</div>
+@if (group().split || (!group().head && group().searches.length)) {
+  <div class="parts">
+    @for (s of group().searches; track $index) {
+      <button class="part" [title]="groupTip()" (click)="find.emit($index)">
+        <app-icon name="search" [size]="12" [stroke]="2.2" />
+        {{ group().split ? ('gemsov.partBtn' | t: { n: $index + 1 }) : ('gemsov.group' | t) }}
+      </button>
+    }
+  </div>
+}
+@if (group().split) {
+  <p class="warn">{{ 'gemsov.splitShort' | t }}</p>
+}
+@if (group().tooLong) {
+  <p class="warn">{{ 'gemsov.tooLong' | t }}</p>
+}

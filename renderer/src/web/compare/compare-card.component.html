@@ -1,0 +1,80 @@
+@if (pres(); as p) {
+  <h2 [class]="tone()">{{ verdict() }}</h2>
+
+  <div class="versus">
+    <div class="item">
+      <app-compare-medal class="old" [image]="oldImage()" />
+      <small>{{ 'compare.equipped' | t }}</small>
+      <span class="name" [title]="oldName()">{{ oldName() }}</span>
+    </div>
+    <app-icon class="arrow" name="arrowRight" [size]="32" [stroke]="1.5" />
+    <div class="item new" [attr.data-rarity]="rarity()">
+      <app-compare-medal [class]="tone()" [image]="newImage()" [score]="score()" [plate]="score() === null ? '' : ('compare.score' | t: { n: score() ?? 0 })" />
+      <small>{{ 'compare.new' | t }}</small>
+      <span class="name" [title]="newName()">{{ newName() }}</span>
+    </div>
+  </div>
+
+  @if (slots().length > 1) {
+    <div class="slots">
+      @for (s of slots(); track s.pob_slot) {
+        <button type="button" [class.on]="active()?.pob_slot === s.pob_slot" [attr.aria-pressed]="active()?.pob_slot === s.pob_slot" (click)="selected.set(s.pob_slot)">
+          {{ slotName(s.label) }}@if (s.is_recommended) { · {{ 'compare.bestSlot' | t }}}
+        </button>
+      }
+    </div>
+  }
+
+  <hr />
+  @for (w of warnings(); track $index) {
+    <p class="warn"><b aria-hidden="true">!</b><span>{{ w.text }}</span></p>
+  }
+  @for (r of rows(); track r.key) {
+    <ng-container [ngTemplateOutlet]="rowTpl" [ngTemplateOutletContext]="{ $implicit: r }" />
+  }
+
+  @if (resists().length) {
+    <hr />
+    <div class="res">
+      @for (r of resists(); track r.key) {
+        <div [class]="r.key" [class.low]="r.low">
+          <span>{{ r.label }}</span>
+          <b>@if (r.delta) {<i>{{ r.cur }} → </i>}{{ r.value }}</b>
+          <small [class]="r.tone">{{ r.delta || ('compare.same' | t) }}</small>
+        </div>
+      }
+    </div>
+  }
+
+  @if (expanded()) {
+    <div class="all" (mousedown)="$event.stopPropagation()">
+      @for (r of moreRows(); track r.key) {
+        <ng-container [ngTemplateOutlet]="rowTpl" [ngTemplateOutletContext]="{ $implicit: r }" />
+      }
+      @if (lines().length) {
+        <h3>{{ 'compare.group.pob' | t }}</h3>
+        @for (ln of lines(); track $index) {
+          <div class="pl" [class]="ln.tone">
+            <span>{{ ln.label }}</span>
+            <b>{{ ln.value }}</b>
+            <b>{{ ln.pct }}</b>
+          </div>
+        }
+      }
+    </div>
+  }
+
+  @if (moreCount()) {
+    <div class="foot">
+      <button type="button" [attr.aria-expanded]="expanded()" (click)="expanded.set(!expanded())">{{ (expanded() ? 'compare.less' : 'compare.more') | t: { n: moreCount() } }}</button>
+    </div>
+  }
+}
+
+<ng-template #rowTpl let-r>
+  <div class="row">
+    <span class="cur">{{ r.cur }}</span>
+    <span class="lbl">{{ r.label }}</span>
+    <span class="cand">{{ r.cand }}<small [class]="r.tone">{{ r.cur === r.cand && r.tone === 'neu' ? ('compare.same' | t) : r.delta }}</small></span>
+  </div>
+</ng-template>

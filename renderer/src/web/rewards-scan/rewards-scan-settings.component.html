@@ -1,0 +1,41 @@
+<section class="ov-block" [class.open]="isOpen()">
+  <button class="ov-head" [attr.aria-expanded]="isOpen()" (click)="open.set(!open())">
+    <app-icon class="ov-ic" name="search" [size]="18" />
+    <span class="ov-title">{{ 'rscan.set.title' | t }}</span>
+    <app-icon class="ov-chev" [name]="isOpen() ? 'chevronUp' : 'chevronDown'" [size]="16" />
+  </button>
+  @if (isOpen()) {
+    <div class="ov-body">
+      <label class="set-row">
+        <div class="set-label">
+          <span class="t">{{ 'rscan.set.show' | t }}</span>
+          <span class="d">{{ 'rscan.set.show.d' | t }}</span>
+        </div>
+        <div class="set-ctrl"><input type="checkbox" class="toggle" [checked]="c().enabled" (change)="setEnabled($event)" /></div>
+      </label>
+      <div class="sub" [class.off]="!c().enabled">
+        <div class="set-row">
+          <div class="set-label">
+            <span class="t">{{ 'rscan.set.key' | t }}</span>
+            @if (refused()) {
+              <span class="d warn" role="note">{{ 'help.hk.refused' | t }}</span>
+            }
+          </div>
+          <div class="set-ctrl"><app-hotkey-field name="rewardsScan" [label]="'rscan.set.key' | t" /></div>
+        </div>
+        <div class="set-row">
+          <div class="set-label">
+            <span class="t">{{ 'rscan.set.min' | t }}</span>
+            <span class="d">{{ 'rscan.set.min.d' | t }}</span>
+          </div>
+          <div class="set-ctrl">
+            <input type="number" min="0" step="1" [style.width.rem]="6" [value]="c().minExalted" [attr.aria-label]="'rscan.set.min' | t" (change)="setMin($event)" />
+            @if (exIcon(); as src) {
+              <img class="cur" [src]="src" [alt]="exName()" [title]="exName()" width="22" height="22" draggable="false" />
+            }
+          </div>
+        </div>
+      </div>
+    </div>
+  }
+</section>

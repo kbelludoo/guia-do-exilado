@@ -8,6 +8,7 @@ const { dlog } = require('../app/debug-log.cjs');
 const { PRELOAD } = require('../app/constants.cjs');
 const { applyZoom } = require('./zoom.cjs');
 const { gameBounds } = require('./game-place.cjs');
+const { sideBand, ultrawideMode } = require('./ultrawide.cjs');
 const overlays = require('./overlays.cjs');
 const overlayExclusive = require('./overlay-exclusive.cjs');
 
@@ -51,9 +52,12 @@ function createStashWindow() {
 function stashArea() {
   const px = gameClientRect();
   const dip = px ? gameBounds() : null;
-  if (px && dip) return { bounds: dip, clientW: px.width, clientH: px.height, game: true };
+  const mode = ultrawideMode(shared.config);
+  if (px && dip) return { bounds: dip, clientW: px.width, clientH: px.height, game: true, bandX: sideBand(px.width, px.height, mode) };
   const d = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
-  return { bounds: d.bounds, clientW: Math.round(d.bounds.width * d.scaleFactor), clientH: Math.round(d.bounds.height * d.scaleFactor), game: false };
+  const clientW = Math.round(d.bounds.width * d.scaleFactor);
+  const clientH = Math.round(d.bounds.height * d.scaleFactor);
+  return { bounds: d.bounds, clientW, clientH, game: false, bandX: sideBand(clientW, clientH, mode) };
 }
 
 async function showStash() {
@@ -76,7 +80,7 @@ async function showStash() {
   overlayExclusive.closeOthers('stash');
   const area = stashArea();
   shared.stashWin.setBounds(area.bounds);
-  overlays.send(shared.stashWin, 'stash:show', { clientW: area.clientW, clientH: area.clientH, game: area.game });
+  overlays.send(shared.stashWin, 'stash:show', { clientW: area.clientW, clientH: area.clientH, game: area.game, bandX: area.bandX });
   shared.stashWin.setIgnoreMouseEvents(true);
   stashState.hit = false;
   stashState.mouseDown = isKeyDown(0x01);

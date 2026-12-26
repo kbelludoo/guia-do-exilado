@@ -1,6 +1,6 @@
 import type { PricePlan, StatFilter } from '../interfaces';
 import { PDPS_CLASSES } from '../item-classes';
-import { avgRange, lineText, num, propRange, withRange } from '../util';
+import { avgRange, lineRoll, lineText, num, propRange, spreadRange, withRange } from '../util';
 import type { ParsedItem } from '../../../../parser/item-parser';
 
 export function propertyFilters(item: ParsedItem, range: number): StatFilter[] {
@@ -23,7 +23,7 @@ export function propertyFilters(item: ParsedItem, range: number): StatFilter[] {
   const aps = num(prop(/^Attacks per Second$/));
   if (aps) {
     const phys = avgRange(prop(/^Physical Damage$/) ?? '');
-    const ele = avgRange(prop(/^Elemental Damage$/) ?? '') || ['Fire', 'Cold', 'Lightning'].reduce((a, e) => a + avgRange(prop(new RegExp(`^${e} Damage$`)) ?? ''), 0);
+    const ele = elementalHit(prop);
     const pdps = phys * aps;
     const edps = ele * aps;
     const dps = pdps + edps;
@@ -53,43 +53,119 @@ export function propertyFilters(item: ParsedItem, range: number): StatFilter[] {
   return out;
 }
 
-function increasedFor(item: ParsedItem, kind: 'ar' | 'ev' | 'es' | 'pdps'): number {
-  const names: Record<string, string[]> = {
-    ar: ['armour', 'armour and evasion', 'armour and energy shield'],
-    ev: ['evasion rating', 'evasion', 'armour and evasion', 'evasion and energy shield'],
-    es: ['energy shield', 'armour and energy shield', 'evasion and energy shield'],
-    pdps: ['physical damage'],
-  };
-  let sum = 0;
-  for (const m of item.mods) {
-    for (const parts of m.lines) {
-      const mm = /^(\d+)% increased (.+)$/i.exec(lineText(parts).replace(/^\+/, '').trim());
-      if (mm && names[kind].includes(mm[2].toLowerCase().trim())) sum += Number(mm[1]);
-    }
-  }
-  return sum;
+type QualityProp = 'ar' | 'ev' | 'es' | 'pdps';
+type RolledProp = QualityProp | 'edps' | 'aps' | 'spirit';
+
+interface Roll {
+  v: number;
+  lo: number;
+  hi: number;
 }
 
-// base = total / (1 + (quality + % increased)); new = base * (1 + (new + % increased)).
+const ALL_DEFENCES = 'armour, evasion and energy shield';
+const INCREASED: Record<RolledProp, string[]> = {
+  ar: ['armour', 'armour and evasion', 'armour and energy shield', ALL_DEFENCES],
+  ev: ['evasion rating', 'evasion', 'armour and evasion', 'evasion and energy shield', ALL_DEFENCES],
+  es: ['energy shield', 'armour and energy shield', 'evasion and energy shield', ALL_DEFENCES],
+  pdps: ['physical damage'],
+  edps: [],
+  aps: ['attack speed'],
+  spirit: ['spirit'],
+};
+const FLAT: Record<RolledProp, RegExp | null> = {
+  ar: /^[+-]?\d+ to armour$/i,
+  ev: /^[+-]?\d+ to evasion rating$/i,
+  es: /^[+-]?\d+ to maximum energy shield$/i,
+  pdps: /^adds \d+ to \d+ physical damage$/i,
+  edps: /^adds \d+ to \d+ (fire|cold|lightning) damage$/i,
+  aps: null,
+  spirit: /^[+-]?\d+ to spirit$/i,
+};
+
+const sumRolls = (rolls: readonly Roll[]): Roll => rolls.reduce((a, r) => ({ v: a.v + r.v, lo: a.lo + r.lo, hi: a.hi + r.hi }), { v: 0, lo: 0, hi: 0 });
+
+// "Alternating every 5 seconds:" and the like are not in the number the game shows.
+const fixedLines = (item: ParsedItem) => item.mods.filter((m) => !m.lines.some((parts) => /:$/.test(lineText(parts).trim()))).flatMap((m) => m.lines);
+
+function increasedFor(item: ParsedItem, kind: RolledProp): Roll {
+  return sumRolls(
+    fixedLines(item).flatMap((parts): Roll[] => {
+      const mm = /^\+?\d+(?:\.\d+)?% (increased|reduced) (.+)$/i.exec(lineText(parts).trim());
+      if (!mm || !INCREASED[kind].includes(mm[2].toLowerCase().trim())) return [];
+      const r = lineRoll(parts);
+      return [mm[1].toLowerCase() === 'reduced' ? { v: -r.v, lo: -r.hi, hi: -r.lo } : r];
+    }),
+  );
+}
+
+const flatFor = (item: ParsedItem, kind: RolledProp): Roll =>
+  sumRolls(
+    fixedLines(item)
+      .filter((parts) => FLAT[kind]?.test(lineText(parts).trim()))
+      .map((parts) => lineRoll(parts)),
+  );
+
+// Worst and best value the item could have rolled, at this quality.
+function spreadOf(item: ParsedItem, kind: RolledProp, total: number, quality: number): Roll {
+  const oldQ = isQualityProp(kind) ? (item.quality ?? 0) : 0;
+  const newQ = isQualityProp(kind) ? quality : 0;
+  const inc = increasedFor(item, kind);
+  const flat = flatFor(item, kind);
+  const base = total / (1 + oldQ / 100) / (1 + inc.v / 100) - flat.v;
+  const at = (f: number, i: number) => (base + f) * (1 + i / 100) * (1 + newQ / 100);
+  return { v: at(flat.v, inc.v), lo: at(flat.lo, inc.lo), hi: at(flat.hi, inc.hi) };
+}
+
+const isQualityProp = (kind: string): kind is QualityProp => ['ar', 'ev', 'es', 'pdps'].includes(kind);
+const times = (a: Roll, b: Roll): Roll => ({ v: a.v * b.v, lo: a.lo * b.lo, hi: a.hi * b.hi });
+
+function propSpread(item: ParsedItem, propKey: string, quality: number): Roll | null {
+  const prop = (re: RegExp) => item.properties.find((p) => re.test(p.label))?.value ?? '';
+  const single: Record<string, RegExp> = { ar: /^Armour$/, ev: /^Evasion( Rating)?$/, es: /^Energy Shield$/, spirit: /^Spirit$/ };
+  if (single[propKey]) return spreadOf(item, propKey as RolledProp, num(prop(single[propKey])) ?? 0, quality);
+  if (!['dps', 'pdps', 'edps'].includes(propKey)) return null;
+  const aps = spreadOf(item, 'aps', num(prop(/^Attacks per Second$/)) ?? 0, 0);
+  const pdps = times(spreadOf(item, 'pdps', avgRange(prop(/^Physical Damage$/)), quality), aps);
+  const edps = times(spreadOf(item, 'edps', elementalHit(prop), 0), aps);
+  return propKey === 'pdps' ? pdps : propKey === 'edps' ? edps : sumRolls([pdps, edps]);
+}
+
+const elementalHit = (prop: (re: RegExp) => string | undefined): number =>
+  avgRange(prop(/^Elemental Damage$/) ?? '') || ['Fire', 'Cold', 'Lightning'].reduce((a, e) => a + avgRange(prop(new RegExp(`^${e} Damage$`)) ?? ''), 0);
+
+// Like EE2: a unique is searched by its defences, DPS and spirit when they can roll; fixed ones come with the name.
+export function uniqueProperties(item: ParsedItem, range: number): StatFilter[] {
+  return propertyFilters(item, range).flatMap((s) => {
+    const b = s.enabled && s.propKey && s.value !== null ? propSpread(item, s.propKey, item.quality ?? 0) : null;
+    if (!b || Math.floor(b.hi) <= Math.floor(b.lo)) return [];
+    return [{ ...s, lo: b.lo, hi: b.hi, ranged: true, ...spreadRange(s.value!, range, b) }];
+  });
+}
+
+// A unique may be left with the total DPS alone, and the physical part of it still grows.
+export const qualityCounts = (stats: readonly StatFilter[], item: ParsedItem): boolean =>
+  stats.some((s) => s.kind === 'prop' && !!s.propKey && (isQualityProp(s.propKey) || (s.propKey === 'dps' && item.properties.some((p) => p.label === 'Physical Damage'))));
+
+// Like EE2: quality multiplies the total, it is not added to the "% increased".
 export function applyQuality(plan: PricePlan, item: ParsedItem, quality: number | null, range: number): PricePlan {
   const oldQ = item.quality ?? 0;
   const newQ = quality ?? oldQ;
   const stats = plan.stats.map((s) => {
     if (s.kind !== 'prop' || !s.propKey || s.orig === undefined || !['ar', 'ev', 'es', 'pdps'].includes(s.propKey)) return s;
-    const inc = increasedFor(item, s.propKey as 'ar' | 'ev' | 'es' | 'pdps');
-    const v = s.orig * ((100 + newQ + inc) / (100 + oldQ + inc));
-    const r = withRange(v, range);
+    const v = (s.orig * (100 + newQ)) / (100 + oldQ);
+    const b = s.lo !== undefined ? propSpread(item, s.propKey, newQ) : null;
+    const r = b ? spreadRange(v, range, b) : withRange(v, range);
     const label = s.text.split(':')[0];
     const shown = s.propKey === 'pdps' ? v.toFixed(1) : String(Math.round(v));
-    return { ...s, value: v, text: `${label}: ${shown}`, min: r.min, max: r.max };
+    return { ...s, value: v, text: `${label}: ${shown}`, min: r.min, max: r.max, ...(b ? { lo: b.lo, hi: b.hi } : {}) };
   });
-  const pd = stats.find((s) => s.propKey === 'pdps');
-  const ed = stats.find((s) => s.propKey === 'edps');
   const out = stats.map((s) => {
     if (s.propKey !== 'dps' || s.orig === undefined) return s;
-    const v = (pd?.value ?? 0) + (ed?.value ?? 0);
-    const r = withRange(v, range);
-    return { ...s, value: v, text: `Total DPS: ${v.toFixed(1)}`, min: r.min, max: r.max };
+    const spread = propSpread(item, 'dps', newQ);
+    const v = spread?.v ?? s.orig;
+    const b = s.lo !== undefined ? spread : null;
+    const r = b ? spreadRange(v, range, b) : withRange(v, range);
+    return { ...s, value: v, text: `Total DPS: ${v.toFixed(1)}`, min: r.min, max: r.max, ...(b ? { lo: b.lo, hi: b.hi } : {}) };
   });
   return { ...plan, stats: out, simQuality: quality === null || newQ === oldQ ? null : newQ };
 }

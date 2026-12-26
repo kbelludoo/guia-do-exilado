@@ -33,10 +33,19 @@ export class EconomyConverterComponent {
     return { from: cur.find((r) => r.id === this.state.convFrom())?.icon ?? '', to: cur.find((r) => r.id === this.state.convTo())?.icon ?? '' };
   });
 
+  protected readonly maxAmount = EconomyState.MAX_CONV_AMOUNT;
+
+  protected setAmount(v: unknown): void {
+    const n = Number(v);
+    this.state.convAmount.set(Number.isFinite(n) ? Math.min(n, this.maxAmount) : 0);
+  }
+
   protected fixAmount(input: HTMLInputElement): void {
-    if (this.state.convAmount() >= 0) return;
-    this.state.convAmount.set(0);
-    input.value = '0';
+    const a = this.state.convAmount();
+    if (a >= 0 && a <= this.maxAmount) return;
+    const fixed = Math.min(Math.max(0, a), this.maxAmount);
+    this.state.convAmount.set(fixed);
+    input.value = String(fixed);
   }
 
   protected swapConv(): void {

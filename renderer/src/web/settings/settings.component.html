@@ -31,7 +31,7 @@
 
   <div class="body" #body>
     @if (state.searching()) {
-      @for (s of sections; track s.id) {
+      @for (s of searchSections; track s.id) {
         <section class="sr-sec" data-sr-sec>
           <button class="sr-name" data-sr-name (click)="state.go(s.id)">
             <app-icon [name]="s.icon" [size]="16" />

@@ -13,7 +13,8 @@ const found = process.env.POB2_PATH || discovery.detectCommonPobInstallation?.()
 const pobPath = typeof found === 'string' ? found : found?.path;
 if (!pobPath) {
   console.log('PoB2 não encontrado: teste dos tiers do Upgrader pulado (defina POB2_PATH).');
-  process.exit(0);
+  // 77 = skipped: npm test lists it apart instead of counting it as passed.
+  process.exit(77);
 }
 
 const bridge = fs.readFileSync(path.join(root, 'main', 'src', 'pob', 'lua', 'trader_bridge.lua'), 'utf8');

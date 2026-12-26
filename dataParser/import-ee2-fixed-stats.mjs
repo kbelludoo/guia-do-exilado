@@ -38,6 +38,14 @@ const onSite = (ids, key) =>
       .filter(([, l]) => l.length),
   );
 
+// The site shows some stats turned around ("#% reduced Flask Charges used"): what counts is the word in its text, EE2's "negate" is about its own.
+const turned = (key) => key.replace(/\bincreased\b/, 'reduced').replace(/\bmore\b/, 'less');
+const negates = (m, key, ids) => {
+  const texts = Object.values(ids).flat().map((id) => siteText.get(id).replace(/ \(local\)$/, ''));
+  if (texts.every((t) => t === key)) return {};
+  return m.negate || texts.every((t) => t === turned(key)) ? { negate: 1 } : {};
+};
+
 for (const line of fs.readFileSync(src, 'utf8').split('\n').filter(Boolean)) {
   const s = JSON.parse(line);
   if (s.resolve) {
@@ -59,7 +67,7 @@ for (const line of fs.readFileSync(src, 'utf8').split('\n').filter(Boolean)) {
         const ids = onSite(st.trade?.ids, key);
         if (!Object.keys(ids).length) continue;
         const value = !m.string.includes('#') && m.value !== undefined ? { value: m.value } : {};
-        addWording(key, { ids, ...(m.negate ? { negate: 1 } : {}), ...value, ...(test !== null ? { test } : {}) });
+        addWording(key, { ids, ...negates(m, key, ids), ...value, ...(test !== null ? { test } : {}) });
         wordings.get(key).strat = s.resolve.strat;
       }
     });
@@ -80,9 +88,11 @@ for (const line of fs.readFileSync(src, 'utf8').split('\n').filter(Boolean)) {
   if (!Object.keys(ids).length) continue;
   const texts = new Set(Object.values(ids).flat().map((id) => siteText.get(id)));
   for (const m of s.matchers ?? []) {
-    if (m.advanced || m.value !== undefined || m.string.includes('\n')) continue;
+    // A singular form has both "#" and its number ("# Charm Slot" = 1): the item line has the 1 too.
+    const singular = m.value === 1 && m.string.includes('#');
+    if (m.advanced || (m.value !== undefined && !singular) || m.string.includes('\n')) continue;
     const key = tradeKey(m.string);
-    if (!texts.has(key)) addWording(key, { ids, ...(m.negate ? { negate: 1 } : {}) });
+    if (!texts.has(key)) addWording(key, { ids, ...negates(m, key, ids) });
   }
 }
 const rows = [...map].sort(([a], [b]) => a.localeCompare(b)).map(([k, [key, v]]) => `  [${JSON.stringify(k)}, [${JSON.stringify(key)}, ${v}]],`);

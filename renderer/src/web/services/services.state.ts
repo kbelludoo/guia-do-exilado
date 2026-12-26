@@ -14,7 +14,10 @@ export interface ServicesNote {
 
 type PerKind<T> = Record<ServiceKind, T>;
 const NOTE_MS = 4000;
+// A long text stays long enough to be read.
+const NOTE_MS_PER_LETTER = 60;
 const TICK_MS = 30_000;
+const LOGOUT_AGAIN_MS = 2 * 60_000;
 const EMPTY_LISTS: PerKind<ServiceItem[] | null> = { service: null, sell: null };
 
 // One per open tab (provided by ServicesComponent): nothing keeps running after the tab closes.
@@ -36,6 +39,9 @@ export class ServicesState {
   readonly requestsError = signal('');
   // '' or the key of the action running (one at a time).
   readonly busy = signal('');
+  // False until the first answer about the sign-in: the screens say "loading", not "sign in".
+  readonly meAsked = signal(false);
+  readonly refreshing = signal(false);
   readonly note = signal<ServicesNote | null>(null);
   readonly now = signal(Date.now());
   readonly creating = signal(false);
@@ -63,16 +69,27 @@ export class ServicesState {
   async start(): Promise<void> {
     this.timer = setInterval(() => this.now.set(Date.now()), TICK_MS);
     void this.loadMe();
-    const l = await bridge.price.leagues();
+    await this.loadLeagues();
+    await this.ensure();
+  }
+
+  // Without a league nothing can be listed: the lists show an error and Refresh or Try again asks again.
+  private async loadLeagues(): Promise<void> {
+    const l = await bridge.price.leagues().catch(() => null);
     const wanted = this.cfg.config().price.league;
-    if (l.ok) {
+    if (l?.ok) {
       this.leagues.set(l.data.list.map((x) => ({ value: x.id, label: x.text })));
       this.league.set(wanted && l.data.list.some((x) => x.id === wanted) ? wanted : l.data.suggested);
-    } else {
-      this.league.set(wanted || DEMO_LEAGUE);
+    } else if (wanted) this.league.set(wanted);
+    // Browser preview only: the sample lists need a league name.
+    else if (!bridge.isElectron) this.league.set(DEMO_LEAGUE);
+    if (!this.league()) {
+      const err = this.i18n.t('svc.noLeague');
+      this.errors.set({ service: err, sell: err });
+      return;
     }
+    this.errors.set({ service: '', sell: '' });
     void this.loadRates();
-    await this.ensure();
   }
 
   stop(): void {
@@ -95,8 +112,14 @@ export class ServicesState {
   }
 
   async refresh(): Promise<void> {
-    const own = this.ownView();
-    await Promise.all([own ? null : this.loadList(this.kind(), true), this.loadMe(), this.view() === 'history' && this.loggedIn() ? this.loadRequests() : null]);
+    this.refreshing.set(true);
+    try {
+      if (!this.league()) await this.loadLeagues();
+      const skipList = this.ownView() || !this.league();
+      await Promise.all([skipList ? null : this.loadList(this.kind(), true), this.loadMe(), this.view() === 'history' && this.loggedIn() ? this.loadRequests() : null]);
+    } finally {
+      this.refreshing.set(false);
+    }
   }
 
   // Loads the list of the open screen once per league.
@@ -110,6 +133,7 @@ export class ServicesState {
   private inFlight = '';
 
   async loadList(kind: ServiceKind, force: boolean): Promise<void> {
+    if (!this.league()) await this.loadLeagues();
     const wanted = this.league();
     if (!wanted) return;
     const key = `${wanted}|${kind}`;
@@ -148,7 +172,7 @@ export class ServicesState {
   }
 
   private async loadMe(): Promise<void> {
-    const r = await bridge.services.me();
+    const r = await bridge.services.me().finally(() => this.meAsked.set(true));
     if (!r.ok) return;
     this.me.set(r.data);
     // History opened before the sign-in was known.
@@ -166,7 +190,7 @@ export class ServicesState {
   flash(key: string, text: string, bad: boolean): void {
     this.note.set({ key, text, bad });
     if (this.noteTimer) clearTimeout(this.noteTimer);
-    this.noteTimer = setTimeout(() => this.note.set(null), NOTE_MS);
+    this.noteTimer = setTimeout(() => this.note.set(null), Math.max(NOTE_MS, text.length * NOTE_MS_PER_LETTER));
   }
 
   // Runs one action at a time; the reply's error shows next to the button that asked for it.
@@ -202,12 +226,18 @@ export class ServicesState {
     });
   }
 
-  logout(): Promise<boolean> {
+  // When the server last did not confirm: another click soon after signs out here even without it.
+  private logoutFailedAt = 0;
+
+  async logout(): Promise<boolean> {
+    if (this.busy()) return false;
     // Signing out takes the user's ads down, so the lists reload too.
-    return this.run('login', () => bridge.services.logout(), (me) => {
+    const ok = await this.run('logout', () => bridge.services.logout(Date.now() - this.logoutFailedAt < LOGOUT_AGAIN_MS), (me) => {
       this.changed(me);
       this.requests.set(null);
     });
+    this.logoutFailedAt = ok ? 0 : Date.now();
+    return ok;
   }
 
   addLink(character: string, account: string, league: string): Promise<boolean> {

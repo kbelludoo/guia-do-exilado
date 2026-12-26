@@ -46,16 +46,20 @@
   align-items: center;
   gap: 8px;
   width: 100%;
-  padding: 2px 2px 4px;
+  padding: 7px 1px 6px;
   border: 0;
-  border-bottom: 1px solid #2a2118;
-  margin-bottom: 3px;
   background: none;
   color: var(--text);
   font: inherit;
+  cursor: pointer;
+}
+
+.mhead .mt {
+  color: #ecc797;
+  font-family: var(--font-title);
   font-size: 14px;
   font-weight: 600;
-  cursor: pointer;
+  letter-spacing: 0.05em;
 }
 
 .mhead .mc {
@@ -78,14 +82,16 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  flex: 0 1 auto;
   min-width: 0;
-  padding: 3px 8px;
+  height: 28px;
+  padding: 0 8px;
   border: 1px solid #3a3027;
   border-radius: 6px;
-  background: #1b150f;
+  background: rgba(0, 0, 0, 0.24);
   color: var(--text);
   font: inherit;
-  font-size: 15px;
+  font-size: 14px;
   white-space: nowrap;
   cursor: pointer;
 }
@@ -94,11 +100,7 @@
   cursor: default;
 }
 
-// Two cells wide with its "Category:"/"Base:" word always shown, so it is clear what the search covers.
-.fc {
-  grid-column: span 2;
-}
-
+// Its "Category:"/"Base:" word always shows, so it is clear what the search covers.
 .fc .fl {
   flex: none;
 }
@@ -107,13 +109,6 @@
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
-}
-
-// Unique name in the unique color, like the item title.
-.fc .fv.uname {
-  color: #ff9a3c;
-  font-family: var(--font-title);
-  font-size: var(--fs-md);
 }
 
 .fl {
@@ -132,12 +127,12 @@
   display: grid;
   place-items: center;
   flex: none;
-  min-width: 30px;
+  min-width: 26px;
   height: 28px;
-  padding: 0 4px;
+  padding: 0 2px;
   border: 1px solid #3a3027;
   border-radius: 6px;
-  background: #1b150f;
+  background: rgba(0, 0, 0, 0.24);
   color: var(--text-2);
   font: inherit;
   font-size: 11px;
@@ -145,8 +140,8 @@
 }
 
 .fi img {
-  width: 20px;
-  height: 20px;
+  width: 18px;
+  height: 18px;
   object-fit: contain;
 }
 
@@ -162,7 +157,7 @@
 
 .fi.s-no {
   border-color: #8a3a32;
-  background: #2a1210;
+  background: rgba(70, 18, 14, 0.55);
 }
 
 .fi.s-no img {
@@ -174,8 +169,8 @@
 .fi.s-no::after {
   content: '';
   position: absolute;
-  left: 7px;
-  right: 7px;
+  left: 5px;
+  right: 5px;
   top: calc(50% - 1px);
   height: 2.5px;
   border-radius: 2px;
@@ -188,33 +183,40 @@
 }
 
 .fgrid {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 4px;
-  padding: 2px 0 6px;
-  border-bottom: 1px solid #2a2118;
-  margin-bottom: 4px;
+  display: flex;
+  --num-w: 32px;
+  flex: none;
+  flex-wrap: wrap;
+  gap: 5px;
+  padding: 0 0 8px;
+  background: linear-gradient(90deg, rgba(201, 138, 82, 0.5), transparent) bottom / 100% 1px no-repeat;
 }
 
+// Chips share the line and grow with their own text, so no name is cut; a lone chip stays small.
 .fr {
   display: flex;
+  flex: 1 1 0;
   align-items: center;
   justify-content: space-between;
   gap: 4px;
-  min-width: 0;
-  min-height: 28px;
+  min-width: max-content;
+  max-width: calc(50% - 3px);
+  min-height: 27px;
   padding: 1px 3px 1px 7px;
   border: 1px solid #2f261e;
   border-radius: 6px;
-  background: #16110d;
+  background: rgba(0, 0, 0, 0.24);
 }
 
-// On chips get the same copper edge as the enabled mods; off chips fade out.
+.fr:only-child {
+  max-width: 34%;
+}
+
+// On chips get the same copper as the enabled mods; off chips fade out.
 .fr:not(.off):not(.fb),
 .fb.on {
-  border-color: #d6803a;
-  background: #2a1c12;
-  box-shadow: inset 3px 0 0 #d6803a;
+  border-color: rgba(201, 138, 82, 0.5);
+  background: rgba(201, 138, 82, 0.17);
 }
 
 .fr:not(.off):not(.fb) .fl,
@@ -233,14 +235,13 @@
 }
 
 .fr .fl {
-  overflow: hidden;
-  text-overflow: ellipsis;
+  font-size: 12.5px;
 }
 
 .fn {
   display: inline-flex;
   flex: none;
-  gap: 3px;
+  gap: 2px;
 }
 
 .fb {
@@ -255,7 +256,7 @@
 }
 
 .flags {
-  grid-column: -2 / -1;
+  margin-left: auto;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -264,16 +265,16 @@
   min-width: 0;
 }
 
-// Rarity chip next to the category, in the game's rarity colours; one cell wide.
+// Rarity chip next to the category, in the game's rarity colours.
 .fc.rar {
-  grid-column: span 1;
+  flex: none;
+  min-width: 74px;
   justify-content: center;
   overflow: hidden;
   text-overflow: ellipsis;
   font-family: var(--font-title);
-  font-size: var(--fs-sm);
+  font-size: 13px;
   cursor: pointer;
-  border-width: 1px;
 }
 
 .fc.rar.static {
@@ -302,5 +303,6 @@
 
 .fc.rar.r-nonunique,
 .fc.rar.r-any {
-  color: var(--muted);
+  font-size: 12px;
+  color: var(--text-2);
 }

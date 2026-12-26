@@ -1,4 +1,4 @@
-<div class="card" [class.enter]="entering()">
+<div [class]="'card t-' + (state.head()?.tone ?? 'none')" [class.enter]="entering()">
   <app-price-topbar />
 
   <div class="body">
@@ -6,12 +6,23 @@
       <p class="note">{{ 'price.loading' | t }}</p>
     }
     @if (state.problem(); as pr) {
-      <p class="note bad">{{ pr }}</p>
+      @if (state.canRetry()) {
+        <div class="err-box" role="alert">
+          <p class="note bad">{{ pr }}</p>
+          <div class="err-acts">
+            <button class="err-b" (click)="state.retry()">{{ 'price.tryAgain' | t }}</button>
+            <button class="err-b buy" (click)="state.openTrade()"><app-icon name="cart" [size]="15" /> {{ 'price.openOnSite' | t }}</button>
+            @if (state.needsCheck()) {
+              <button class="err-b" (click)="state.openCheck()" [title]="'price.verifyHint' | t">{{ 'price.verify' | t }}</button>
+            }
+          </div>
+        </div>
+      } @else {
+        <p class="note bad">{{ pr }}</p>
+      }
     }
 
     @if (state.plan(); as p) {
-      <app-item-title />
-
       @if (aiEval(); as ai) {
         <div class="ai-strip" [attr.data-verdict]="ai.veredito">
           <span class="ai-badge">{{ ai.veredito.replace('_', ' ') }}</span>
@@ -22,9 +33,12 @@
           }
         </div>
       }
-
       @if (p.mode === 'bulk' && p.bulk) {
         <app-exchange-header />
+      }
+
+      @if (p.mode === 'unsupported') {
+        <app-item-title />
       }
 
       @if (p.mode === 'search') {
@@ -46,7 +60,7 @@
           <div class="err-acts">
             <button class="err-b" (click)="state.search(true)">{{ 'price.tryAgain' | t }}</button>
             @if (svc.tradeUrl()) {
-              <button class="err-b" (click)="state.openTrade()">{{ 'price.openOnSite' | t }} ↗</button>
+              <button class="err-b buy" (click)="state.openTrade()"><app-icon name="cart" [size]="15" /> {{ 'price.openOnSite' | t }}</button>
             }
             @if (svc.errorCode() === 'blocked') {
               <button class="err-b" (click)="state.openCheck()" [title]="'price.verifyHint' | t">{{ 'price.verify' | t }}</button>

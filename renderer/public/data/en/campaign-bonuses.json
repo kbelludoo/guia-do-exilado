@@ -81,9 +81,9 @@
   "how": "Pass the three trials and pay your respects to Navali in the Silent Hall. You also receive a Greater Mind Rune."
  },
  {
-  "title": "3 permanent tattoos",
+  "title": "3 tattoos on the tree",
   "how": "Complete the three trials. In each one, take the Blank Tattoo to the Totem of Hinekora, choose a bonus and use the tattoo.",
-  "warn": "All three choices are permanent.",
+  "warn": "The tattoo goes on a passive tree point. You can change it later by refunding that point (costs Gold).",
   "options": [
    "Tawhoa: +5 Dexterity or +5% Lightning Resistance",
    "Tasalio: +5 Intelligence or +5% Cold Resistance",

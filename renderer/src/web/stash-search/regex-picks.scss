@@ -1,0 +1,326 @@
+@use 'rx-scroll' as rx;
+
+// Lists shared by the Create screens and the vendor's child components: rows with a picture (left) and modifiers (middle).
+.zone-h {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 6px;
+  padding: 0 6px;
+  font: 600 var(--fs-xs) / 1.2 var(--font-title);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: #a77a4c;
+}
+
+.rows {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.row {
+  --pic: 1.8rem;
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+  height: 2rem;
+  padding: 0 9px 0 6px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: none;
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.15s, color 0.15s, background 0.15s;
+  .nm {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .ok {
+    flex: none;
+    color: var(--ember);
+  }
+  &:hover {
+    background: rgba(255, 255, 255, 0.035);
+    color: var(--text);
+  }
+  &.on {
+    border-color: var(--copper-dim);
+    background: linear-gradient(180deg, rgba(201, 138, 82, 0.2), rgba(201, 138, 82, 0.08));
+    color: #fff3e2;
+  }
+}
+
+@container rx-create (max-width: 950px) {
+  .rows {
+    flex-flow: row wrap;
+    gap: 4px;
+  }
+  .row {
+    border-color: var(--line);
+  }
+}
+
+.mid-h {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--line);
+}
+.search {
+  flex: 1 1 12rem;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 2.3rem;
+  padding: 0 13px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #171513;
+  color: var(--muted);
+  &:focus-within {
+    border-color: var(--copper);
+  }
+  input {
+    flex: 1;
+    min-width: 0;
+    border: 0;
+    padding: 0;
+    background: none;
+    box-shadow: none;
+    color: var(--text);
+  }
+}
+
+.seg2 {
+  display: flex;
+  flex: none;
+  gap: 3px;
+  padding: 3px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: #171513;
+  button {
+    border: 0;
+    background: none;
+    padding: 5px 11px;
+    border-radius: 6px;
+    color: var(--muted);
+    font-weight: 600;
+    font-size: var(--fs-xs);
+    white-space: nowrap;
+    cursor: pointer;
+    &:hover {
+      color: var(--text);
+    }
+    &.on {
+      background: rgba(201, 138, 82, 0.2);
+      color: #fff0dd;
+    }
+  }
+}
+
+.legend {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  min-height: 2.6rem;
+  box-sizing: border-box;
+  padding: 4px 12px 4px 16px;
+  color: var(--muted);
+  font-size: var(--fs-xs);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.04);
+  .seg2 {
+    margin-left: auto;
+  }
+  b {
+    font-weight: 700;
+  }
+  .w {
+    color: var(--ok);
+  }
+  .x {
+    color: var(--danger);
+  }
+}
+
+.mods {
+  flex: 1;
+  min-height: 0;
+  padding: 12px 8px 8px;
+  @include rx.column;
+  &:hover,
+  &:focus-within {
+    @include rx.thumb-visible;
+  }
+}
+
+// As many columns as fit; a wider window shows more instead of stretching.
+.cols {
+  columns: 15rem;
+  column-gap: 16px;
+}
+.block {
+  break-inside: avoid;
+  padding-bottom: 14px;
+  &:only-child {
+    break-inside: auto;
+  }
+}
+
+.grp {
+  margin: 0 8px 4px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font: 600 var(--fs-xs) / 1.2 var(--font-title);
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--copper-2);
+  app-icon {
+    flex: none;
+  }
+  .nm {
+    margin: 0;
+    font: inherit;
+    letter-spacing: inherit;
+    color: inherit;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+.grp-all {
+  flex: none;
+  margin-left: auto;
+  border: 0;
+  background: none;
+  padding: 2px 4px;
+  color: var(--muted);
+  font: 600 var(--fs-xs) var(--font-body);
+  letter-spacing: 0;
+  text-transform: none;
+  white-space: nowrap;
+  cursor: pointer;
+  &:hover {
+    color: var(--copper-2);
+  }
+}
+
+.mod {
+  break-inside: avoid;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  height: 1.85rem;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+  text-align: left;
+  cursor: pointer;
+  user-select: none;
+  transition: background 0.12s;
+  &:hover {
+    background: rgba(255, 255, 255, 0.035);
+  }
+  &:focus-visible {
+    outline: 2px solid var(--copper);
+    outline-offset: -2px;
+  }
+  .tog {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 1.25rem;
+    height: 1.25rem;
+    border: 1px solid var(--line-2);
+    border-radius: 6px;
+    background: #1a1714;
+    color: transparent;
+    font-size: var(--fs-xs);
+    font-weight: 800;
+    line-height: 1;
+    transition: background 0.12s, border-color 0.12s;
+  }
+  .txt {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    .num {
+      color: var(--copper-2);
+      font-weight: 700;
+    }
+  }
+  // Suggested for the chosen equipment.
+  &.hot .tog {
+    border-color: #8a6a3e;
+  }
+  &.other:not(.want):not(.avoid) .txt {
+    color: var(--muted);
+  }
+  &.want {
+    .tog {
+      border-color: rgba(127, 209, 139, 0.6);
+      background: rgba(127, 209, 139, 0.16);
+      color: var(--ok);
+    }
+    .txt {
+      color: var(--title);
+    }
+  }
+  &.avoid {
+    .tog {
+      border-color: rgba(236, 106, 90, 0.6);
+      background: rgba(236, 106, 90, 0.14);
+      color: var(--danger);
+    }
+    .txt {
+      color: #e9b2a9;
+      text-decoration: line-through;
+      text-decoration-color: rgba(236, 106, 90, 0.5);
+    }
+  }
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.chip {
+  height: 1.8rem;
+  padding: 0 11px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: #1e1a17;
+  color: var(--text-2);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  cursor: pointer;
+  &:hover {
+    border-color: var(--line-2);
+    color: var(--text);
+  }
+  &.on {
+    border-color: var(--copper-dim);
+    background: rgba(201, 138, 82, 0.18);
+    color: #fff3e2;
+  }
+}

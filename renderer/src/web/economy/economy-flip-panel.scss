@@ -1,0 +1,114 @@
+:host {
+  padding: var(--space-md) var(--space-lg);
+  border: 1px solid var(--glass-line);
+  border-radius: 14px;
+  background: linear-gradient(180deg, rgba(36, 32, 28, 0.6), rgba(22, 19, 16, 0.6));
+  font-size: var(--fs-sm);
+}
+
+header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  img {
+    flex: none;
+    width: 44px;
+    height: 44px;
+    object-fit: contain;
+  }
+  b {
+    display: block;
+    color: var(--title);
+    font-size: var(--fs-lg);
+    line-height: 1.2;
+  }
+  small {
+    color: var(--muted);
+    font-size: var(--fs-xs);
+  }
+}
+
+h4 {
+  margin: 0;
+  font-family: var(--font-title);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  color: var(--copper-2);
+}
+
+.deal {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 11px 12px;
+  border: 1px solid var(--glass-line);
+  border-radius: 11px;
+  background: #130f0b;
+  text-align: center;
+  span {
+    display: block;
+    color: var(--muted);
+    font-size: var(--fs-xs);
+  }
+  b {
+    font-size: var(--fs-md);
+  }
+  b:not(.up) {
+    color: var(--title);
+  }
+  i {
+    color: var(--copper-2);
+    font-style: normal;
+  }
+}
+
+.facts,
+.loop {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 10px;
+  color: var(--text-2);
+}
+
+.loop {
+  flex-wrap: nowrap;
+  font-size: var(--fs-xs);
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+}
+
+ol {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: step;
+}
+
+li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 12px;
+  border: 1px solid var(--glass-line);
+  border-radius: 11px;
+  background: #130f0b;
+  color: var(--text);
+  counter-increment: step;
+  &::before {
+    content: counter(step);
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 22px;
+    height: 22px;
+    border: 1px solid var(--copper-dim);
+    border-radius: 50%;
+    color: var(--copper-2);
+    font-size: var(--fs-xs);
+  }
+}

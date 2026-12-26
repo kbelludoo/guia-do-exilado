@@ -1,71 +1,115 @@
-import { ChangeDetectionStrategy, Component, ElementRef, afterRenderEffect, inject, input, signal } from '@angular/core';
+import { NgTemplateOutlet } from '@angular/common';
+import { ChangeDetectionStrategy, Component, ElementRef, afterRenderEffect, computed, effect, inject, input, signal, untracked, viewChild } from '@angular/core';
 import type { LootfilterTier } from '../background/bridge';
 import { I18n, TPipe } from '../i18n/i18n';
+import { BusyDirective } from '../ui/busy.directive';
 import { IconComponent } from '../ui/icon.component';
 import { FilterGroup } from './lootfilter-groups';
-import { GAME_COLORS, MINIMAP_SHAPES, classIcon, lookOf, sizeClass, tierId, tierName } from './lootfilter-text';
+import { SHAPE_PATHS } from './lootfilter-look';
 import { LootfilterLookComponent } from './lootfilter-look.component';
+import { LootfilterMoveComponent, MoveItem } from './lootfilter-move.component';
 import { LootfilterOverridesComponent } from './lootfilter-overrides.component';
+import { LootfilterSoundComponent } from './lootfilter-sound.component';
+import { GAME_COLORS, classIcon, lookOf, sizeClass, tierId } from './lootfilter-text';
 import { LootfilterState } from './lootfilter.state';
 
 const PEEK = 4;
-// px; keeps the right-click menu inside the window.
-const MENU_WIDTH = 240;
-const MENU_ROW = 30;
-const MENU_EXTRA = 90;
-const EDGE = 8;
 
-interface ItemMenu {
-  base: string;
-  tier: LootfilterTier;
-  x: number;
-  y: number;
+type TierTab = 'items' | 'look' | 'sound';
+type Place = 'shown' | 'hidden' | 'off';
+
+interface Section {
+  id: string;
+  label: string;
+  shown: LootfilterTier[];
+  hidden: LootfilterTier[];
+  off: LootfilterTier[];
 }
+
+const placeOf = (t: LootfilterTier): Place => (!t.enabled ? 'off' : t.visibility === 'Hide' ? 'hidden' : 'shown');
 
 @Component({
   selector: 'app-lootfilter-tiers',
-  imports: [TPipe, IconComponent, LootfilterLookComponent, LootfilterOverridesComponent],
+  imports: [NgTemplateOutlet, BusyDirective, TPipe, IconComponent, LootfilterLookComponent, LootfilterMoveComponent, LootfilterOverridesComponent, LootfilterSoundComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './lootfilter-tiers.component.html',
   styleUrls: ['./shared.scss', './lootfilter-tiers.component.scss'],
   // A drag cancelled anywhere (or whose card was redrawn) always ends.
-  host: { '(document:keydown.escape)': 'closeMenu()', '(document:dragend)': 'dragEnd()' },
+  host: { '(document:dragend)': 'dragEnd()' },
 })
 export class LootfilterTiersComponent {
   private i18n = inject(I18n);
   private host = inject<ElementRef<HTMLElement>>(ElementRef);
   protected readonly state = inject(LootfilterState);
-  private menuOpener: HTMLElement | null = null;
   readonly group = input.required<FilterGroup>();
 
   protected readonly opened = signal<ReadonlySet<string>>(new Set());
+  private readonly tab = signal<Readonly<Record<string, TierTab>>>({});
+  private readonly unfolded = signal<ReadonlySet<string>>(new Set());
   protected readonly over = signal('');
-  protected readonly menu = signal<ItemMenu | null>(null);
-  protected readonly adding = signal<Readonly<Record<string, string>>>({});
+  protected readonly menu = signal<MoveItem | null>(null);
+  protected readonly addingTo = signal('');
+  protected readonly addText = signal('');
+  private readonly adder = viewChild<ElementRef<HTMLInputElement>>('adder');
 
   protected readonly tierId = tierId;
-  protected readonly tierName = tierName;
   protected readonly look = (t: LootfilterTier) => lookOf(t.style);
   protected readonly size = (t: LootfilterTier) => sizeClass(t.style);
   protected readonly gameColor = (name: string | undefined) => (name && GAME_COLORS[name]) || 'var(--text-2)';
-  protected readonly shape = (name: string | undefined) => (name && MINIMAP_SHAPES[name]) || '●';
+  protected readonly shape = (name: string | undefined) => (name && SHAPE_PATHS[name]) || SHAPE_PATHS['Circle'];
   protected readonly fallbackIcon = (t: LootfilterTier) => classIcon(t.classes);
   protected readonly peek = (t: LootfilterTier) => t.bases.slice(0, PEEK);
   protected readonly more = (t: LootfilterTier) => Math.max(0, t.bases.length - PEEK);
 
+  // Placed once per opening of the list: a tier just hidden stays under the mouse instead of jumping away.
+  private readonly opening = computed(() => [this.state.status()?.active?.file, this.group().id, this.state.show()].join('|'));
+  private readonly places = computed<ReadonlyMap<string, Place>>(() => {
+    this.opening();
+    return untracked(() => new Map(this.group().tiers.map((t) => [tierId(t), placeOf(t)])));
+  });
+
+  protected readonly sections = computed<Section[]>(() => {
+    const show = this.state.show();
+    const places = this.places();
+    const subs = this.group().subs;
+    return subs
+      .map((s) => {
+        const at = (p: Place) => s.tiers.filter((t) => (places.get(tierId(t)) ?? placeOf(t)) === p);
+        return {
+          id: s.id,
+          label: subs.length < 2 ? '' : s.label ? this.i18n.t(s.label) : (s.text ?? ''),
+          shown: show === 'hidden' ? [] : at('shown'),
+          hidden: show === 'shown' ? [] : at('hidden'),
+          off: show === 'all' ? at('off') : [],
+        };
+      })
+      .filter((s) => s.shown.length + s.hidden.length + s.off.length > 0);
+  });
+
   constructor() {
     afterRenderEffect(() => {
       const id = this.state.reveal();
-      if (!id || !this.group().tiers.some((t) => tierId(t) === id)) return;
+      const tier = id ? this.group().tiers.find((t) => tierId(t) === id) : undefined;
+      if (!tier) return;
       this.state.reveal.set('');
       this.opened.update((open) => new Set([...open, id]));
+      if (this.places().get(id) === 'off') this.unfolded.update((open) => new Set([...open, ...this.group().subs.filter((s) => s.tiers.includes(tier)).map((s) => this.foldId(s.id))]));
       // After the tier is drawn open.
-      setTimeout(() => this.host.nativeElement.querySelector(`[data-tier="${CSS.escape(id)}"]`)?.scrollIntoView({ block: 'start' }));
+      setTimeout(() => {
+        const row = this.host.nativeElement.querySelector(`[data-tier="${CSS.escape(id)}"]`);
+        row?.scrollIntoView({ block: 'start' });
+        row?.querySelector<HTMLElement>('.title')?.focus({ preventScroll: true });
+      });
     });
+    effect(() => {
+      this.opening();
+      this.addingTo.set('');
+    });
+    effect(() => this.adder()?.nativeElement.focus());
   }
 
   protected listId(t: LootfilterTier): string {
-    return 'lf-add-' + this.group().tiers.indexOf(t);
+    return 'lf-add-' + t.order;
   }
 
   protected picture(base: string): string {
@@ -77,10 +121,41 @@ export class LootfilterTiersComponent {
   }
 
   protected toggle(t: LootfilterTier): void {
-    const next = new Set(this.opened());
-    if (next.has(tierId(t))) next.delete(tierId(t));
-    else next.add(tierId(t));
-    this.opened.set(next);
+    this.opened.update((open) => this.flip(open, tierId(t)));
+  }
+
+  protected offOpen(sub: string): boolean {
+    return this.unfolded().has(this.foldId(sub));
+  }
+
+  protected toggleOff(sub: string): void {
+    this.unfolded.update((open) => this.flip(open, this.foldId(sub)));
+  }
+
+  // Several categories have a sub list with the same id.
+  private foldId(sub: string): string {
+    return this.group().id + '|' + sub;
+  }
+
+  private flip(set: ReadonlySet<string>, id: string): ReadonlySet<string> {
+    const next = new Set(set);
+    if (!next.delete(id)) next.add(id);
+    return next;
+  }
+
+  protected tabsOf(t: LootfilterTier): TierTab[] {
+    const canLook = t.editable && t.enabled;
+    return [...(t.bases.length ? ['items' as const] : []), ...(canLook ? ['look' as const, 'sound' as const] : [])];
+  }
+
+  protected tabOf(t: LootfilterTier): TierTab | undefined {
+    const tabs = this.tabsOf(t);
+    const chosen = this.tab()[tierId(t)];
+    return chosen && tabs.includes(chosen) ? chosen : tabs[0];
+  }
+
+  protected setTab(t: LootfilterTier, tab: TierTab): void {
+    this.tab.update((all) => ({ ...all, [tierId(t)]: tab }));
   }
 
   protected visibility(t: LootfilterTier, show: boolean): void {
@@ -91,7 +166,7 @@ export class LootfilterTiersComponent {
   protected dragStart(event: DragEvent, t: LootfilterTier, base: string): void {
     event.dataTransfer?.setData('text/plain', base);
     if (event.dataTransfer) event.dataTransfer.effectAllowed = 'move';
-    this.closeMenu();
+    this.menu.set(null);
     this.state.dragging.set({ base, from: t });
   }
 
@@ -122,62 +197,35 @@ export class LootfilterTiersComponent {
 
   protected refuses(t: LootfilterTier): boolean {
     const d = this.state.dragging();
-    return !!d && !this.state.canDrop(t);
+    return !!d && tierId(d.from) !== tierId(t) && !this.state.canDrop(t);
   }
 
-  // Enter on the × inside the card is left to the × (it removes the item).
-  protected openMenu(event: Event, t: LootfilterTier, base: string): void {
-    const card = event.currentTarget as HTMLElement;
-    const mouse = event instanceof MouseEvent && event.clientX > 0;
-    if (!mouse && event.target !== card) return;
+  protected openMenu(event: Event, tier: LootfilterTier, base: string): void {
     event.preventDefault();
-    if (!t.editable) return;
-    const rect = card.getBoundingClientRect();
-    const height = Math.min(window.innerHeight * 0.6, (this.state.moveTargets(t).length + 1) * MENU_ROW + MENU_EXTRA);
-    const x = Math.max(EDGE, Math.min(mouse ? event.clientX : rect.left, window.innerWidth - MENU_WIDTH - EDGE));
-    const y = Math.max(EDGE, Math.min(mouse ? event.clientY : rect.bottom, window.innerHeight - height - EDGE));
-    this.menuOpener = mouse ? null : card;
-    this.menu.set({ base, tier: t, x, y });
-    // From the keyboard the first choice gets the focus after the menu is drawn.
-    if (!mouse) setTimeout(() => this.host.nativeElement.querySelector<HTMLElement>('.menu button')?.focus());
+    if (!tier.editable) return;
+    const card = event.currentTarget as HTMLElement;
+    this.menu.set({ base, tier, opener: card.querySelector<HTMLElement>('.item') ?? card });
   }
 
-  closeMenu(): void {
-    if (!this.menu()) return;
-    this.menu.set(null);
-    this.menuOpener?.focus();
-    this.menuOpener = null;
+  protected startAdding(t: LootfilterTier): void {
+    this.addText.set('');
+    this.addingTo.set(tierId(t));
   }
 
-  protected moveTo(m: ItemMenu, target: LootfilterTier): void {
-    this.closeMenu();
-    void this.state.moveBase(m.tier, m.base, tierId(target));
-  }
-
-  protected removeFromMenu(m: ItemMenu): void {
-    this.closeMenu();
-    void this.state.removeBase(m.tier, m.base);
-  }
-
-  protected targetLabel(t: LootfilterTier): string {
-    return t.visibility === 'Hide' ? `${tierName(t.type, t.tier)} ${this.i18n.t('lf.hidesTag')}` : tierName(t.type, t.tier);
-  }
-
-  protected addText(t: LootfilterTier): string {
-    return this.adding()[tierId(t)] ?? '';
-  }
-
-  protected setAdd(t: LootfilterTier, value: string): void {
-    this.adding.set({ ...this.adding(), [tierId(t)]: value });
+  protected stopAdding(event: Event): void {
+    event.stopPropagation();
+    const row = (event.target as HTMLElement).closest('.tier');
+    this.addingTo.set('');
+    setTimeout(() => row?.querySelector<HTMLElement>('.more-item')?.focus());
   }
 
   protected canAdd(t: LootfilterTier): boolean {
-    const base = this.state.knownBase(t.type, this.addText(t));
+    const base = this.state.knownBase(t, this.addText());
     return !!base && !t.bases.includes(base);
   }
 
   protected add(t: LootfilterTier): void {
     if (!this.canAdd(t)) return;
-    void this.state.addBase(t, this.addText(t)).then((ok) => ok && this.setAdd(t, ''));
+    void this.state.addBase(t, this.addText()).then((ok) => ok && this.addText.set(''));
   }
 }

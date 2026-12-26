@@ -1,0 +1,311 @@
+@use '../ui/medal' as medal;
+@use '../ui/overlay-panel' as panel;
+@use '../ui/price-tag' as price;
+
+// Covers the game window; everything is placed in fractions of it.
+:host {
+  position: fixed;
+  inset: 0;
+}
+
+.rs {
+  // One pixel of a 1080p game: what is glued to the game's own windows grows with them.
+  --u: calc(100vh / 1080);
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  color: #e9dfd0;
+  font: 500 15.5px/20px var(--font-body);
+}
+
+// Ritual: under each reward that was recognised.
+.tag {
+  @include price.tag;
+  position: absolute;
+  transform: translate(-50%, -50%);
+  font-size: calc(15 * var(--u));
+  &.long {
+    font-size: calc(12.8 * var(--u));
+  }
+  &.best {
+    @include price.best;
+  }
+  em {
+    margin: 0 0.4em 0 0.45em;
+    font: 700 0.72em var(--font-title);
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+  }
+}
+
+// Remnant: outside the book, beside each line of its list.
+.tag.big {
+  height: 1.61em;
+  padding: 0 0.35em 0 0.55em;
+  transform: translate(0, -50%);
+  font-size: calc(18 * var(--u));
+  img {
+    width: 1.28em;
+    height: 1.28em;
+  }
+}
+
+// Well of Souls: left is the middle of its window; the flags hang on both edges.
+.flag {
+  position: absolute;
+  transform: translate(calc(-100% - 182 * var(--u)), -50%);
+  filter: drop-shadow(0 0 1px #000) drop-shadow(0 0 1px #000) drop-shadow(0 2px 4px rgba(0, 0, 0, 0.8));
+  > div {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    box-sizing: border-box;
+    min-width: calc(104 * var(--u));
+    height: calc(58 * var(--u));
+    padding: 0 calc(18 * var(--u)) 0 calc(13 * var(--u));
+    clip-path: polygon(0 0, calc(100% - 17 * var(--u)) 0, 100% 50%, calc(100% - 17 * var(--u)) 100%, 0 100%);
+    background: linear-gradient(#f0dfbf, #d3b98f);
+    color: #1f1307;
+    white-space: nowrap;
+  }
+  b {
+    font: 700 calc(23 * var(--u)) / 1.09 var(--font-title);
+  }
+  small {
+    color: #5b4326;
+    font: 600 calc(14.5 * var(--u)) / 1.17 var(--font-body);
+    font-variant-numeric: tabular-nums;
+  }
+  &.best {
+    z-index: 2;
+    filter: drop-shadow(0 0 1px #000) drop-shadow(0 0 1px #000) drop-shadow(0 0 5px rgba(255, 150, 65, 0.55));
+    > div {
+      background: linear-gradient(#f7ab62, #d9772c);
+      color: #1d0d02;
+    }
+    small {
+      color: #4a2407;
+    }
+  }
+  &.end {
+    transform: translate(calc(201 * var(--u)), -50%);
+    > div {
+      min-width: calc(100 * var(--u));
+      height: calc(34 * var(--u));
+      padding: 0 calc(11 * var(--u)) 0 calc(19 * var(--u));
+      clip-path: polygon(100% 0, calc(14 * var(--u)) 0, 0 50%, calc(14 * var(--u)) 100%, 100% 100%);
+    }
+    b {
+      font-size: calc(14.5 * var(--u));
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+    }
+  }
+}
+
+.line {
+  position: absolute;
+  box-sizing: border-box;
+  width: calc(512 * var(--u));
+  height: calc(80 * var(--u));
+  border: 1.5px solid #d79a60;
+  border-radius: 8px;
+  box-shadow:
+    0 0 0 1px #000,
+    0 0 8px rgba(255, 150, 65, 0.22);
+  transform: translate(-50%, -50%);
+}
+
+// Beside the Ritual window (ritualCardBox).
+.side {
+  position: absolute;
+  left: 51.5%;
+  top: 25%;
+  box-sizing: border-box;
+  min-width: 292px;
+  padding-left: 40px;
+}
+
+.panel {
+  @include panel.panel;
+  padding: 11px 13px 10px;
+  background: radial-gradient(230px 180px at 0 60px, rgba(201, 120, 55, 0.17), transparent), #1a1613;
+}
+
+.top {
+  min-height: 104px;
+  padding-left: 52px;
+}
+.kicker {
+  @include panel.kicker;
+}
+.title {
+  @include panel.title;
+  // A long name takes a second line beside the medal.
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  white-space: normal;
+}
+
+.medal {
+  --medal: 88px;
+  @include medal.solid;
+  position: absolute;
+  top: 12px;
+  left: 0;
+}
+.art {
+  @include medal.solid-art;
+  img {
+    @include medal.item-picture(58px, 58px);
+  }
+}
+.plate {
+  @include medal.solid-plate;
+  @include price.light;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 9px;
+  font-weight: 700;
+  img {
+    width: 17px;
+    height: 17px;
+    filter: drop-shadow(0 0 1px #000);
+  }
+}
+
+ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 30px;
+  & + & {
+    border-top: 1px solid rgba(255, 235, 210, 0.05);
+  }
+  .ic {
+    flex: none;
+    width: 23px;
+    height: 23px;
+    object-fit: contain;
+  }
+  &.hot .nm {
+    color: #ffcf9a;
+    font-weight: 600;
+  }
+}
+.nm {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.num {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: #fff1de;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  img {
+    width: 18px;
+    height: 18px;
+  }
+}
+
+.msg {
+  margin: 0;
+}
+.note,
+.muted {
+  color: #a99c8a;
+  font-size: 15px;
+  line-height: 19px;
+}
+.note {
+  margin: 8px 0 0;
+  font-size: 14px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(201, 138, 82, 0.25);
+}
+
+// One key press: the step being read now, or why it did not work.
+.prog {
+  position: absolute;
+  top: 2.5%;
+  left: 50%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 38px;
+  padding: 0 18px 0 14px;
+  border: 1px solid #7d5a39;
+  border-radius: 20px;
+  background: #1a1613;
+  transform: translateX(-50%);
+  white-space: nowrap;
+  &.bad {
+    border-color: #b8452f;
+  }
+  .x {
+    color: #ff8a78;
+    font-weight: 700;
+  }
+  .busy {
+    color: #a99c8a;
+    font-size: 14px;
+  }
+}
+
+.spin {
+  width: 14px;
+  height: 14px;
+  border: 2px solid #4a3626;
+  border-top-color: #d08a4e;
+  border-radius: 50%;
+  animation: rs-spin 0.8s linear infinite;
+}
+
+@keyframes rs-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .spin {
+    animation-duration: 2.4s;
+  }
+}
+
+.steps {
+  display: flex;
+  gap: 10px;
+  color: #a99c8a;
+  .on {
+    color: #fff1de;
+    font-weight: 600;
+  }
+  .done {
+    color: #86d27f;
+  }
+}
+
+.hint {
+  position: absolute;
+  left: 14px;
+  bottom: 12px;
+  padding: 3px 11px;
+  border-radius: 14px;
+  background: rgba(18, 14, 11, 0.8);
+  color: #cfc3b1;
+  font-size: 14px;
+}

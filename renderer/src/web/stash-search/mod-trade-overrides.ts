@@ -10,12 +10,27 @@ export interface OverrideStat {
   types?: string[];
 }
 
-const OVERSEER = ['Overseer Tablet'];
+// Each tablet type's implicit ("Adds ... to a Map / # use remaining"): with several types chosen, the search asks for one of these.
+export const TABLET_IMPLICIT: Readonly<Record<string, string>> = {
+  'Abyss Tablet': 'implicit.stat_2369421690',
+  'Breach Tablet': 'implicit.stat_2219129443',
+  'Delirium Tablet': 'implicit.stat_3879011313',
+  'Expedition Tablet': 'implicit.stat_1714888636',
+  'Irradiated Tablet': 'implicit.stat_4041853756',
+  'Overseer Tablet': 'implicit.stat_3376302538',
+  'Ritual Tablet': 'implicit.stat_3166002380',
+  'Temple Tablet': 'implicit.stat_3035440454',
+};
 
-// Overseer Tablets keep their own id for the same text; every other tablet uses the second one.
+export const TABLET_USES_STAT = 'pseudo.pseudo_number_of_uses_remaining';
+
+const OVERSEER = ['Overseer Tablet'];
+const ALL_TABLETS = Object.keys(TABLET_IMPLICIT);
+
+// Overseer Tablets have their own id for the same text and can also roll the common one, which every tablet uses.
 const byOverseer = (overseer: string, other: string): OverrideStat[] => [
   { id: `explicit.stat_${overseer}`, types: OVERSEER },
-  { id: `explicit.stat_${other}` },
+  { id: `explicit.stat_${other}`, types: ALL_TABLETS },
 ];
 
 const TABLET: Record<string, OverrideStat[]> = {

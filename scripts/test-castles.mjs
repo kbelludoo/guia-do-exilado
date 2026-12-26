@@ -261,14 +261,21 @@ await test('leitura nova manda os eventos com a conta do jogador', async () => {
   assert.deepEqual(updates[1].events.map((e) => [e.kind, e.mine]), [['lost', true]]);
 });
 
-await test('ligas com guerra: só as do trade com o nome da liga, uma vez por sessão', async () => {
+await test('ligas com guerra: o site do trade não lista as SSF, e elas entram mesmo assim', async () => {
+  const { w, setReply } = setup({ wants: false });
+  setReply(() => response(200, reply([row(1)])));
+  const all = ['Conquerors of Wraeclast', 'HC Conquerors of Wraeclast', 'SSF Conquerors of Wraeclast', 'HC SSF Conquerors of Wraeclast'];
+  assert.deepEqual(await w.checkLeagues(['Conquerors of Wraeclast', 'HC Conquerors of Wraeclast', 'Standard']), all);
+});
+
+await test('ligas com guerra: só as que têm o nome da liga, uma vez por sessão', async () => {
   const { w, calls, setReply } = setup({ wants: false });
   setReply((url) => (url.includes('HC%20') ? response(404, '') : response(200, reply([row(1)]))));
   const list = await w.checkLeagues(['Standard', 'Conquerors of Wraeclast', 'HC Conquerors of Wraeclast', 'SSF Conquerors of Wraeclast', 'a/b Conquerors of Wraeclast']);
   assert.deepEqual(list, ['Conquerors of Wraeclast', 'SSF Conquerors of Wraeclast']);
-  assert.equal(calls.length, 3);
+  assert.equal(calls.length, 4);
   await w.checkLeagues(['Conquerors of Wraeclast']);
-  assert.equal(calls.length, 3);
+  assert.equal(calls.length, 4);
 });
 
 await test('um aviso por castelo e por acontecimento', () => {
@@ -393,6 +400,17 @@ registerHooks({
   resolve: (spec, ctx, next) => (/^\.\.?\//.test(spec) && !path.extname(spec) && ctx.parentURL?.endsWith('.ts') ? next(spec + '.ts', ctx) : next(spec, ctx)),
 });
 const data = await import('../renderer/src/web/castles/castles-data.ts');
+
+await test('liga: nome curto das quatro', () => {
+  const names = ['Conquerors of Wraeclast', 'HC Conquerors of Wraeclast', 'SSF Conquerors of Wraeclast', 'HC SSF Conquerors of Wraeclast'];
+  assert.deepEqual(names.map(data.leagueShort), ['trade', 'HC', 'SSF', 'HC SSF']);
+});
+
+await test('castelo com marca que o app não conhece não é dado como seguro', () => {
+  const [plain, weapon, attacked] = parseReply(reply([row(1), row(2, { flags: ['WeaponPreparing'] }), row(3, { flags: ['UnderAttack'] })])).castles;
+  assert.deepEqual([plain, weapon, attacked].map(data.isSafe), [true, false, false]);
+  assert.equal(data.inDanger(weapon), false);
+});
 const paint = await import('../renderer/src/web/castles/castles-paint.ts');
 
 const C = (index, faction, extra = {}) => ({ index, x: index, y: 0, captured: '2026-12-17T10:00:00.000Z', faction, account: '', strength: 0.5, commanders: 10, adjacent: [], flags: [], underAttack: false, bloodMoon: false, ...extra });

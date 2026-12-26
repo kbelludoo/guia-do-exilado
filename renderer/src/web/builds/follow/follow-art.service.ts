@@ -22,6 +22,10 @@ export class FollowArtService {
     );
   }
 
+  isUnique(name: string): boolean {
+    return name.toLowerCase() in this.maps().uniques;
+  }
+
   itemIcon(item: ArtItem): string {
     return itemArt(item, this.maps());
   }

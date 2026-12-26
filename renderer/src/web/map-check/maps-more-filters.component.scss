@@ -1,0 +1,10 @@
+:host {
+  --field-h: 1.9rem;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 22px;
+}
+
+.price {
+  flex: none;
+}

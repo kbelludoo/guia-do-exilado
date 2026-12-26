@@ -1,0 +1,26 @@
+Item Class: Crossbows
+Rarity: Rare
+Grim Core
+Trarthan Cannon
+--------
+Physical Damage: 79-170 (augmented)
+Critical Hit Chance: 5.00%
+Attacks per Second: 1.40
+--------
+Requires: Level 65, 72 (augmented) Str, 36 (augmented) Dex
+--------
+Item Level: 71
+--------
+{ Implicit Modifier }
+Cannot load or fire Ammunition
+{ Implicit Modifier }
+33(25-35)% increased Cooldown Recovery Rate for Grenade Skills
+--------
+{ Prefix Modifier "Precise" (Tier: 10) — Attack }
++30(11-32) to Accuracy Rating
+{ Prefix Modifier "Razor-sharp" (Tier: 3) — Damage, Physical, Attack }
+Adds 26(21-32) to 47(36-54) Physical Damage
+{ Suffix Modifier "of the Skilled" (Tier: 2) }
+30% reduced Attribute Requirements
+{ Suffix Modifier "of the Sharpshooter" (Tier: 3) }
++3 to Level of all Projectile Skills

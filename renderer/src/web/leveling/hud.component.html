@@ -1,76 +1,70 @@
 @let s = snap();
 <div class="panel" [class.bar]="s?.layout === 'bar'" [class.dragging]="dragging()" [style.opacity]="s?.opacity ?? 0.94">
-  <button
-    class="grip"
-    [title]="'hud.drag' | t"
+  <app-hud-medal
+    [act]="s?.act ?? 0"
+    [label]="s?.act ? s!.actLabel : ''"
+    [done]="s?.done ?? 0"
+    [kind]="s?.stepKind"
+    [title]="'widget.drag' | t"
     (pointerdown)="dragStart($event)"
     (pointerup)="dragEnd($event)"
     (pointercancel)="dragEnd($event)"
-  >
-    <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
-      @for (p of [[2, 2], [6, 2], [10, 2], [2, 6], [6, 6], [10, 6], [2, 10], [6, 10], [10, 10]]; track $index) {
-        <circle [attr.cx]="p[0]" [attr.cy]="p[1]" r="1.1" />
-      }
-    </svg>
-  </button>
-  <button class="hclose" [title]="'widget.close' | t" (click)="cmd('close')">×</button>
+  />
 
   @if (s && s.layout === 'bar') {
+    <button class="hclose" [title]="'widget.close' | t" (click)="cmd('close')">×</button>
     <app-hud-bar [snap]="s" (cmd)="cmd($event)" />
   } @else if (s) {
-    <div class="where">{{ s.actLabel }} · {{ s.areaName }}</div>
+    <div class="top">
+      <span class="where">{{ s.areaName }}</span>
+      @if (s.level.char) {
+        <span [class]="'lvl lvl-' + s.level.state">
+          {{ 'level.char' | t }} {{ s.level.char }}
+          @if (s.level.diff) {
+            <strong>({{ s.level.diff }})</strong>
+          }
+        </span>
+      }
+      <button class="hclose" [title]="'widget.close' | t" (click)="cmd('close')">×</button>
+    </div>
 
-    <div class="main">
-      <button class="chev" [disabled]="!s.hasPrev" (click)="cmd('prev')">
-        <app-icon name="chevronLeft" [size]="20" [stroke]="2.2" />
-      </button>
-      <div class="info">
-        <div class="line objective">
-          <app-icon [name]="kindIcon(s.stepKind)" [size]="21" [stroke]="2" class="obj-ic" />
-          @let tp = titleParts(s.stepTitle);
+    <div class="info">
+      <div class="line objective">
+        @let tp = titleParts(s.stepTitle);
+        <span class="title">
           @if (s.optionalFocus) {
             <span class="opt-tag">({{ 'hud.optional' | t }})</span>
           }
-          <span class="title"><app-guide-text [text]="tp.pre" [iconSize]="23" /><em><app-guide-text [text]="tp.hl" [iconSize]="23" /></em><app-guide-text [text]="tp.post" [iconSize]="23" /></span>
-        </div>
-        @for (b of s.bonuses; track $index) {
-          <app-hud-bonus class="line bonus" [bonus]="b" />
-        }
-        @for (r of s.rewards.slice(0, 2); track $index) {
-          <div class="line rw">
-            <app-reward-line class="rw-line" [from]="r.from" [items]="r.items" [iconSize]="20" />
-          </div>
-        }
-        @for (o of s.optionals.slice(0, s.optionals[0]?.league ? 3 : 2); track $index) {
-          <div class="line opt">
-            <app-icon name="plus" [size]="19" [stroke]="2.2" class="opt-ic" />
-            <span class="opt-tag">({{ 'hud.optional' | t }})</span>
-            <span class="opt-text">{{ o.text }}</span>
-            @if (o.reward.length) {
-              <app-reward-line class="opt-rw" [items]="o.reward" [iconSize]="19" [compact]="true" />
-            }
-          </div>
-        }
-        @if (s.destination) {
-          <div class="line dest">
-            <app-icon name="pin" [size]="21" [stroke]="2" class="pin" />
-            <span class="muted">{{ 'hud.destination' | t }} ·</span>
-            <span class="dest-name">{{ s.destination }}</span>
-          </div>
-        }
+          <app-guide-text [text]="tp.pre" [iconSize]="19" /><em><app-guide-text [text]="tp.hl" [iconSize]="19" /></em><app-guide-text [text]="tp.post" [iconSize]="19" />
+        </span>
       </div>
-      <button class="chev" [disabled]="!s.hasNext" (click)="cmd('next')">
-        <app-icon name="chevronRight" [size]="20" [stroke]="2.2" />
-      </button>
+      @for (b of s.bonuses; track $index) {
+        <app-hud-bonus class="line bonus" [bonus]="b" [iconSize]="17" />
+      }
+      @for (r of s.rewards.slice(0, 2); track $index) {
+        <app-reward-line class="line rw" [from]="r.from" [items]="r.items" [iconSize]="17" />
+      }
+      @for (o of s.optionals.slice(0, s.optionals[0]?.league ? 3 : 2); track $index) {
+        <div class="line opt">
+          <app-icon name="plus" [size]="16" [stroke]="2.2" class="opt-ic" />
+          <span class="opt-text">{{ o.text }}</span>
+          @if (o.reward.length) {
+            <app-reward-line class="opt-rw" [items]="o.reward" [iconSize]="16" [compact]="true" />
+          }
+        </div>
+      }
+      @if (s.destination) {
+        <div class="line dest">
+          <app-icon name="pin" [size]="17" [stroke]="2" class="pin" />
+          <span class="dest-name">{{ s.destination }}</span>
+        </div>
+      }
     </div>
 
     @if (s.vendorTip; as v) {
       <div class="vendor-tip">
-        <app-icon name="bag" [size]="22" [stroke]="1.8" class="vt-ic" />
-        <div class="vt-text">
-          <strong>{{ 'campaign.vendorTitle' | t }}</strong>
-          <span>{{ 'hud.vendorTip' | t: { n: v.count } }}</span>
-        </div>
+        <app-icon name="bag" [size]="17" [stroke]="1.8" />
+        <span>{{ (v.count === 1 ? 'hud.vendorTip.one' : 'hud.vendorTip') | t: { n: v.count } }}</span>
         @if (v.key) {
           <kbd>{{ v.key }}</kbd>
         }
@@ -81,7 +75,7 @@
       <div class="alarms">
         @for (a of s.alarms; track $index) {
           <span class="f-item alarm" [class.ringing]="a.ringing" [class.paused]="a.paused">
-            <app-icon name="timer" [size]="17" [stroke]="2" />
+            <app-icon name="timer" [size]="16" [stroke]="2" />
             @if (a.label) {
               <span class="muted">{{ a.label }}</span>
             }
@@ -93,30 +87,20 @@
 
     <div class="footer">
       @if (s.timer.enabled) {
-        <span class="f-item" [class.paused]="s.timer.state !== 'running'" [title]="s.timer.reason">
-          <app-icon name="timer" [size]="19" [stroke]="2" />
+        <span class="f-item" [class.paused]="s.timer.state !== 'running'">
+          <app-icon name="timer" [size]="16" [stroke]="2" />
           <strong>{{ s.timer.total }}</strong>
         </span>
-        <span class="vsep"></span>
         <span class="f-item" [class.paused]="s.timer.state !== 'running'">
           <span class="muted">{{ 'timer.act' | t }}</span>
           <strong>{{ s.timer.act }}</strong>
         </span>
-        <span class="vsep"></span>
       }
-      @if (s.level.char) {
-        <span class="f-item" [class]="'lvl-' + s.level.state" [title]="s.level.recommended ? ('level.recommended' | t) + ': ' + s.level.recommended : ''">
-          {{ 'level.char' | t }} {{ s.level.char }}
-          @if (s.level.diff) {
-            <strong>({{ s.level.diff }})</strong>
-          }
-        </span>
-        <span class="vsep"></span>
-      }
-      <button class="f-item route" (click)="cmd('openRoute')">
-        <app-icon name="map" [size]="19" [stroke]="2" />
-        <span>{{ 'hud.viewRoute' | t }}</span>
-      </button>
+      <span class="nav">
+        <button class="chev" [disabled]="!s.hasPrev" (click)="cmd('prev')"><app-icon name="chevronLeft" [size]="15" [stroke]="2.2" /></button>
+        <button class="chev" [disabled]="!s.hasNext" (click)="cmd('next')"><app-icon name="chevronRight" [size]="15" [stroke]="2.2" /></button>
+        <button class="route" (click)="cmd('openRoute')">{{ 'hud.viewRoute' | t }}</button>
+      </span>
     </div>
   } @else {
     <div class="waiting">{{ 'hud.waiting' | t }}</div>

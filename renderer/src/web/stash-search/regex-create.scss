@@ -19,17 +19,57 @@
   gap: 18px;
   padding: 16px var(--page-x);
 }
-.left {
+.left-box {
   grid-area: left;
-  // Bleeds into the page padding so the edge fade does not dim the first and last rows.
-  margin: -10px 0 -16px;
-  padding: 10px 0 16px;
 }
 .mid {
   grid-area: mid;
 }
 .right {
   grid-area: right;
+}
+
+.left {
+  min-height: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  gap: 14px;
+  padding: 12px 2px 18px 10px;
+  @include rx.column;
+  // The column scrolls, so its blocks keep their own height instead of squeezing over each other.
+  > * {
+    flex-shrink: 0;
+    max-width: 100%;
+  }
+  &:hover,
+  &:focus-within {
+    @include rx.thumb-visible;
+  }
+}
+
+.left-box,
+.mid {
+  min-height: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: linear-gradient(180deg, rgba(43, 38, 33, 0.6), rgba(30, 27, 23, 0.5));
+  overflow: hidden;
+}
+
+.muted {
+  color: var(--muted);
+  margin: 0;
+}
+.muted.warn {
+  color: var(--warn);
+}
+.pad {
+  padding: 16px;
 }
 
 @container rx-create (max-width: 1100px) {
@@ -54,134 +94,26 @@
     flex-wrap: wrap;
     align-items: flex-start;
     gap: 10px 22px;
+    padding: 10px 12px 14px;
+  }
+  .left-box {
     max-height: 13rem;
-    margin: 0;
-    padding: 8px 0 12px;
   }
   // Short window: a lower strip keeps the list and the search buttons in view.
   @media (max-height: 760px) {
-    .left {
+    .left-box {
       max-height: 8rem;
     }
   }
-}
-
-.left {
-  min-height: 0;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 18px;
-  @include rx.column;
-  // The column scrolls, so its blocks keep their own height instead of squeezing over each other.
-  > * {
-    flex-shrink: 0;
-  }
-  &:hover,
-  &:focus-within {
-    @include rx.thumb-visible;
-  }
-}
-
-.zone-h {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin: 0 0 10px;
-  font: 600 var(--fs-xs) / 1 var(--font-title);
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-  color: #a77a4c;
-}
-
-.hint {
-  color: var(--muted);
-  font-size: var(--fs-xs);
-  margin-top: 6px;
-}
-
-.mid {
-  min-height: 0;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  border: 1px solid var(--line);
-  border-radius: 14px;
-  background: linear-gradient(180deg, rgba(43, 38, 33, 0.6), rgba(30, 27, 23, 0.5));
-  overflow: hidden;
-}
-
-.seg2 {
-  display: flex;
-  flex: none;
-  gap: 3px;
-  padding: 3px;
-  border: 1px solid var(--line);
-  border-radius: 9px;
-  background: #171513;
-  button {
-    border: 0;
-    background: none;
-    padding: 5px 11px;
-    border-radius: 6px;
-    color: var(--muted);
-    font-weight: 600;
-    font-size: var(--fs-xs);
-    white-space: nowrap;
-    cursor: pointer;
-    &:hover {
-      color: var(--text);
+  // Interface at 150% in the default window: one row of picks, so the list keeps a few lines.
+  @media (max-height: 620px) {
+    .builder {
+      min-height: 0;
+      gap: 8px;
+      padding-block: 8px;
     }
-    &.on {
-      background: rgba(201, 138, 82, 0.2);
-      color: #fff0dd;
+    .left-box {
+      max-height: 5rem;
     }
   }
-}
-
-.chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-.chip {
-  height: 2rem;
-  padding: 0 13px;
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  background: #1e1a17;
-  color: var(--text-2);
-  font-weight: 600;
-  font-size: var(--fs-sm);
-  cursor: pointer;
-  &:hover {
-    border-color: var(--line-2);
-    color: var(--text);
-  }
-  &.on {
-    border-color: var(--copper-dim);
-    background: rgba(201, 138, 82, 0.18);
-    color: #fff3e2;
-  }
-  &.magic.on {
-    border-color: #4f6c96;
-    background: rgba(111, 154, 214, 0.18);
-    color: #cfe0f8;
-  }
-  &.rare.on {
-    border-color: #8f7a35;
-    background: rgba(232, 211, 106, 0.14);
-    color: #f3e6a4;
-  }
-}
-
-.muted {
-  color: var(--muted);
-  margin: 0;
-}
-.muted.warn {
-  color: var(--warn);
-}
-.pad {
-  padding: 16px;
 }

@@ -23,7 +23,7 @@ interface SkillRow {
   supports: GemView[];
 }
 
-// One line per skill: art, name in the game language, level, NEW, and its supports as small icons with their names below.
+// One card per skill: art, name in the game language, level, NEW, and its supports one under the other.
 @Component({
   selector: 'app-follow-gems',
   imports: [TPipe],
@@ -47,7 +47,7 @@ interface SkillRow {
             }
           </span>
           <span class="nm" [class]="'nm c-' + (r.head?.color ?? 'white')">
-            {{ r.head?.name || r.label }}
+            <span class="tx">{{ r.head?.name || r.label }}</span>
             @if (r.head?.isNew) {
               <span class="new">{{ 'follow.gems.new' | t }}</span>
             }
@@ -60,26 +60,18 @@ interface SkillRow {
             }
           </span>
           @if (r.supports.length) {
-            <span class="sp">
+            <ul class="sp">
               @for (s of r.supports; track s.key) {
-                <span
-                  [class]="'sup c-' + s.color"
-                  [class.nw]="s.isNew"
-                  [title]="s.isNew ? s.name + ' · ' + ('follow.gems.newHint' | t) : s.name"
-                  [attr.aria-label]="s.name"
-                  role="img"
-                >
-                  @if (s.icon) {
-                    <img [src]="s.icon" alt="" loading="lazy" />
-                  }
-                </span>
+                <li [class]="'c-' + s.color" [class.nw]="s.isNew" [title]="s.isNew ? s.name + ' · ' + ('follow.gems.newHint' | t) : s.name">
+                  <span class="sup" aria-hidden="true">
+                    @if (s.icon) {
+                      <img [src]="s.icon" alt="" loading="lazy" />
+                    }
+                  </span>
+                  <span class="snm">{{ s.name }}</span>
+                </li>
               }
-            </span>
-            <span class="sn">
-              @for (s of r.supports; track s.key; let last = $last) {
-                <span [class]="'snm c-' + s.color" [class.nw]="s.isNew">{{ s.name }}</span>{{ last ? '' : ', ' }}
-              }
-            </span>
+            </ul>
           }
         </div>
       }

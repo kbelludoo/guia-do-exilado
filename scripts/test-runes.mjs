@@ -90,6 +90,11 @@ same(totals.map((t) => [t.name, t.qty, t.total]), [
   ['Warding Rune of Nourishment', 1, null],
 ], 'totais');
 same(rn.bestPick(totals), 'Warding Rune of Reinforcement', 'melhor escolha');
+same(rn.leadOver(totals), 0.05 - 0.006, 'diferença para a segunda');
+same(rn.leadOver(totals.slice(1)), null, 'diferença: só uma com preço');
+same(rn.leadOver([]), null, 'diferença: nada escolhido');
+same(rn.leadOver([totals[0], { ...totals[0], name: 'B' }]), 0, 'diferença: empate');
+same(rn.leadOver([{ ...totals[0], total: 0.1 * 3 }, { ...totals[0], total: 0.3 }]), 0, 'diferença: empate com arredondamento');
 picks = rn.setPickQty(picks, 'Greater Orb of Augmentation', 30);
 same(rn.bestPick(rn.pickTotals(picks, rows)), 'Greater Orb of Augmentation', 'quantidade muda a melhor escolha');
 picks = rn.addPick(picks, 'Greater Orb of Augmentation', 2);
@@ -125,6 +130,12 @@ for (const r of data.rewards) {
 }
 for (const n of ['Warding Rune of Nourishment', 'Warding Rune of Reinforcement', 'Greater Orb of Augmentation', 'Uncut Skill Gem (Level 19)']) {
   ok(data.rewards.some((r) => r.name === n), `lista: falta ${n} (visto no jogo)`);
+}
+
+{
+  const pt = JSON.parse(fs.readFileSync(path.join(root, 'renderer/public/data/names-pt.json'), 'utf8'));
+  const has = (n) => ['uniques', 'items', 'monsters', 'bases', 'classes', 'areas'].some((k) => pt[k]?.[n] || pt[k]?.[n.replace(/'/g, '')]);
+  for (const r of data.rewards) ok(has(r.name), `lista: sem nome em português (${r.name})`);
 }
 
 console.log(errors ? `${errors} erro(s) em ${checked} conferências` : `ok: ${checked} conferências`);

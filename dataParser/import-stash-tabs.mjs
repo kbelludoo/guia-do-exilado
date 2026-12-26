@@ -91,7 +91,12 @@ const tabText = Object.entries(tabs).map(
 );
 const text = `{"ref": ${data.ref}, "folder": ${data.folder}, "buttonBox": ${data.buttonBox}, "tabs": {\n${tabText.join(',\n')}\n}}\n`;
 JSON.parse(text);
-fs.writeFileSync(out, text);
 const count = Object.values(tabs).reduce((n, t) => n + t.slots.length, 0);
+// A problem means the source changed format: stop before overwriting the working file.
+if (problems.length || !count) {
+  for (const p of problems) console.error('problema: ' + p);
+  console.error(`stash-tabs.json mantido como estava (${problems.length} problemas, ${count} slots)`);
+  process.exit(1);
+}
+fs.writeFileSync(out, text);
 console.log(`stash-tabs.json: ${Object.keys(tabs).length} abas, ${count} slots`);
-for (const p of problems) console.log('aviso: ' + p);

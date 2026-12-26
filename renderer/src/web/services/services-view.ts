@@ -1,4 +1,5 @@
-import type { BulkCategory, ServiceCategory, ServiceCurrency, ServiceEta, ServiceItem, ServiceKind, ServiceSchedule } from '../background/bridge';
+import type { BulkCategory, ServiceCategory, ServiceCurrency, ServiceEta, ServiceItem, ServiceKind, ServiceRequest, ServiceSchedule } from '../background/bridge';
+import { plainText } from '../background/plain-text';
 import type { I18n } from '../i18n/i18n';
 
 export type ServicesView = 'services' | 'market' | 'mine' | 'history';
@@ -8,7 +9,9 @@ export const SERVICE_TYPES: readonly ServiceCategory[] = ['ascendancy', 'boss', 
 export const BULK_TYPES: readonly BulkCategory[] = ['abyss', 'gold', 'bases', 'expedition', 'relic', 'fragment', 'gem', 'tablet', 'trial', 'waystone', 'other'];
 export const CURRENCIES: readonly ServiceCurrency[] = ['exalted', 'chaos', 'divine', 'mirror'];
 export const ETAS: readonly ServiceEta[] = ['15m', '30m', '1h', 'deal'];
+// A request can be rated from 15 minutes to 14 days after it (same limits as the Worker, which has the last word).
 export const VOUCH_WAIT_MS = 15 * 60 * 1000;
+const VOUCH_END_MS = 14 * 24 * 60 * 60 * 1000;
 export const STARS = [1, 2, 3, 4, 5] as const;
 export const WEEK = [0, 1, 2, 3, 4, 5, 6] as const;
 // Listings up at the same time per person; the Worker holds the same caps.
@@ -43,6 +46,25 @@ export const TYPE_ICONS: Readonly<Record<string, string>> = {
   trial: 'hourglass',
   waystone: 'diamond',
   other: 'star',
+};
+
+// Game picture of each category; the ones missing here use their icon above.
+export const TYPE_IMAGES: Readonly<Record<string, string>> = {
+  ascendancy: 'builds/titan.webp',
+  boss: 'icons/ninja/fragments-ancient-crisis-fragment.png',
+  atlas: 'icons/misc/Overseer_Tablet.webp',
+  maps: 'icons/misc/Waystone_Tier_16.png',
+  campaign: 'icons/game/waypoint.png',
+  craft: 'icons/quest/Smithing_Tools.webp',
+  abyss: 'icons/ninja/abyss-ancient-collarbone.png',
+  gold: 'icons/quest/Gold.webp',
+  bases: 'icons/bases/Belt09.webp',
+  expedition: 'icons/ninja/expedition-expedition-logbook.png',
+  relic: 'icons/quest/Sun_Clan_Relic.webp',
+  fragment: 'icons/ninja/fragments-simulacrum.png',
+  gem: 'icons/ninja/uncutgems-uncut-skill-gem-19.png',
+  tablet: 'icons/misc/Breach_Tablet.png',
+  waystone: 'icons/misc/Waystone_Tier_15.png',
 };
 
 export const typesOf = (kind: ServiceKind): readonly string[] => (kind === 'service' ? SERVICE_TYPES : BULK_TYPES);
@@ -142,6 +164,24 @@ export function repCompare(a: ServiceItem, b: ServiceItem): number {
   return TIER_RANK[b.rep.tier] - TIER_RANK[a.rep.tier] || b.rep.count - a.rep.count || (b.rep.average ?? 0) - (a.rep.average ?? 0);
 }
 
-export function matches(s: ServiceItem, q: string): boolean {
-  return !q || `${s.title} ${s.character} ${s.owner.name}`.toLowerCase().includes(q);
+type RequestAge = Pick<ServiceRequest, 'createdAt' | 'canVouch' | 'vouched'>;
+
+export const tooSoon = (r: RequestAge, now: number): boolean => now - r.createdAt < VOUCH_WAIT_MS;
+
+// canVouch is from when the list was read; the 15 minutes may end with it open.
+export const ratable = (r: RequestAge, now: number): boolean => r.canVouch || (!r.vouched && !tooSoon(r, now) && now - r.createdAt < VOUCH_END_MS);
+
+export interface ListFilter {
+  type: string;
+  query: string;
+  nowOnly: boolean;
+}
+
+export function filterItems(items: readonly ServiceItem[], f: ListFilter, now: number): ServiceItem[] {
+  const q = plainText(f.query.trim());
+  return items.filter((s) => (!f.type || s.type === f.type) && matches(s, q) && (!f.nowOnly || inHours(s.schedule, now)));
+}
+
+function matches(s: ServiceItem, q: string): boolean {
+  return !q || plainText(`${s.title} ${s.character} ${s.owner.name}`).includes(q);
 }

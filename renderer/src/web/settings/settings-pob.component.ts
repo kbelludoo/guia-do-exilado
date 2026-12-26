@@ -3,6 +3,7 @@ import { Router } from '@angular/router';
 import { pobInstallState, pobInstallText } from '../background/pob-install';
 import { PobService } from '../background/pob.service';
 import { I18n, TPipe } from '../i18n/i18n';
+import { BusyDirective } from '../ui/busy.directive';
 import { IconComponent } from '../ui/icon.component';
 import { SelectComponent, type SelectOption } from '../ui/select.component';
 import { SettingsState } from './settings.state';
@@ -10,7 +11,7 @@ import { shortPath } from './short-path';
 
 @Component({
   selector: 'app-settings-pob',
-  imports: [TPipe, IconComponent, SelectComponent],
+  imports: [BusyDirective, TPipe, IconComponent, SelectComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { style: 'display: contents' },
   templateUrl: './settings-pob.component.html',
