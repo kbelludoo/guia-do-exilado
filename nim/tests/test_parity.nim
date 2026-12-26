@@ -1653,14 +1653,18 @@ suite "Patrimony, Author Filters, Weighted Sum, Map Profit & Dynamic Build Filte
     check "innerHTML" notin ScreenScanHtmlPage
 
   test "tactical kit embedded in shell, 100% PT-BR and zero innerHTML":
-    for sink in ["innerHTML", "outerHTML", "document.write"]:
+    for sink in ["innerHTML", "outerHTML", "insertAdjacentHTML", "document.write"]:
       check sink notin Poe2KitHtmlPage
       check sink notin BossAlertHtmlPage
     for lbl in [
-      "Kit Tático do Exilado", "Pedras de Caminho", "Vender e Banco", "Filtro da Build",
-      "Provas", "Espírito e Gemas", "Chefes", "Artesanato 2.0 e Alva", "Sessão e Lucro",
-      "INVIÁVEL", "SEGURO", "ÁPICE", "embed", "/api/lootfilter/build-status",
-      "/api/lootfilter/build-sync", "/api/lootfilter/build-reload", "/api/poe2/telemetry/export"
+      "Kit Tático do Exilado", "Pedras de Caminho", "Vender e Banco", "Comparar itens",
+      "Filtro da Build", "Provas", "Espírito e Gemas", "Chefes", "Artesanato 2.0 e Alva",
+      "Sessão e Lucro", "INVIÁVEL", "SEGURO", "ÁPICE", "embed",
+      "/api/lootfilter/build-status", "/api/lootfilter/build-sync",
+      "/api/lootfilter/build-reload", "/api/poe2/telemetry/export",
+      "/api/poe2/ai/compare", "data-tab=\"compare\"", "id=\"itemA\"", "id=\"itemB\"",
+      "id=\"compareNow\"", "id=\"priceCandidate\"", "id=\"sessionSummary\"",
+      "function kitVisible()", "(b.areaId || '')"
     ]:
       check lbl in Poe2KitHtmlPage
     check "Alerta de Chefe" in BossAlertHtmlPage

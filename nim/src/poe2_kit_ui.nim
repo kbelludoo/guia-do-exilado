@@ -186,6 +186,14 @@ const Poe2KitHtmlPage* = """<!doctype html>
   .note { color: var(--txt); font-size: 12px; line-height: 1.45; padding: 3px 0; }
   .status-line { margin-top: 8px; padding: 7px 10px; border-radius: 6px; background: var(--card2); border: 1px solid var(--line2); color: #bfe8cf; font-size: 12px; }
   .status-line.err { color: #ffaaa4; border-color: rgba(224,90,82,0.45); }
+  @media (max-width: 540px) {
+    .tabs { padding: 6px; gap: 4px; max-height: 105px; overflow-y: auto; }
+    .tab { font-size: 12px; padding: 5px 7px; }
+    .top h1 { font-size: 12px; }
+    .body { padding: 7px; }
+    .panel { padding: 9px; }
+    .kpis { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  }
 </style>
 </head>
 <body>
@@ -209,9 +217,11 @@ const Poe2KitHtmlPage* = """<!doctype html>
       <span>Alertas de Chefe</span>
     </label>
   </header>
+  <button id="sessionSummary" type="button" style="text-align:left;padding:7px 14px;color:#e5c28d;background:#201b16;border:0;cursor:pointer">Ver sessão e lucro →</button>
   <nav class="tabs" role="tablist">
     <button class="tab active" data-tab="ws">Pedras de Caminho</button>
     <button class="tab" data-tab="sell">Vender e Banco</button>
+    <button class="tab" data-tab="compare">Comparar itens</button>
     <button class="tab" data-tab="bflt">Filtro da Build</button>
     <button class="tab" data-tab="trials">Provas</button>
     <button class="tab" data-tab="spirit">Espírito e Gemas</button>
@@ -220,6 +230,21 @@ const Poe2KitHtmlPage* = """<!doctype html>
     <button class="tab" data-tab="session">Sessão e Lucro</button>
   </nav>
   <div class="body">
+    <section id="tab-compare" class="hidden">
+      <div class="panel">
+        <h2>Vale a troca?</h2>
+        <p class="muted">Use Ctrl+C no jogo e cole dois equipamentos do mesmo tipo. A pontuação local estima a qualidade dos itens e não calcula o DPS da build.</p>
+        <label for="itemA">A · Equipado</label>
+        <textarea id="itemA" placeholder="Cole o equipamento atual"></textarea>
+        <label for="itemB">B · Candidato</label>
+        <textarea id="itemB" placeholder="Cole o possível substituto"></textarea>
+        <div class="row">
+          <button class="btn" id="compareNow">Comparar</button>
+          <button class="btn sm ghost" id="priceCandidate">Avaliar venda de B</button>
+        </div>
+        <div id="comparison" role="status" class="status-line"></div>
+      </div>
+    </section>
     <!-- 1. Pedras de Caminho & Tabuletas -->
     <section id="tab-ws">
       <div class="panel">
@@ -499,6 +524,37 @@ document.getElementById('topBar').addEventListener('mousedown', (e) => {
 });
 window.addEventListener('mouseup', () => post('/api/overlay/drag-end', {}));
 
+const equipped = document.getElementById('itemA');
+const candidate = document.getElementById('itemB');
+let comparisonId = 0;
+equipped.oninput = candidate.oninput = () => {
+  comparisonId++;
+  setStatus('comparison', '');
+};
+document.getElementById('compareNow').onclick = async () => {
+  const id = ++comparisonId;
+  const itemA = equipped.value.trim(), itemB = candidate.value.trim();
+  const valid = text => /^(Rarity|Raridade):\s*\S/im.test(text) && text.includes('--------');
+  if (!valid(itemA) || !valid(itemB))
+    return setStatus('comparison', 'Cole os dois itens completos, incluindo a raridade.', true);
+  const kind = text => text.match(/^(?:Item Class|Classe do Item):[ \t]*(.+)$/im)?.[1].trim().toLowerCase();
+  if (kind(itemA) && kind(itemB) && kind(itemA) !== kind(itemB))
+    return setStatus('comparison', 'Use a mesma classe de item e o mesmo idioma.', true);
+  setStatus('comparison', 'Comparando…');
+  const r = await post('/api/poe2/ai/compare', {itemA, itemB});
+  if (id !== comparisonId) return;
+  if (!r?.ok) return setStatus('comparison', r?.error || 'Não foi possível comparar os itens.', true);
+  const verdict = {ITEM_A:'Manter A', ITEM_B:'B tem maior pontuação', EMPATE_TECNICO:'Empate técnico'};
+  setStatus('comparison', verdict[r.vencedor] + ' · A ' + r.score_a + ' · B ' + r.score_b + ' · ' + r.resumo);
+};
+document.getElementById('priceCandidate').onclick = () => {
+  if (!candidate.value.trim()) return setStatus('comparison', 'Cole o candidato B.', true);
+  document.getElementById('sellText').value = candidate.value;
+  document.getElementById('sellResult').style.display = 'none';
+  selectTab('sell');
+  document.getElementById('btnSellEval').click();
+};
+document.getElementById('sessionSummary').onclick = () => selectTab('session');
 document.querySelectorAll('.tab').forEach(btn => { btn.onclick = () => selectTab(btn.dataset.tab); });
 
 window.addEventListener('message', (ev) => {
@@ -765,7 +821,7 @@ document.getElementById('btnSaveSpirit').onclick = updateSpiritLive;
 function renderBosses() {
   const q = (document.getElementById('bossFilter').value || '').toLowerCase();
   const list = ((STATE && STATE.bossCatalog) || []).filter(b =>
-    !q || ((b.bossName || '') + ' ' + (b.recommendedRes || '') + ' ' + (b.mechanics || []).join(' ')).toLowerCase().includes(q)
+    !q || ((b.bossName || '') + ' ' + (b.areaId || '') + ' ' + (b.recommendedRes || '') + ' ' + (b.mechanics || []).join(' ')).toLowerCase().includes(q)
   );
   const box = document.getElementById('bossList');
   clear(box);
@@ -817,6 +873,9 @@ function renderCraft2() {
 
 function renderTelemetry(t) {
   if (!t) return;
+  document.getElementById('sessionSummary').textContent =
+    [t.currentZone || 'Aguardando área', fmtSec(t.sessionSec), 'Mortes ' + (t.deaths || 0),
+     (t.totalLootEx || 0) + ' Ex', 'Ver sessão →'].join('  ·  ');
   document.getElementById('chkAutoSnap').checked = t.autoSnapshotEnabled !== false;
   const kpis = document.getElementById('telKpis');
   clear(kpis);
@@ -865,7 +924,14 @@ async function loadState() {
   } catch {}
 }
 
+function kitVisible() {
+  return !document.hidden && (!isEmbedded || !window.frameElement ||
+    window.frameElement.getClientRects().length > 0);
+}
+let polling = false, refreshingTelemetry = false;
 async function pollEvents() {
+  if (polling || !kitVisible()) return;
+  polling = true;
   try {
     const r = await fetch('/api/events?since=' + evSeq).then(x=>x.json());
     if (typeof r.seq === 'number') evSeq = r.seq;
@@ -879,13 +945,16 @@ async function pollEvents() {
         setStatus('telStatus', 'Mapa concluído: +' + (ev.data.deltaEx || 0) + ' Ex (total: ' + (ev.data.totalLootEx || 0) + ' Ex)', false);
       }
     });
-  } catch {}
+  } catch {} finally { polling = false; }
 }
 
 loadState();
 setInterval(pollEvents, 400);
 setInterval(async () => {
+  if (refreshingTelemetry || !kitVisible()) return;
+  refreshingTelemetry = true;
   try { const d = await fetch('/api/poe2/state').then(x=>x.json()); if (d && d.telemetry) renderTelemetry(d.telemetry); } catch {}
+  finally { refreshingTelemetry = false; }
 }, 4000);
 </script>
 </body>

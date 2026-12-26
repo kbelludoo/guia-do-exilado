@@ -277,7 +277,8 @@ proc poll*(w: var LogWatcher): seq[LogEvent] =
     w.offset = startPos + int64(chunk.len)
     let cut = chunk.rfind('\n')
     let completeRaw = if cut >= 0: chunk[0 .. cut] else: ""
-    w.partial = if cut >= 0 and cut + 1 < chunk.len: chunk[cut + 1 .. ^1] else: chunk
+    # Keep only the unfinished line, including any split UTF-8 bytes.
+    w.partial = chunk[cut + 1 ..< chunk.len]
 
     var complete = completeRaw
     var carryPrefix = ""

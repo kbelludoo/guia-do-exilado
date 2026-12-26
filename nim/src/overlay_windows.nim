@@ -308,6 +308,8 @@ proc computePlacement(k: OverlayKind, w, h: int32): tuple[x, y, ww, hh: int32] =
     let sx = clamp(gOverlays[k].savedX, 0'i32, max(0'i32, sw - w))
     let sy = clamp(gOverlays[k].savedY, 0'i32, max(0'i32, sh - h))
     return (sx, sy, w, h)
+  if k == ovPoe2Kit:
+    return (OverlayEdge, 24'i32, min(w, max(340'i32, sw * 35 div 100)), min(h, sh * 72 div 100))
   case sp.placement
   of plTopRight:
     (max(0'i32, sw - w - OverlayEdge), 96'i32, w, h)

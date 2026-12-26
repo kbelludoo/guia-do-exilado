@@ -335,11 +335,15 @@ proc processLogEvents() =
     if gState.hwnd != nil:
       discard InvalidateRect(gState.hwnd, nil, 0)
 
+var kitKeyHeld = false
+
 proc kbHookProc(code: int32, wp: WPARAM, lp: LPARAM): LRESULT {.stdcall.} =
   if code >= 0 and (wp == WM_KEYUP or wp == 0x0105'u32):
     let kbUp = cast[ptr KBDLLHOOKSTRUCT](lp)
     let vkUp = int32(kbUp.vkCode)
-    if vkUp == ord('E'): gScanEHeld = false
+    if vkUp == ord('E'):
+      gScanEHeld = false
+      kitKeyHeld = false
     elif vkUp == ord('Q'): gScanQHeld = false
     elif vkUp == VK_C: gCtrlCHeld = false
   elif code >= 0 and (wp == WM_KEYDOWN or wp == WM_SYSKEYDOWN) and not gKeyCapture:
@@ -356,6 +360,8 @@ proc kbHookProc(code: int32, wp: WPARAM, lp: LPARAM): LRESULT {.stdcall.} =
         discard PostMessageW(targetHwnd, WM_APP_ACTION, WPARAM(ActToggleHud), 0)
         return 1
       if vk == ord('E') and alt and not ctrl and not shift and targetHwnd != nil:
+        if kitKeyHeld: return 1
+        kitKeyHeld = true
         discard PostMessageW(targetHwnd, WM_APP_ACTION, WPARAM(ActTogglePoe2Kit), 0)
         return 1
 
@@ -726,11 +732,12 @@ proc dispatchHudAction(act: int) =
   of ActToggleHud:
     toggleHudVisibility()
   of ActTogglePoe2Kit:
-    if gOverlays[ovPoe2Kit].visible: hideOverlay(ovPoe2Kit)
-    if gMainHwnd != nil:
-      discard ShowWindow(gMainHwnd, SW_SHOWNORMAL)
-      discard SetForegroundWindow(gMainHwnd)
-    pushEvent("poe2:open-kit", """{"toggle":true}""")
+    if gOverlays[ovPoe2Kit].visible:
+      hideOverlay(ovPoe2Kit)
+    elif isPoe2Focused():
+      showOverlay(ovPoe2Kit, closeOthers = false)
+    else:
+      executeAction("toggle_poe2_kit", 0)
   of ActScanWaystone:
     let it = grabItemFromGameOrClip()
     let ws = if isTabletText(it.rawText): analyzeTabletText(it.rawText)
@@ -1093,7 +1100,7 @@ proc wndProc(hwnd: HWND, msg: UINT, wp: WPARAM, lp: LPARAM): LRESULT {.stdcall.}
   else:
     return DefWindowProcW(hwnd, msg, wp, lp)
 
-proc initAppState(clientLogOverride, langOverride, buildFileOverride: string) =
+proc initAppState(clientLogOverride, langOverride, buildFileOverride: string, videoOnly = false) =
   let repoRoot = findRepoRoot()
   var cfg = loadConfig(repoRoot)
   if langOverride.len > 0: cfg.lang = langOverride
@@ -1154,6 +1161,7 @@ proc initAppState(clientLogOverride, langOverride, buildFileOverride: string) =
       syncFromAppConfigJson(readFile(appCfgFp), reloadWatcher = false, hasCliLogOverride = gHasCliLogOverride)
     except CatchableError:
       discard
+  if videoOnly: return
   gWatcher = initWatcher(gState.cfg.clientLogPath, gState.cfg.character)
   processLogEvents()
   gOnBuildFilterUpdatedToast = proc(msg: string) =
@@ -1481,5 +1489,37 @@ proc main() =
     discard TranslateMessage(addr msg)
     discard DispatchMessageW(addr msg)
 
+when defined(videoKit):
+  proc runVideoKit() =
+    let lock = CreateMutexW(nil, 1, newWideCString("Local\\GuiaDoExiladoVideoKit"))
+    if lock == nil: return
+    let duplicate = GetLastError() == ERROR_ALREADY_EXISTS
+    defer: discard CloseHandle(lock)
+    if duplicate: return
+    discard enablePerMonitorDpiAwareness()
+    initAppState("", "", "", videoOnly = true)
+    defer: gState.freeFonts()
+    gSessionTelemetry = initTelemetry(GetTickCount64())
+    gWebUi = startWebUiServer(0)
+    if not gWebUi.running: quit(1)
+    defer: stopWebUiServer(gWebUi)
+    gOverlayPort = gWebUi.port
+    gOverlayToken = gWebUi.sessionToken
+    gOverlayWvDir = getAppDir() / "video_webview2_data"
+    loadOverlayPositions()
+    gOverlays[ovPoe2Kit].hasSavedPos = false
+    showOverlay(ovPoe2Kit, closeOthers = false)
+    defer: destroyAllOverlays()
+    var msg: MSG
+    while gOverlays[ovPoe2Kit].visible:
+      while PeekMessageW(addr msg, nil, 0, 0, 1) != 0:
+        if msg.message == 0x12: return
+        discard TranslateMessage(addr msg)
+        discard DispatchMessageW(addr msg)
+      pollWebUiServer(gWebUi, gState, handleWebAction)
+      updateWindowDragEx()
+      sleep(15)
+
 when isMainModule:
-  main()
+  when defined(videoKit): runVideoKit()
+  else: main()
