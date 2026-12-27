@@ -491,7 +491,18 @@ proc loadPoe2Knowledge*(repoRoot: string): Poe2KnowledgeIndex =
   result.enToPt = initTable[string, string]()
   result.entriesByEn = initTable[string, Poe2KnowledgeEntry]()
 
-  let dbFp = findMbvmDbPath(repoRoot)
+  var dbFp = findMbvmDbPath(repoRoot)
+  if dbFp.len == 0 and
+     fileExists(repoRoot / "renderer" / "public" / "data" / "names-pt.json"):
+    # Clone limpo: gera o dado das fontes versionadas na primeira carga.
+    let destino = repoRoot / "data" / "poe2_knowledge.mbvm8k2"
+    try:
+      createDir(parentDir(destino))
+      let gerado = buildPoe2KnowledgeMbvm(repoRoot, "", destino)
+      if gerado.ok and gerado.symbols > 2500:
+        dbFp = destino
+    except CatchableError:
+      discard
   if dbFp.len > 0:
     try:
       let loaded = loadMbvm8k2(dbFp)

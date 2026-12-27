@@ -2,11 +2,27 @@
 import std/[os, strutils, monotimes, times]
 import mbvm_poe2_store
 
+proc findRepoRoot(): string =
+  ## Sobe a partir do cwd e do executavel ate achar as fontes versionadas.
+  for start in [getCurrentDir(), getAppDir()]:
+    var dir = start
+    for _ in 0 .. 6:
+      if fileExists(dir / "renderer" / "public" / "data" / "names-pt.json"):
+        return dir
+      let parent = parentDir(dir)
+      if parent == dir: break
+      dir = parent
+  ""
+
 proc main() =
-  let repoRoot = getCurrentDir()
+  let repoRoot = findRepoRoot()
+  if repoRoot.len == 0:
+    echo "ERRO: fontes nao encontradas (renderer/public/data/names-pt.json). ",
+         "Rode a partir da raiz do repo ou de uma subpasta dele."
+    quit(1)
   let args = commandLineParams()
-  let scratchReports = if args.len >= 1: args[0]
-    else: r"C:\Users\k\.gemini\antigravity\brain\67cd13b9-ec10-484d-b40f-66368e6ada1b\scratch\reports"
+  # Scratch e opcional: sem ele o dado sai so das fontes do repo.
+  let scratchReports = if args.len >= 1: args[0] else: ""
   let outPath = if args.len >= 2: args[1]
     else: repoRoot / "data" / "poe2_knowledge.mbvm8k2"
 
