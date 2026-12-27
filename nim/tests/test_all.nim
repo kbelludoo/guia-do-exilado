@@ -576,7 +576,7 @@ suite "Character Reading, Import Parity & Smart Follow Trade":
 
 suite "Stockfish PoE 2 AI Advisor (0% GPU, P2NN v2)":
   test "loads P2NN v2, evaluates item score + price tier, compares and builds local trade URL":
-    ensureAdvisorInit(gAdvisor, getCurrentDir())
+    ensureAdvisorInit(gAdvisor, RepoRoot)
     check gAdvisor.nnue.loaded
     check gAdvisor.nnue.version == 2'u32
     check gAdvisor.nnue.bytes <= 512 * 1024
@@ -598,7 +598,7 @@ suite "Stockfish PoE 2 AI Advisor (0% GPU, P2NN v2)":
     check cmp["vencedor"].getStr() == "ITEM_B"
 
   test "computes budget radar, loot filter rules, and enforces 300s trade cooldown":
-    ensureAdvisorInit(gAdvisor, getCurrentDir())
+    ensureAdvisorInit(gAdvisor, RepoRoot)
     var prices = {"divine orb": 120.0, "chaos orb": 2.5, "enfolding dawn": 12.0}.toTable
     let b = AiBudgetConfig(exalted: 20.0, chaos: 4.0, divine: 0.0, autoTradeRadar: false, tradeIntervalMin: 15)
     check abs(budgetTotalExalted(b, 120.0, 2.5) - 30.0) < 0.01
@@ -627,7 +627,7 @@ suite "Stockfish PoE 2 AI Advisor (0% GPU, P2NN v2)":
 
 suite "MBVM-DB PoE 2 Knowledge & Sell Valuator":
   test "loads poe2_knowledge.mbvm8k2 and translates PT-BR <-> EN accurately":
-    let kb = loadPoe2Knowledge(getCurrentDir())
+    let kb = loadPoe2Knowledge(RepoRoot)
     check kb.loaded
     check kb.fromMbvm
     check kb.symbolCount > 2500
@@ -646,8 +646,8 @@ suite "MBVM-DB PoE 2 Knowledge & Sell Valuator":
     check sl["translated_en"].getStr() == "Ming's Heart"
 
   test "evaluates sell value for PT-BR Unique, Idol, Rare Amulet and Magic junk":
-    let kb = loadPoe2Knowledge(getCurrentDir())
-    ensureAdvisorInit(gAdvisor, getCurrentDir())
+    let kb = loadPoe2Knowledge(RepoRoot)
+    ensureAdvisorInit(gAdvisor, RepoRoot)
     var eco = EconomyState(divineInExalted: 120.0)
     eco.priceByName = {"divine orb": 120.0, "chaos orb": 10.0, "exalted orb": 1.0, "ming's heart": 35.0, "fox idol": 18.0}.toTable
 
@@ -717,7 +717,7 @@ Nível do Item: 12
     check svJunk["est_exalted"].getFloat() < svAmu["est_exalted"].getFloat()
 
   test "IPC routes /api/price/sell-value and /api/poe2/knowledge/* work":
-    var st = OverlayState(repoRoot: getCurrentDir())
+    var st = OverlayState(repoRoot: RepoRoot)
     st.cfg.league = "Standard"
     st.eco.divineInExalted = 120.0
     st.eco.priceByName = {"divine orb": 120.0, "chaos orb": 10.0, "ming's heart": 30.0}.toTable
