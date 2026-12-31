@@ -63,6 +63,7 @@ nim c -r --mm:orc --path:nim/src nim/tests/test_parity.nim
 nim c -r --mm:orc --path:nim/src nim/tests/test_screen_scanner.nim
 nim c -r --mm:orc --path:nim/src nim/tests/test_client_log.nim
 nim c -r --mm:orc --path:nim/src nim/tests/test_video_scan.nim
+nim c -r --mm:orc --threads:on --path:nim/src nim/tests/test_live_search.nim
 
 # UI do Kit Tático + avaliador real P2NN v2 (DOM simulado)
 nim c --mm:orc --path:nim/src --out:"$env:TEMP\kitAdvisor.exe" nim/tests/kit_advisor.nim
